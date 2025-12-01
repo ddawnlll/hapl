@@ -3,7 +3,8 @@ import { defineConfig } from 'vitepress'
 
 export default defineConfig({
   title: "HOLY-APL",
-  description: "ffdafkjafkdjsfkajfdkasjfasdfakkfadfafdadfasdfasdfasdfasdfasdfadsfadfadsfadsfasdfaHoly abstractive programming language",
+  description: "abstractive programming language",
+  base: '/',
   themeConfig: {
     logo: '/logo.svg',
     
