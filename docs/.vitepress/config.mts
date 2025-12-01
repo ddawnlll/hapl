@@ -40,9 +40,6 @@ export default defineConfig({
         collapsed: false,
         items: [
           { text: 'Function Definition', link: '/functions/definition' },
-          { text: 'Lambda Functions', link: '/functions/lambda' },
-          { text: 'Function Parameters', link: '/functions/parameters' },
-          { text: 'Return Types', link: '/functions/return-types' }
         ]
       },
       {
@@ -60,9 +57,7 @@ export default defineConfig({
         text: 'Operators',
         collapsed: false,
         items: [
-          { text: 'Pipe Operator (|>)', link: '/operators/pipe' },
-          { text: 'Transformation Operator (|->)', link: '/operators/transformation' },
-          { text: 'Enhancement Operator (|>>)', link: '/operators/enhancement' },
+          { text: 'Application Operators (Pipe Operators) ', link: '/operators/pipe' },
           { text: 'Bidirectional Operator (<->)', link: '/operators/bidirectional' },
           { text: 'Arithmetic Operators', link: '/operators/arithmetic' },
           { text: 'Comparison Operators', link: '/operators/comparison' },
