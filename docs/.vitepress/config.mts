@@ -22,7 +22,6 @@ export default defineConfig({
         items: [
           { text: 'What is HOLY-APL?', link: '/guide/what-is-holy-apl' },
           { text: 'Why Abstractive Programming?', link: '/guide/why-abstractive' },
-          { text: 'Pros & Cons', link: '/guide/pros-cons' },
           { text: 'Installation & Setup', link: '/guide/installation' }
         ]
       },
@@ -30,10 +29,10 @@ export default defineConfig({
         text: 'Basics',
         collapsed: false,
         items: [
+          { text: 'Hello World', link: '/basics/hello-world' },
           { text: 'Core Concepts', link: '/basics/core-concepts' },
           { text: 'Data Types', link: '/basics/data-types' },
           { text: 'Comments & Literals', link: '/basics/comments-literals' },
-          { text: 'Hello World', link: '/basics/hello-world' }
         ]
       },
       {
