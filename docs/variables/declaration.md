@@ -1,7 +1,7 @@
 # Declaring variables
 Since everything is an abstraction, we could define variables as abstractions
 
-Syntax: 
+## Syntax: 
 ```hapl
 abstraction variable_name of AbstractionType which
 | field1: value1 | field2: value2 | ...

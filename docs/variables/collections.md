@@ -3,12 +3,12 @@
 ### Arrays
 Arrays are stacked values which have the same type.
 
-Syntax: 
+## Syntax: 
 ```
 abstraction name of [Type : size] which value
 ```
 
-Examples:
+## Examples:
 ```
 # Simple fixed-size array
 abstraction arr of [Int : 4] which [1, 2, 3, 4]

@@ -1,4 +1,4 @@
-# Application Operators in OCaml
+# Application Operators 
 
 > **Application** is the act of applying a function to an argument.
 
