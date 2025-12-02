@@ -14,6 +14,9 @@ abstraction LambdaFunc of lambda arg1 of T, arg2 of T -> ReturnType : expression
 ### Example:
 ```
 abstraction add of lambda a of UInt, b of Uint -> Uint: a+b  
+abstraction user_create of lambda u of User:
+| u.name = "John"
+| u.age = 20 
 ```
 
 ## Turing (C like)
