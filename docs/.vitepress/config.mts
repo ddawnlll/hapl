@@ -1,10 +1,32 @@
 
+import { readFileSync } from 'fs'
+import { fileURLToPath } from 'url'
+import { dirname, join } from 'path'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+
 import { defineConfig } from 'vitepress'
+
+const haplGrammar = JSON.parse(
+  readFileSync(join(__dirname, 'hapl.tmLanguage.json'), 'utf8')
+)
 
 export default defineConfig({
   title: "HOLY-APL",
   description: "abstractive programming language",
   base: '/',
+  markdown: {
+    languages: [
+      {
+        name: 'hapl',
+        scopeName: 'source.hapl',
+        aliases: ['holy-apl', 'hapl-t'],
+        // Spread only the necessary grammar properties
+        patterns: haplGrammar.patterns,
+        repository: haplGrammar.repository
+      }
+    ]
+  },
   themeConfig: {
     logo: '/logo.svg',
     
