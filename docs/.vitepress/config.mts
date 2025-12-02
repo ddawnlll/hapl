@@ -80,6 +80,7 @@ export default defineConfig({
         collapsed: false,
         items: [
           { text: 'Application Operators (Pipe Operators) ', link: '/operators/pipe' },
+          { text: 'Transformation Operator ', link: '/operators/transformation' },
           { text: 'Bidirectional Operator (<->)', link: '/operators/bidirectional' },
           { text: 'Arithmetic Operators', link: '/operators/arithmetic' },
           { text: 'Comparison Operators', link: '/operators/comparison' },
@@ -129,7 +130,8 @@ export default defineConfig({
           { text: 'If/Else Expressions', link: '/conditionals/if-else' },
           { text: 'Pattern Matching', link: '/conditionals/pattern-matching' },
           { text: 'Guards', link: '/conditionals/guards' },
-          { text: 'Exhaustiveness Checking', link: '/conditionals/exhaustiveness' }
+          { text: 'Exhaustiveness Checking', link: '/conditionals/exhaustiveness' },
+          { text: 'Error Handling', link: '/conditionals/error-handling' }
         ]
       },
       {
@@ -161,6 +163,7 @@ export default defineConfig({
           { text: 'Syntax Grammar', link: '/reference/syntax-grammar' },
           { text: 'Keyword Reference', link: '/reference/keywords' },
           { text: 'Operator Reference', link: '/reference/operators' },
+          { text: 'Types Reference', link: '/reference/types' },
           { text: 'Operator Precedence Table', link: '/reference/precedence-table' },
           { text: 'Standard Library', link: '/reference/stdlib' },
           { text: 'Built-in Abstractions', link: '/reference/built-ins' }
