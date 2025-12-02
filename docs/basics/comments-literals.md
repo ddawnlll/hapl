@@ -29,7 +29,7 @@ Returns:
 
 ## Literals
 
-```
+```hapl
 # String
 abstraction my_str of String which "This is a string!"
 
