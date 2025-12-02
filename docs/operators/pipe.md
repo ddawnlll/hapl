@@ -11,12 +11,12 @@ Application operators provide a clean, semantic way to compose functions while m
 ## Core Concept
 
 Instead of nested parentheses:
-```ocaml
+```hapl 
 print (square (1 + 2))
 ```
 
 Use pipe operators:
-```ocaml
+```hapl
 (1 + 2) |> square |> print_int;;
 ```
 
@@ -24,7 +24,7 @@ Use pipe operators:
 
 ## The Abstraction Operator
 
-```
+```hapl
 abstraction_operator (|>) : forall A, B. (A, (A -> B)) -> B
     ensures preserves_semantics(A, B)
 ```
@@ -49,7 +49,7 @@ The compiler ensures:
 ### `|>` — Sequential Functional Transformation (Right)
 **Always pipes to the first parameter**
 
-```ocaml
+```hapl
 (* Takes the left value and applies it as the first argument to the right function *)
 5 |> add 3;;
 (* Equivalent to: add 3 5 *)
@@ -67,7 +67,7 @@ The compiler ensures:
 ### `<|` — Sequential Functional Transformation (Left)
 **Always pipes to the last parameter**
 
-```ocaml
+```hapl
 (* Takes the right value and applies it as the last argument to the left function *)
 add 3 <| 5;;
 (* Equivalent to: add 3 5 *)
@@ -87,12 +87,12 @@ print_endline <| String.uppercase_ascii <| "hello";;
 They remove ambiguity in multi-argument functions:
 
 **Ambiguous:**
-```ocaml
+```hapl
 arg1 |> (func arg2)  (* Is arg1 first or second? *)
 ```
 
 **Clear:**
-```ocaml
+```hapl
 arg1 |> func <| arg2
 (* Equivalent to: func arg1 arg2 *)
 (* arg1 is first parameter, arg2 is last parameter *)
@@ -106,7 +106,7 @@ divide 10 <| 2;;
 
 ### `|->` — Abstraction-Preserving Transformation
 
-```ocaml
+```hapl
 (* Transforms value while maintaining its semantic abstraction *)
 celsius_temp |-> to_fahrenheit;;
 (* Input: Temperature (Celsius) *)
@@ -150,7 +150,7 @@ user_data |-> validate |-> sanitize;;
 
 **Automatically converts data into the desired type**
 
-```ocaml
+```hapl
 (* Automatically transforms to the target abstraction *)
 temperature |=> print;;
 (* Input: Temperature *)
@@ -172,7 +172,7 @@ user_object |=> json;;
 
 ### `|>=` — Abstraction Mutation
 
-```ocaml
+```hapl
 (* Mutates the abstraction itself, changing its fundamental nature *)
 mutable_state |>= update_value 10;;
 (* Input: State<T> *)
@@ -191,7 +191,7 @@ cache |>= insert "key" value;;
 
 ## Complete Example
 
-```ocaml
+```hapl
 25.0 
   |>> Temperature        (* Enhance: Number -> Temperature *)
   |-> normalize          (* Preserve: Temperature -> Temperature *)
