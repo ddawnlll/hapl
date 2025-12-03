@@ -104,11 +104,8 @@ export default defineConfig({
         collapsed: false,
         items: [
           { text: 'Basic Casting', link: '/casting/basic' },
-          { text: 'Enhancement Casting', link: '/casting/enhancement' },
           { text: 'Bidirectional Casting', link: '/casting/bidirectional' },
-          { text: 'Arrow Syntax', link: '/casting/arrow-syntax' },
           { text: 'Round-trip Safety', link: '/casting/round-trip' },
-          { text: 'Transformation Chains', link: '/casting/chains' }
         ]
       },
       {
