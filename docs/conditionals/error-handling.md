@@ -2,9 +2,7 @@
 
 ## Overview
 
-Overview
-
-Error handling in HAPL is built on the compiler built-in @Result type, which represents computations that can succeed (@Ok) or fail (@Err).
+Error handling in HAPL is built on the compiler built-in Result type, which represents computations that can succeed (@Ok) or fail (@Err).
 
 All recoverable errors are explicit, typed, and checked at compile time. Hidden exceptions are not allowed.
 
@@ -12,20 +10,20 @@ This guarantees type safety, exhaustive handling, and refined flow types in pipe
 
 ## Reference
 
-Check on Reference Section
+The `Result` type is a compiler built-in type defined in the type system. See [Type Definitions Reference](/reference/types.md) for complete type system documentation.
 
 ## Syntax
 ```hapl
 # Compiler built-in
-@Result of type which T, E
+Result of type which T, E
     | @Ok  of T
     | @Err of E
 ```
 ## Examples
 ### Value creation:
 ```hapl
-abstraction success of @Result[Int, String] which @Ok(42)
-abstraction failure of @Result[Int, String] which @Err("db error")
+abstraction success of Result[Int, String] which @Ok(42)
+abstraction failure of Result[Int, String] which @Err("db error")
 
 ```
 
@@ -37,11 +35,11 @@ write_log(log)
     | @Err lambda e: ("Error: %s" |> sprintf <| e |>> String) |> failwith
 ```
 
-### Returning @Result from a function:
+### Returning Result from a function:
 ```hapl
 abstraction divide of
 lambda a of Int, b of Int
--> @Result[Int, String] :
+-> Result[Int, String] :
     if b == 0 then @Err("division by zero") else @Ok(a / b)
 
 ```
@@ -50,7 +48,7 @@ lambda a of Int, b of Int
 ## Compiler Guarantees
 
 ### Exhaustiveness Checking
-Every match on an @Result must cover both @Ok and @Err:
+Every match on a Result must cover both @Ok and @Err:
 ```hapl
 value |> match
     | @Ok x  -> x
@@ -61,14 +59,14 @@ value |> match
 ### Variant Type Safety
 The compiler ensures that @Ok and @Err values carry the correct type parameters:
 ```hapl
-@Ok(12)      # type: @Result[Int, ?]
-@Err("bad")  # type: @Result[?, String]
+@Ok(12)      # type: Result[Int, ?]
+@Err("bad")  # type: Result[?, String]
 
 ```
 
 
 ### Typed Propagation
-Functions returning ``@Result[T, E]`` must return:
+Functions returning ``Result[T, E]`` must return:
 
 `@Ok(T)` on success
 
@@ -83,7 +81,7 @@ value |> match
 ```
 
 ### No Implicit Exceptions
-All recoverable failure states must use @Result, Option, or explicit system errors.
+All recoverable failure states must use Result, Option, or explicit system errors.
 
 ### Guaranteed Non-Nullability
 Neither `@Ok` nor `@Err` payloads can be null.
