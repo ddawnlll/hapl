@@ -6,6 +6,9 @@ HAPL features automatic type inference that deduces types from context, eliminat
 
 You can write concise code without type annotations, and the compiler will infer the most general type possible. When needed, you can provide partial or complete type hints to guide inference or document intent.
 
+## Reference
+The `abstraction` keyword is a compiler built-in keyword defined in the type system. See [Type Definitions Reference](/reference/types.md) for complete type system documentation.
+
 ## Syntax
 
 ### Basic Inference
@@ -23,10 +26,10 @@ abstraction name of Container[_] which expression
 ### Generic Functions
 ```hapl
 # Infer generic parameters
-abstraction func which lambda x, y: expression
+abstraction func of lambda x of T, y of T -> T: expression
 
 # Constrain type parameters
-abstraction func which lambda x, y: expression
+abstraction func of lambda x of T, y of T -> T: expression
 # When used, compiler infers: forall T <: Constraint. ...
 ```
 
@@ -54,15 +57,15 @@ abstraction is_valid which true
 Function types are inferred from usage:
 ```hapl
 # Simple function
-abstraction double which lambda x: x * 2
+abstraction double of lambda x of T -> T: x * 2
 # Inferred type: forall T <: Numeric. (T -> T)
 
 # Multiple parameters
-abstraction add which lambda a, b: a + b
+abstraction add of lambda a of T, b of T -> T: a + b
 # Inferred type: forall T <: Numeric. (T, T) -> T
 
 # With conditional logic
-abstraction max which lambda a, b:
+abstraction max of lambda a of T, b of T -> T:
     if a > b then a else b
 # Inferred type: forall T <: Ordered. (T, T) -> T
 ```
@@ -104,16 +107,16 @@ abstraction person which
 
 Higher-order functions infer complex types:
 ```hapl
-abstraction compose which lambda f, g, x: f(g(x))
+abstraction compose of lambda f of (U -> V), g of (T -> U), x of T -> V: x |> g |> f
 # Inferred type: forall T, U, V. ((U -> V), (T -> U), T) -> V
 
-abstraction add_one which lambda x: x + 1
-abstraction double which lambda x: x * 2
+abstraction add_one of lambda x of T -> T: x + 1
+abstraction double of lambda x of T -> T: x * 2
 
-abstraction add_then_double which compose(double, add_one)
+abstraction add_then_double which double |> compose <| add_one
 # Inferred type: forall T <: Numeric. (T -> T)
 
-abstraction result which add_then_double(5)
+abstraction result which 5 |> add_then_double
 # result = 12, type: Int
 ```
 
@@ -121,26 +124,26 @@ abstraction result which add_then_double(5)
 
 Generic list functions with inferred types:
 ```hapl
-abstraction map which lambda f, lst:
+abstraction map of lambda f of (T -> U), lst of List[T] -> List[U]:
     match lst with
     | [] -> []
-    | head :: tail -> f(head) :: map(f, tail)
+    | head :: tail -> head |> f :: (tail |> map <| f)
 # Inferred type: forall T, U. ((T -> U), List[T]) -> List[U]
 
-abstraction filter which lambda pred, lst:
+abstraction filter of lambda pred of (T -> Bool), lst of List[T] -> List[T]:
     match lst with
     | [] -> []
     | head :: tail ->
-        if pred(head) 
-        then head :: filter(pred, tail)
-        else filter(pred, tail)
+        if head |> pred 
+        then head :: (tail |> filter <| pred)
+        else tail |> filter <| pred
 # Inferred type: forall T. ((T -> Bool), List[T]) -> List[T]
 
-abstraction squares which map(lambda x: x * x, [1, 2, 3, 4])
+abstraction squares which [1, 2, 3, 4] |> map <| (lambda x of Int -> Int: x * x)
 # Inferred type: List[Int]
 # Value: [1, 4, 9, 16]
 
-abstraction evens which filter(lambda x: x % 2 == 0, [1, 2, 3, 4, 5, 6])
+abstraction evens which [1, 2, 3, 4, 5, 6] |> filter <| (lambda x of Int -> Bool: x % 2 == 0)
 # Inferred type: List[Int]
 # Value: [2, 4, 6]
 ```
@@ -156,14 +159,14 @@ abstraction Fahrenheit of Float which val
     ensures val >= -459.67
 
 # Function works with any numeric type
-abstraction add_ten which lambda temp: temp + 10.0
+abstraction add_ten of lambda temp of T -> T: temp + 10.0
 
 abstraction temp1 of Celsius = 20.0 |>> Celsius
-abstraction result1 which add_ten(temp1)
+abstraction result1 which temp1 |> add_ten
 # Inferred type: Celsius (preserves abstraction)
 
 abstraction temp2 of Fahrenheit = 68.0 |>> Fahrenheit
-abstraction result2 which add_ten(temp2)
+abstraction result2 which temp2 |> add_ten
 # Inferred type: Fahrenheit (preserves abstraction)
 ```
 
@@ -171,20 +174,20 @@ abstraction result2 which add_ten(temp2)
 
 Option types infer from context:
 ```hapl
-abstraction find which lambda pred, lst:
+abstraction find of lambda pred of (T -> Bool), lst of List[T] -> Option[T]:
     match lst with
     | [] -> None
     | head :: tail ->
-        if pred(head) 
+        if head |> pred 
         then Some(head)
-        else find(pred, tail)
+        else tail |> find <| pred
 # Inferred type: forall T. ((T -> Bool), List[T]) -> Option[T]
 
-abstraction found which find(lambda x: x > 10, [5, 15, 8, 20])
+abstraction found which [5, 15, 8, 20] |> find <| (lambda x of Int -> Bool: x > 10)
 # Inferred type: Option[Int]
 # Value: Some(15)
 
-abstraction not_found which find(lambda x: x > 100, [1, 2, 3])
+abstraction not_found which [1, 2, 3] |> find <| (lambda x of Int -> Bool: x > 100)
 # Inferred type: Option[Int]
 # Value: None
 ```
@@ -197,9 +200,9 @@ abstraction DB of interface which
     | write_log: (Log -> Result[Unit, DbError])
     | get_unique_ips: (Unit -> Result[List[String], DbError])
 
-abstraction process_db which lambda db:
-    match db.get_unique_ips(unit) with
-    | Ok(ips) -> Ok(len(ips))
+abstraction process_db of lambda db of DB -> Result[Int, DbError]:
+    match unit |> db.get_unique_ips with
+    | Ok(ips) -> ips |> len |> Ok
     | Err(e) -> Err(e)
 # Inferred type: forall DB. (DB -> Result[Int, DbError])
 # where DB must have get_unique_ips method
@@ -210,11 +213,11 @@ abstraction SqliteDB of type which
     | get_unique_ips: function(unit) which 
         sqlite_query(connection, "SELECT DISTINCT ip FROM logs")
 
-abstraction my_db which SqliteDB |> init("blog.db")
+abstraction my_db which "blog.db" |> init |> SqliteDB
 # Inferred type: SqliteDB
 # Verified: SqliteDB satisfies DB interface
 
-abstraction ip_count which process_db(my_db)
+abstraction ip_count which my_db |> process_db
 # Inferred type: Result[Int, DbError]
 ```
 
@@ -241,15 +244,15 @@ abstraction data of { x: _, y: _ } which
 
 Combining multiple features:
 ```hapl
-abstraction process which lambda items:
+abstraction process of lambda items of List[T] -> T:
     items
-    |> filter(lambda x: x > 0)
-    |> map(lambda x: x * 2)
-    |> fold(lambda acc, x: acc + x, 0)
+    |> filter <| (lambda x of T -> Bool: x > 0)
+    |> map <| (lambda x of T -> T: x * 2)
+    |> (fold <| (lambda acc of T, x of T -> T: acc + x) <| 0)
 # Inferred type: forall T <: Numeric & Ordered. (List[T] -> T)
 
 abstraction numbers which [1, -2, 3, -4, 5]
-abstraction result which process(numbers)
+abstraction result which numbers |> process
 # result = 18, type: Int
 # Process: [1, 3, 5] -> [2, 6, 10] -> 18
 
@@ -257,7 +260,7 @@ abstraction Kelvin of Float which val
     ensures val >= 0.0
 
 abstraction temps which [273.15, 300.0, 250.0] |>> List[Kelvin]
-abstraction total which process(temps)
+abstraction total which temps |> process
 # total = 1646.3, type: Kelvin (abstraction preserved!)
 ```
 
