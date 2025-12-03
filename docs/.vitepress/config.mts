@@ -93,7 +93,6 @@ export default defineConfig({
         collapsed: false,
         items: [
           { text: 'Abstraction Definitions', link: '/types/definitions' },
-          { text: 'Abstraction Categories', link: '/types/categories' },
           { text: 'Type Constraints', link: '/types/constraints' },
           { text: 'Which and With Keywords', link: '/types/which-with' },
           { text: 'Type Implementations', link: '/types/implementations' },

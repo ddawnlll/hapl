@@ -196,4 +196,4 @@ ensures forall abstraction A of Type T, update U.
     (A = T with U || A = T which R) implies
     forall field f in (U union R). f in T.fields
 ```
-Neither operator permits schema modification. Field additions or removals require type-level changes, not instance-level updates
+Neither operator permits schema modification. Field additions or removals require type-level changes, not instance-level updates.
