@@ -125,8 +125,6 @@ export default defineConfig({
         items: [
           { text: 'If/Else Expressions', link: '/conditionals/if-else' },
           { text: 'Pattern Matching', link: '/conditionals/pattern-matching' },
-          { text: 'Guards', link: '/conditionals/guards' },
-          { text: 'Exhaustiveness Checking', link: '/conditionals/exhaustiveness' },
           { text: 'Error Handling', link: '/conditionals/error-handling' }
         ]
       },
