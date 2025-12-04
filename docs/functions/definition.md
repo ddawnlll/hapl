@@ -147,10 +147,10 @@ abstraction find_index of function arr of List[Int], target of Int -> @Option[In
 abstraction calculate_area of function width of Float, height of Float, shape of String -> @Result[Float, String]:
 | if width <= 0 or height <= 0:
     | return "Dimensions must be positive" |>> @Err
-| const area of Float which match shape with
-    | "rectangle" -> width |> multiply <| height
-    | "triangle" -> (width |> multiply <| height) |> divide <| 2.0
-    | _ -> return "Unknown shape" |>> @Err
+| const area of Float which match shape:
+    "rectangle" -> width |> multiply <| height
+    "triangle" -> (width |> multiply <| height) |> divide <| 2.0
+    _ -> return "Unknown shape" |>> @Err
 | return area |>> @Ok
 
 # Usage
