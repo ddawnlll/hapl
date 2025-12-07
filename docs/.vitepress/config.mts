@@ -11,6 +11,11 @@ const haplGrammar = JSON.parse(
   readFileSync(join(__dirname, 'hapl.tmLanguage.json'), 'utf8')
 )
 
+const ebnfGrammar = JSON.parse(
+  readFileSync(join(__dirname, 'ebnf.tmLanguage.json'), 'utf8')
+)
+
+
 export default defineConfig({
   title: "HOLY-APL",
   description: "abstractive programming language",
@@ -24,6 +29,13 @@ export default defineConfig({
         // Spread only the necessary grammar properties
         patterns: haplGrammar.patterns,
         repository: haplGrammar.repository
+      },
+      {
+        name: 'ebnf',
+        scopeName: 'source.ebnf',
+        aliases: ['bnf'],
+        patterns: ebnfGrammar.patterns,
+        repository: ebnfGrammar.repository
       }
     ]
   },
@@ -62,6 +74,14 @@ export default defineConfig({
         collapsed: false,
         items: [
           { text: 'Function Definition', link: '/functions/definition' },
+        ]
+      },
+      {
+        text: 'Modules & Imports',
+        collapsed: false,
+        items: [
+          { text: 'Importing Libraries', link: '/modules/importing' },
+          { text: 'Module Examples', link: '/examples/modules' }, // Move from Examples section
         ]
       },
       {
