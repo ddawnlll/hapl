@@ -1,236 +1,180 @@
-# Application Operators 
+# Application Operators
 
 > **Application** is the act of applying a function to an argument.
 
 ## Overview
 
-Application operators provide a clean, semantic way to compose functions while maintaining abstraction integrity. Each operator serves a specific purpose in transforming data through abstraction-preserving or abstraction-enhancing operations.
+Application operators provide a clean way to compose functions and transform data. Instead of nested parentheses, HAPL uses intuitive pipe-style operators that make data flow visible and readable.
 
----
-
-## Core Concept
-
-Instead of nested parentheses:
-```hapl 
-print (square (1 + 2))
-```
-
-Use pipe operators:
+**Before:**
 ```hapl
-(1 + 2) |> square |> print_int;;
+print(square(add(1, 2)))
 ```
 
----
-
-## The Abstraction Operator
-
+**After:**
 ```hapl
-abstraction_operator (|>) : forall A, B. (A, (A -> B)) -> B
-    ensures preserves_semantics(A, B)
+1 |> add 2 |> square |> print
 ```
 
-**Meaning**: *Apply abstraction f to the abstraction a, preserving abstraction integrity.*
+## Core Operators
 
-Each application is a **semantic morphism**:
-```
-1 + 2  : Number
-square : Number -> Number    (* abstracts "Spatial Magnitude Transformation" *)
-print  : Number -> IO         (* abstracts "Representation in Human Space" *)
-```
+All application operators come in **symmetrical pairs** - one flowing left-to-right, one right-to-left. Choose based on readability.
 
-The compiler ensures:
-- The output abstraction from `square` matches `print`'s input abstraction
-- Each transformation step maintains semantic consistency
+### Basic Application: `|>` and `<|`
 
----
-
-## Operator Reference
-
-### `|>` — Sequential Functional Transformation (Right)
-**Always pipes to the first parameter**
+Apply a function to a value, passing it as the **first argument**.
 
 ```hapl
-(* Takes the left value and applies it as the first argument to the right function *)
-5 |> add 3;;
-(* Equivalent to: add 3 5 *)
-(* Result: 8 *)
+# Left-to-right (natural reading order)
+5 |> add 3           # add 5 3 → 8
+"hello" |> print     # print "hello"
 
-"hello" |> String.uppercase_ascii |> print_endline;;
-(* Equivalent to: print_endline (String.uppercase_ascii "hello") *)
-(* Result: Prints "HELLO" *)
+# Right-to-left (function-first style)
+add 3 <| 5           # add 3 5 → 8
+print <| "hello"     # print "hello"
 ```
 
-**What it does**: Forwards the value on the left as the **first argument** to the function on the right. Creates a left-to-right data flow pipeline.
+**Use for:** Simple function application without abstraction concerns.
 
 ---
 
-### `<|` — Sequential Functional Transformation (Left)
-**Always pipes to the last parameter**
+### Context-Preserving Application: `|>>` and `<<|`
+
+Apply a function **inside a container or context** (Option, Result, List, etc.), preserving the abstraction.
 
 ```hapl
-(* Takes the right value and applies it as the last argument to the left function *)
-add 3 <| 5;;
-(* Equivalent to: add 3 5 *)
-(* Result: 8 *)
+# Left-to-right
+Some 5 |>> square              # Some 25
+[1; 2; 3] |>> square           # [1; 4; 9]
 
-print_endline <| String.uppercase_ascii <| "hello";;
-(* Equivalent to: print_endline (String.uppercase_ascii "hello") *)
-(* Result: Prints "HELLO" *)
+# Right-to-left  
+square <<| Some 5              # Some 25
+square <<| [1; 2; 3]           # [1; 4; 9]
 ```
 
-**What it does**: Forwards the value on the right as the **last argument** to the function on the left. Useful for avoiding parentheses when you want right-to-left application.
+**Use for:** Transforming wrapped values without unwrapping them.
 
----
-
-### Why Two Sequential Operators?
-
-They remove ambiguity in multi-argument functions:
-
-**Ambiguous:**
+**Key difference from basic pipes:**
 ```hapl
-arg1 |> (func arg2)  (* Is arg1 first or second? *)
-```
-
-**Clear:**
-```hapl
-arg1 |> func <| arg2
-(* Equivalent to: func arg1 arg2 *)
-(* arg1 is first parameter, arg2 is last parameter *)
-
-divide 10 <| 2;;
-(* Equivalent to: divide 10 2 *)
-(* Result: 5 *)
+Some 5 |> square    # Error: square expects Int, got Option<Int>
+Some 5 |>> square   # Ok: applies square inside the Option → Some 25
 ```
 
 ---
 
-### `|->` — Abstraction-Preserving Transformation
+### Abstraction Transformation: `|->` and `<-|`
+
+Transform a value while **keeping it in the same semantic domain**.
 
 ```hapl
-(* Transforms value while maintaining its semantic abstraction *)
-celsius_temp |-> to_fahrenheit;;
-(* Input: Temperature (Celsius) *)
-(* Output: Temperature (Fahrenheit) *)
-(* Abstraction preserved: Still a Temperature *)
+# Left-to-right
+celsius_temp |-> to_fahrenheit     # Temperature → Temperature
+user_data |-> validate             # UserData → UserData
 
-user_data |-> validate |-> sanitize;;
-(* Input: UserData *)
-(* Output: UserData (validated and sanitized) *)
-(* Abstraction preserved: Still UserData *)
+# Right-to-left
+to_fahrenheit <-| celsius_temp     # Temperature → Temperature
+validate <-| user_data             # UserData → UserData
 ```
 
-**What it does**: Applies a transformation that **preserves the semantic type**. The output remains in the same conceptual domain as the input, just modified.
+**Use for:** Domain-preserving transformations where input and output represent the same concept.
 
 ---
 
-### `|>>` — Abstraction-Enhancing Transformation
+### Auto-Converting Application: `|=>` and `<=|`
 
-**Lifts value into a richer semantic context**
-
-```ocaml
-(* Enriches the semantic meaning by lifting into a new abstraction *)
-42 |>> Temperature;;
-(* Input: Number *)
-(* Output: Temperature *)
-(* Semantic enhancement: Raw number becomes Temperature concept *)
-
-25.0 |>> Temperature |-> normalize |-> heat |>> Joule;;
-(* 25.0 (Number) 
-   -> Temperature (enhanced)
-   -> normalized Temperature (preserved)
-   -> heated Temperature (preserved)
-   -> Joule (enhanced) *)
-```
-
-**What it does**: **Lifts** a value into a **richer, more specific semantic abstraction**. Adds meaning and context to the data. This is a meta-operator that says "interpret this value in a new, more meaningful way."
-
----
-
-### `|=>` — Abstraction-Enhancing Auto Transformation
-
-**Automatically converts data into the desired type**
+Automatically convert data to the type needed by the target function.
 
 ```hapl
-(* Automatically transforms to the target abstraction *)
-temperature |=> print;;
-(* Input: Temperature *)
-(* Auto-converts to: String, then prints *)
-(* Compiler figures out: Temperature -> String -> IO *)
+# Left-to-right
+temperature |=> print              # Auto-converts Temperature → String → IO
+user_object |=> json               # Auto-converts User → JSON
 
-user_object |=> json;;
-(* Input: User *)
-(* Auto-converts to: JSON *)
-(* Compiler automatically serializes User to JSON format *)
-
-25.0 |>> Temperature |-> normalize |-> heat |>> Joule |=> print;;
-(* Final step: Joule automatically converts to String for printing *)
+# Right-to-left
+print <=| temperature              # Auto-converts Temperature → String → IO
+json <=| user_object               # Auto-converts User → JSON
 ```
 
-**What it does**: **Intelligently converts** the input into whatever type is needed by the target function. The compiler automatically determines and applies the necessary transformation chain.
+**Use for:** When you want the compiler to figure out the conversion chain automatically.
 
 ---
 
-### `|>=` — Abstraction Mutation
+### Mutation: `|>=` and `=<|`
+
+Mutate the value in place rather than creating a new one.
 
 ```hapl
-(* Mutates the abstraction itself, changing its fundamental nature *)
-mutable_state |>= update_value 10;;
-(* Input: State<T> *)
-(* Output: State<T> (mutated in place) *)
-(* The abstraction is modified, not transformed into a new one *)
+# Left-to-right
+cache |>= insert "key" value       # Mutates cache
+state |>= update 10                # Mutates state
 
-cache |>= insert "key" value;;
-(* Input: Cache *)
-(* Output: Cache (modified) *)
-(* Mutates the cache rather than creating a new one *)
+# Right-to-left
+insert "key" value =<| cache       # Mutates cache
+update 10 =<| state                # Mutates state
 ```
 
-**What it does**: **Mutates** the abstraction in place rather than creating a new transformed version. Used for stateful operations where the semantic identity remains but the internal state changes.
+**Use for:** Stateful operations where you need to modify existing data.
 
 ---
+
+## Operator Reference Table
+
+```
++----------------+----------------------+---------------------------+
+|   Operators    |       Purpose        |     Semantic Effect       |
++----------------+----------------------+---------------------------+
+| |>  and  <|    | Apply as first arg   | Raw application           |
+| |>> and <<|    | Apply in context     | Preserve functor/monad    |
+| |-> and <-|    | Transform domain     | Preserve abstraction      |
+| |=> and <=|    | Auto-convert         | Enhance with inference    |
+| |>= and =<|    | Mutate in place      | Mutate abstraction        |
++----------------+----------------------+---------------------------+
+```
 
 ## Complete Example
 
 ```hapl
+# Multi-step data pipeline
 25.0 
-  |>> Temperature        (* Enhance: Number -> Temperature *)
-  |-> normalize          (* Preserve: Temperature -> Temperature *)
-  |-> heat               (* Preserve: Temperature -> Temperature *)
-  |>> Joule              (* Enhance: Temperature -> Joule *)
-  |=> print              (* Auto-convert: Joule -> String, then print *)
+  |>> Temperature        # Wrap in Temperature type
+  |-> normalize          # Transform (still Temperature)
+  |-> apply_heat 100     # Transform (still Temperature)
+  |>> Joules             # Convert to energy units
+  |=> print              # Auto-convert to string and print
 ```
 
-**Step-by-step semantic flow:**
-1. `25.0` — Raw number
-2. `|>> Temperature` — Lift into Temperature abstraction
-3. `|-> normalize` — Transform Temperature (keep as Temperature)
-4. `|-> heat` — Transform Temperature (keep as Temperature)
-5. `|>> Joule` — Lift into energy unit abstraction
-6. `|=> print` — Auto-convert Joule to String and output to IO
+## Pipeline Patterns
 
----
-
-## Summary Table
-
+**Filtering and mapping:**
+```hapl
+numbers 
+  |>> filter <<| is_even 
+  |>> map <<| square 
+  |>> fold <<| add <<| 0
 ```
-+-----------+----------------+----------------------+---------------------------+
-| Operator  |   Direction    |       Purpose        |     Semantic Effect       |
-+-----------+----------------+----------------------+---------------------------+
-| |>        | Left → Right   | Apply as first arg   | Preserve                  |
-| <|        | Right → Left   | Apply as last arg    | Preserve                  |
-| |->       | Forward        | Transform            | Preserve abstraction      |
-| |>>       | Forward        | Lift                 | Enhance abstraction       |
-| |=>       | Forward        | Auto-convert         | Enhance with inference    |
-| |>=       | In-place       | Mutate               | Mutate abstraction        |
-+-----------+----------------+----------------------+---------------------------+
 
+**Error handling:**
+```hapl
+parse_input "42"
+  |>> validate_range 0 100
+  |>> convert_celsius
+  |>> format_output
+# If any step fails, entire pipeline short-circuits
 ```
----
 
-## Compiler Guarantees
+**Mixed operators:**
+```hapl
+data 
+  |> preprocess           # Basic application
+  |>> validate            # Context-preserving
+  |-> transform           # Domain-preserving
+  |=> store               # Auto-converting
+```
 
-For all operators, the compiler ensures:
-- Type safety across abstraction boundaries
-- Semantic consistency at each transformation step
-- Proper abstraction matching between input and output types
-- Prevention of semantic mismatches that would break abstraction integrity
+## Summary
+
+- **Symmetry:** Every operator has a left-to-right and right-to-left version
+- **Type safety:** Compiler enforces correct usage at each step
+- **Readability:** Choose direction based on what reads more naturally
+- **Composability:** Mix operators freely to express complex data flows clearly
+
+The key is matching the operator to your semantic intent: basic application, context preservation, domain transformation, auto-conversion, or mutation.
