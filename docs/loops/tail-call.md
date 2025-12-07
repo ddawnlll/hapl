@@ -219,3 +219,4 @@ The compiler warns when recursive functions are not tail recursive, alerting dev
 ### Verification at Compile Time
 The compiler verifies that tail recursive functions cannot cause stack overflow, providing compile-time guarantees about runtime safety.
 
+

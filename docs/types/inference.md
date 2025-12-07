@@ -125,15 +125,15 @@ abstraction result which 5 |> add_then_double
 Generic list functions with inferred types:
 ```hapl
 abstraction map of lambda f of (T -> U), lst of List[T] -> List[U]:
-    match lst with
-    | [] -> []
-    | head :: tail -> head |> f :: (tail |> map <| f)
+    match lst:
+    [] -> []
+    head :: tail -> head |> f :: (tail |> map <| f)
 # Inferred type: forall T, U. ((T -> U), List[T]) -> List[U]
 
 abstraction filter of lambda pred of (T -> Bool), lst of List[T] -> List[T]:
-    match lst with
-    | [] -> []
-    | head :: tail ->
+    match lst:
+    [] -> []
+    head :: tail ->
         if head |> pred 
         then head :: (tail |> filter <| pred)
         else tail |> filter <| pred
@@ -175,9 +175,9 @@ abstraction result2 which temp2 |> add_ten
 Option types infer from context:
 ```hapl
 abstraction find of lambda pred of (T -> Bool), lst of List[T] -> Option[T]:
-    match lst with
-    | [] -> None
-    | head :: tail ->
+    match lst:
+    [] -> None
+    head :: tail ->
         if head |> pred 
         then Some(head)
         else tail |> find <| pred
@@ -201,9 +201,9 @@ abstraction DB of interface which
     | get_unique_ips: (Unit -> Result[List[String], DbError])
 
 abstraction process_db of lambda db of DB -> Result[Int, DbError]:
-    match unit |> db.get_unique_ips with
-    | Ok(ips) -> ips |> len |> Ok
-    | Err(e) -> Err(e)
+    match unit |> db.get_unique_ips:
+    Ok(ips) -> ips |> len |> Ok
+    Err(e) -> Err(e)
 # Inferred type: forall DB. (DB -> Result[Int, DbError])
 # where DB must have get_unique_ips method
 
