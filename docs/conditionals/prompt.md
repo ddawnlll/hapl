@@ -62,3 +62,4 @@ match result:
 Use for: if-else syntax, pattern matching syntax, exhaustiveness requirements, guard syntax, error handling patterns, Result type usage, conditional expression evaluation.
 
 
+
