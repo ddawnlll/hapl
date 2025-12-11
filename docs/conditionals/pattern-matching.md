@@ -6,15 +6,15 @@ Pattern matching in HAPL evaluates an expression against multiple patterns, sele
 ## Syntax
 ```hapl
 match <expression>:
-    <pattern> (if <guard>)? -> <expression>
-    <pattern> (if <guard>)? -> <expression>
+    | <pattern> (<guard>)? -> <expression>
+    | <pattern> (<guard>)? -> <expression>
     ...
-    _ -> <expression>
+    | _ -> <expression>
 ```
 
 - The value after `match` is evaluated once.
 - Patterns are checked top-to-bottom until the first match succeeds.
-- Guards (`if <condition>`) must evaluate to `Bool`.
+- Guards are logical expressions (no `if` keyword) and must evaluate to `Bool`.
 - The `_` pattern matches any value and should be used as the default case.
 
 ## Pattern Types
@@ -23,99 +23,99 @@ match <expression>:
 Match exact values:
 ```hapl
 match status:
-    200 -> "OK"
-    404 -> "Not Found"
-    500 -> "Server Error"
-    _ -> "Unknown"
+    | 200 -> "OK"
+    | 404 -> "Not Found"
+    | 500 -> "Server Error"
+    | _ -> "Unknown"
 ```
 
 ### Variable Patterns
 Bind the matched value to an identifier:
 ```hapl
 match input:
-    x -> process(x)  // binds entire value to x
+    | x -> process(x)  # binds entire value to x
 ```
 
 ### Wildcard Pattern
 Matches anything without binding:
 ```hapl
 match result:
-    Success(value) -> value
-    _ -> default_value  // catches all other cases
+    | Success(value) -> value
+    | _ -> default_value  # catches all other cases
 ```
 
 ### Constructor Patterns
 Destructure algebraic data types:
 ```hapl
 match option:
-    Some(x) -> x
-    None -> 0
+    | Some(x) -> x
+    | None -> 0
 ```
 
 Nested destructuring:
 ```hapl
 match result:
-    Ok(Some(value)) -> value
-    Ok(None) -> 0
-    Error(msg) -> handle_error(msg)
+    | Ok(Some(value)) -> value
+    | Ok(None) -> 0
+    | Error(msg) -> handle_error(msg)
 ```
 
 ### Tuple Patterns
 Destructure tuple values:
 ```hapl
 match coordinate:
-    (0, 0) -> "origin"
-    (x, 0) -> "on x-axis"
-    (0, y) -> "on y-axis"
-    (x, y) -> "general point"
+    | (0, 0) -> "origin"
+    | (x, 0) -> "on x-axis"
+    | (0, y) -> "on y-axis"
+    | (x, y) -> "general point"
 ```
 
 ### List Patterns
 Match list structure:
 ```hapl
 match items:
-    [] -> "empty"
-    [x] -> "single item"
-    [first, second, ...rest] -> "multiple items"
+    | [] -> "empty"
+    | [x] -> "single item"
+    | [first, second, ...rest] -> "multiple items"
 ```
 
 ## Guards
 
-Guards allow additional Boolean conditions to refine pattern matches. They are evaluated only after the pattern successfully matches.
+Guards allow additional Boolean conditions to refine pattern matches. They are evaluated only after the pattern successfully matches and are written as plain logical expressions (no `if` keyword).
 
 ### Basic Guards
 ```hapl
 match number:
-    n if n > 0 -> "positive"
-    n if n < 0 -> "negative"
-    _ -> "zero"
+    | n (n > 0) -> "positive"
+    | n (n < 0) -> "negative"
+    | _ -> "zero"
 ```
 
 ### Guards with Destructuring
 ```hapl
 match point:
-    Point(x, y) if x == y -> "diagonal"
-    Point(x, y) if x > y -> "above diagonal"
-    Point(x, y) if x < y -> "below diagonal"
-    _ -> "invalid point"
+    | Point(x, y) (x == y) -> "diagonal"
+    | Point(x, y) (x > y) -> "above diagonal"
+    | Point(x, y) (x < y) -> "below diagonal"
+    | _ -> "invalid point"
 ```
 
 ### Complex Guard Conditions
 ```hapl
 match user:
-    User(name, age) if age >= 18 && name != "" -> "valid adult"
-    User(name, age) if age < 18 && name != "" -> "valid minor"
-    _ -> "invalid user"
+    | User(name, age) (age >= 18 && name != "") -> "valid adult"
+    | User(name, age) (age < 18 && name != "") -> "valid minor"
+    | _ -> "invalid user"
 ```
 
 ### Guards with Multiple Bindings
 ```hapl
 match event:
-    Move(x, y) if x > 0 && y > 0 -> "northeast"
-    Move(x, y) if x < 0 && y > 0 -> "northwest"
-    Move(x, y) if x > 0 && y < 0 -> "southeast"
-    Move(x, y) if x < 0 && y < 0 -> "southwest"
-    _ -> "no movement"
+    | Move(x, y) (x > 0 && y > 0) -> "northeast"
+    | Move(x, y) (x < 0 && y > 0) -> "northwest"
+    | Move(x, y) (x > 0 && y < 0) -> "southeast"
+    | Move(x, y) (x < 0 && y < 0) -> "southwest"
+    | _ -> "no movement"
 ```
 
 ## Exhaustiveness
@@ -127,17 +127,17 @@ The compiler analyzes all patterns to ensure complete coverage:
 ```hapl
 // ✓ Exhaustive - covers all Bool values
 match flag:
-    true -> "yes"
-    false -> "no"
+    | true -> "yes"
+    | false -> "no"
 
 // ✗ Non-exhaustive - missing false case
 match flag:
-    true -> "yes"
+    | true -> "yes"
 
 // ✓ Exhaustive with wildcard
 match flag:
-    true -> "yes"
-    _ -> "no"
+    | true -> "yes"
+    | _ -> "no"
 ```
 
 ### Exhaustiveness with ADTs
@@ -147,12 +147,12 @@ type Option<T> = Some(T) | None
 
 // ✓ Exhaustive - all constructors handled
 match maybe_value:
-    Some(x) -> x
-    None -> default
+    | Some(x) -> x
+    | None -> default
 
 // ✗ Non-exhaustive - None case missing
 match maybe_value:
-    Some(x) -> x
+    | Some(x) -> x
 ```
 
 ### Exhaustiveness with Guards
@@ -160,15 +160,15 @@ Guards do not contribute to exhaustiveness checking. A wildcard or overlapping p
 ```hapl
 // ✗ Non-exhaustive - guards don't guarantee coverage
 match number:
-    n if n > 0 -> "positive"
-    n if n < 0 -> "negative"
-    // Missing: what if n == 0?
+    | n (n > 0) -> "positive"
+    | n (n < 0) -> "negative"
+    # Missing: what if n == 0?
 
 // ✓ Exhaustive - wildcard catches remaining cases
 match number:
-    n if n > 0 -> "positive"
-    n if n < 0 -> "negative"
-    _ -> "zero"
+    | n (n > 0) -> "positive"
+    | n (n < 0) -> "negative"
+    | _ -> "zero"
 ```
 
 ### Nested Pattern Exhaustiveness
@@ -179,14 +179,14 @@ type Option<T> = Some(T) | None
 
 // ✓ Exhaustive - all combinations covered
 match nested:
-    Ok(Some(x)) -> x
-    Ok(None) -> 0
-    Err(e) -> handle_error(e)
+    | Ok(Some(x)) -> x
+    | Ok(None) -> 0
+    | Err(e) -> handle_error(e)
 
 // ✗ Non-exhaustive - missing Ok(None)
 match nested:
-    Ok(Some(x)) -> x
-    Err(e) -> handle_error(e)
+    | Ok(Some(x)) -> x
+    | Err(e) -> handle_error(e)
 ```
 
 ## Evaluation Order
@@ -195,30 +195,30 @@ match nested:
 The match subject is evaluated exactly once before pattern checking:
 ```hapl
 match expensive_computation():
-    pattern1 -> result1
-    pattern2 -> result2
-    _ -> default
-// expensive_computation() is called only once
+    | pattern1 -> result1
+    | pattern2 -> result2
+    | _ -> default
+# expensive_computation() is called only once
 ```
 
 ### First-Match Semantics
 Patterns are checked sequentially, and the first successful match determines the result:
 ```hapl
 match value:
-    x if x > 10 -> "large"      // checked first
-    x if x > 5 -> "medium"      // checked second
-    _ -> "small"                // checked last
+    | x (x > 10) -> "large"      # checked first
+    | x (x > 5) -> "medium"      # checked second
+    | _ -> "small"               # checked last
 
-// value = 15 returns "large", never reaches "medium"
+# value = 15 returns "large", never reaches "medium"
 ```
 
 ### Guard Evaluation Order
 Guards are evaluated only after their pattern matches:
 ```hapl
 match pair:
-    (x, y) if x > 0 -> "first"   // guard evaluated only if pattern matches
-    (x, y) if y > 0 -> "second"  // guard evaluated only if pattern matches
-    _ -> "default"
+    | (x, y) (x > 0) -> "first"   # guard evaluated only if pattern matches
+    | (x, y) (y > 0) -> "second"  # guard evaluated only if pattern matches
+    | _ -> "default"
 ```
 
 ## Scoping Rules
@@ -226,17 +226,17 @@ match pair:
 Identifiers bound in patterns are scoped to their specific arm:
 ```hapl
 match value:
-    Some(x) -> x + 1        // x is scoped to this arm
-    None -> 0               // x is not accessible here
+    | Some(x) -> x + 1        # x is scoped to this arm
+    | None -> 0               # x is not accessible here
 
-// x is not accessible outside the match expression
+# x is not accessible outside the match expression
 ```
 
 Multiple arms can use the same identifier name:
 ```hapl
 match result:
-    Ok(x) -> x              // x bound here
-    Err(x) -> log(x)        // different x bound here
+    | Ok(x) -> x              # x bound here
+    | Err(x) -> log(x)        # different x bound here
 ```
 
 ## Complete Examples
@@ -244,32 +244,32 @@ match result:
 ### HTTP Response Handling
 ```hapl
 match response:
-    Response(200, body) -> parse_success(body)
-    Response(404, _) -> "Not found"
-    Response(code, body) if code >= 400 && code < 500 -> 
+    | Response(200, body) -> parse_success(body)
+    | Response(404, _) -> "Not found"
+    | Response(code, body) (code >= 400 && code < 500) -> 
         "Client error: " + body
-    Response(code, body) if code >= 500 -> 
+    | Response(code, body) (code >= 500) -> 
         "Server error: " + body
-    _ -> "Unknown response"
+    | _ -> "Unknown response"
 ```
 
 ### Tree Traversal
 ```hapl
 match tree:
-    Leaf(value) -> [value]
-    Node(left, value, right) -> 
+    | Leaf(value) -> [value]
+    | Node(left, value, right) -> 
         traverse(left) + [value] + traverse(right)
-    Empty -> []
+    | Empty -> []
 ```
 
 ### State Machine
 ```hapl
 match (current_state, event):
-    (Idle, Start) -> Running
-    (Running, Pause) -> Paused
-    (Paused, Resume) -> Running
-    (Running, Stop) -> Idle
-    (state, _) -> state  // ignore invalid transitions
+    | (Idle, Start) -> Running
+    | (Running, Pause) -> Paused
+    | (Paused, Resume) -> Running
+    | (Running, Stop) -> Idle
+    | (state, _) -> state  # ignore invalid transitions
 ```
 
 ## Compiler Guarantees
