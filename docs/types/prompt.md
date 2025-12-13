@@ -1,3 +1,4 @@
+```markdown
 # Directory: types
 
 ## Purpose
@@ -50,4 +51,4 @@ HAPL's type system is abstraction-based: every type is an abstraction with seman
 
 ## AI Usage
 Use for: type definition syntax, interface/implementation patterns, constraint syntax, type inference rules, which/with semantics, kind hierarchies, existential types.
-
+```

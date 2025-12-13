@@ -1,3 +1,4 @@
+```markdown
 # Directory: conditionals
 
 ## Purpose
@@ -60,6 +61,4 @@ match result:
 
 ## AI Usage
 Use for: if-else syntax, pattern matching syntax, exhaustiveness requirements, guard syntax, error handling patterns, Result type usage, conditional expression evaluation.
-
-
-
+```

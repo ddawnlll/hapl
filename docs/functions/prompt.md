@@ -1,3 +1,4 @@
+```markdown
 # Directory: functions
 
 ## Purpose
@@ -27,3 +28,4 @@ abstraction factorial of function n of UInt -> UInt:
 
 ## AI Usage
 Use for: function syntax questions, Lambda vs Turing differences, pipe operators, higher-order functions, composition.
+```

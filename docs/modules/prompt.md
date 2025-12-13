@@ -1,3 +1,4 @@
+```markdown
 # Directory: modules
 
 ## Purpose
@@ -20,4 +21,4 @@ Module system and imports via `@include`, with public/private visibility.
 
 ## AI Usage
 Use for: import/export syntax, module organization, visibility, and compile-time guarantees.
-
+```

@@ -1,3 +1,4 @@
+```markdown
 # Directory: casting
 
 ## Purpose
@@ -51,4 +52,4 @@ temp_f |>> Celsius     # Backward
 
 ## AI Usage
 Use for: cast syntax (`as` operator), bidirectional transformation syntax (`<->`), round-trip property verification, explicit casting requirements, type-safe transformation patterns.
-
+```

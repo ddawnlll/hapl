@@ -1,21 +1,15 @@
+```markdown
 # Directory: operators
 
 ## Purpose
 HAPL operators perform operations on abstractions while preserving semantic integrity. All operators are abstraction-aware and maintain type safety.
 
-## Operator Categories
-
-**Arithmetic:** `+`, `-`, `*`, `/`, `%`, `**`, unary `-` (negation)  
-**Comparison:** `==`, `!=`, `<`, `<=`, `>`, `>=`  
-**Logical:** `!` (NOT), `&&` (AND), `||` (OR)  
-**Pipe:** `|>`, `<|`, `|->`, `|>>`, `|=>`, `|>=`  
-**Bidirectional:** `<->` with `->` (forward) and `<-` (backward)
-
-## Syntax Structure
+## Syntax
 
 **Binary:** `a op b`  
 **Unary:** `op a`  
 **Compound assignment:** `a op= b` (for `+=`, `-=`, `*=`, `/=`, `%=`, `**=`)  
+**Pipe operators:** `|>`, `<|`, `|->`, `<-|`, `|>>`, `<<|`, `|=>`, `<=|`, `|>=`, `=<|`  
 **Bidirectional:** `bind abstraction "name": A <-> B = { -> = fwd | <- = bwd }`
 
 ## Precedence (Highest to Lowest)
@@ -28,27 +22,16 @@ HAPL operators perform operations on abstractions while preserving semantic inte
 6. Equality: `==`, `!=`
 7. Logical AND: `&&`
 8. Logical OR: `||`
-9. Pipe operators: `|>`, `<|`, `|->`, `|>>`, `|=>`, `|>=` (left-associative)
+9. Pipe operators: `|>`, `<|`, `|->`, `<-|`, `|>>`, `<<|`, `|=>`, `<=|`, `|>=`, `=<|` (left-associative)
 10. Bidirectional: `<->`
 
 ## Pipe Operators
 
-`|>` - Apply as first arg (left→right)  
-`<|` - Apply as last arg (right→left)  
-`|->` - Preserve abstraction (A -> A)  
-`|>>` - Enhance abstraction (lift into richer type)  
-`|=>` - Auto-convert (infer transformation)  
-`|>=` - Mutate in-place
-
-## Bidirectional Syntax
-
-```hapl
-bind abstraction "name": A <-> B = {
-    -> = lambda x: forward_expr
-    <- = lambda y: backward_expr
-    ensures round_trip_laws
-}
-```
+`|>` / `<|` - Apply as first/last arg  
+`|->` / `<-|` - Preserve abstraction (A -> A)  
+`|>>` / `<<|` - Apply in context (preserve functor/monad)  
+`|=>` / `<=|` - Auto-convert (infer transformation)  
+`|>=` / `=<|` - Mutate in-place
 
 ## Rules
 
@@ -59,6 +42,20 @@ bind abstraction "name": A <-> B = {
 - Bidirectional requires GetPut/PutGet laws: `backward(forward(a)) == a`, `forward(backward(b)) == b`
 - Chained comparisons: `a < b < c` parses as `(a < b) && (b < c)`
 
+## Examples
+
+```hapl
+# Pipe operators
+5 |> add 3 |> multiply 2
+25.0 |>> Temperature |-> normalize |>> Fahrenheit
+
+# Bidirectional
+bind abstraction "cel_fah": Celsius <-> Fahrenheit = {
+    -> = lambda c: (c * 9.0/5.0 + 32.0)
+    <- = lambda f: (f - 32.0) * 5.0/9.0
+}
+```
+
 ## AI Usage
 Use for: operator syntax grammar, precedence rules, pipe operator composition, bidirectional transformation syntax, operator associativity, type-aware operator semantics.
-
+```

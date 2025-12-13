@@ -1,3 +1,4 @@
+```markdown
 # Directory: guide
 
 ## Purpose
@@ -103,3 +104,4 @@ This directory introduces HAPL (HOLY Abstractive Programming Language) and its f
 - Deciding whether HAPL is appropriate for a given project
 - Providing context for why HAPL emphasizes semantic correctness and abstractions
 - Explaining the relationship between abstractive programming and traditional paradigms
+```

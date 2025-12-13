@@ -1,3 +1,4 @@
+```markdown
 # Directory: loops
 
 ## Purpose
@@ -62,6 +63,4 @@ abstraction factorial_tail of lambda n -> Int:
 
 ## AI Usage
 Use for: loop syntax, functional iteration patterns (map/filter/fold), recursion patterns, tail call optimization requirements, iteration chaining, pattern matching in recursion.
-
-
-
+```

@@ -1,3 +1,4 @@
+```markdown
 # Directory: future
 
 ## Purpose
@@ -14,4 +15,4 @@ Forward-looking plans and community vision: roadmap, ecosystem, AI prompts, comm
 
 ## AI Usage
 Use for: roadmap/vision questions, ecosystem direction, community/AI-prompt guidance.
-
+```

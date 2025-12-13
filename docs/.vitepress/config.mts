@@ -51,6 +51,13 @@ export default defineConfig({
 
     sidebar: [
       {
+        text: 'AI Prompt',
+        collapsed: false,
+        items: [
+          { text: 'General HAPL Prompt', link: '/prompt' }
+        ]
+      },
+      {
         text: 'Getting Started',
         collapsed: false,
         items: [
@@ -67,6 +74,7 @@ export default defineConfig({
           { text: 'Core Concepts', link: '/basics/core-concepts' },
           { text: 'Data Types', link: '/basics/data-types' },
           { text: 'Comments & Literals', link: '/basics/comments-literals' },
+          { text: 'AI Prompt', link: '/basics/prompt' },
         ]
       },
       {
@@ -74,6 +82,7 @@ export default defineConfig({
         collapsed: false,
         items: [
           { text: 'Function Definition', link: '/functions/definition' },
+          { text: 'AI Prompt', link: '/functions/prompt' },
         ]
       },
       {
@@ -82,6 +91,7 @@ export default defineConfig({
         items: [
           { text: 'Importing Libraries', link: '/modules/importing' },
           { text: 'Module Examples', link: '/examples/modules' }, // Move from Examples section
+          { text: 'AI Prompt', link: '/modules/prompt' },
         ]
       },
       {
@@ -92,7 +102,8 @@ export default defineConfig({
           { text: 'Mutable Abstractions', link: '/variables/mutable' },
           { text: 'Constants', link: '/variables/constants' },
           { text: 'Binding', link: '/variables/binding' },
-          { text: 'Arrays, Lists & Vectors', link: '/variables/collections' }
+          { text: 'Arrays, Lists & Vectors', link: '/variables/collections' },
+          { text: 'AI Prompt', link: '/variables/prompt' }
         ]
       },
       {
@@ -105,7 +116,8 @@ export default defineConfig({
           { text: 'Arithmetic Operators', link: '/operators/arithmetic' },
           { text: 'Comparison Operators', link: '/operators/comparison' },
           { text: 'Logical Operators', link: '/operators/logical' },
-          { text: 'Operator Precedence', link: '/operators/precedence' }
+          { text: 'Operator Precedence', link: '/operators/precedence' },
+          { text: 'AI Prompt', link: '/operators/prompt' }
         ]
       },
       {
@@ -116,7 +128,8 @@ export default defineConfig({
           { text: 'Type Constraints', link: '/types/constraints' },
           { text: 'Which and With Keywords', link: '/types/which-with' },
           { text: 'Type Implementations', link: '/types/implementations' },
-          { text: 'Type Inference', link: '/types/inference' }
+          { text: 'Type Inference', link: '/types/inference' },
+          { text: 'AI Prompt', link: '/types/prompt' }
         ]
       },
       {
@@ -126,6 +139,7 @@ export default defineConfig({
           { text: 'Basic Casting', link: '/casting/basic' },
           { text: 'Bidirectional Casting', link: '/casting/bidirectional' },
           { text: 'Round-trip Safety', link: '/casting/round-trip' },
+          { text: 'AI Prompt', link: '/casting/prompt' },
         ]
       },
       {
@@ -145,7 +159,8 @@ export default defineConfig({
         items: [
           { text: 'If/Else Expressions', link: '/conditionals/if-else' },
           { text: 'Pattern Matching', link: '/conditionals/pattern-matching' },
-          { text: 'Error Handling', link: '/conditionals/error-handling' }
+          { text: 'Error Handling', link: '/conditionals/error-handling' },
+          { text: 'AI Prompt', link: '/conditionals/prompt' }
         ]
       },
       {
@@ -155,7 +170,8 @@ export default defineConfig({
           { text: 'Recursion', link: '/loops/recursion' },
           { text: 'Loops', link: '/loops/loops' },
           { text: 'Iteration Patterns', link: '/loops/iteration' },
-          { text: 'Tail Call Optimization', link: '/loops/tail-call' }
+          { text: 'Tail Call Optimization', link: '/loops/tail-call' },
+          { text: 'AI Prompt', link: '/loops/prompt' }
         ]
       },
       {
@@ -167,7 +183,8 @@ export default defineConfig({
           { text: 'Auto-Binding Accessors', link: '/advanced/auto-binding' },
           { text: 'Composition & Bijections', link: '/advanced/composition' },
           { text: 'Inline Assembly', link: '/advanced/inline-assembly' },
-          { text: 'Metaprogramming', link: '/advanced/metaprogramming' }
+          { text: 'Metaprogramming', link: '/advanced/metaprogramming' },
+          { text: 'AI Prompt', link: '/advanced/prompt' }
         ]
       },
       {
@@ -223,7 +240,8 @@ export default defineConfig({
           { text: 'Roadmap', link: '/future/roadmap' },
           { text: 'Community Contributions', link: '/future/community' },
           { text: 'Ecosystem Development', link: '/future/ecosystem' },
-          { text: 'AI Prompts', link: '/future/ai-prompts' }
+          { text: 'AI Prompts', link: '/future/ai-prompts' },
+          { text: 'AI Prompt', link: '/future/prompt' }
         ]
       }
     ],

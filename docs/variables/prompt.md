@@ -1,3 +1,4 @@
+```markdown
 # Directory: variables
 
 ## Purpose
@@ -45,4 +46,4 @@ abstraction velocity of Vector[Float : 3] which [1.5,2.0,-0.5]
 
 ## AI Usage
 Use for: variable declaration syntax, immutability/mutation patterns, collection types (arrays/lists/vectors), constants, semantic bindings, constraints.
-
+```

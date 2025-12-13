@@ -1,3 +1,4 @@
+```markdown
 # Directory: advanced
 
 ## Purpose
@@ -20,4 +21,4 @@ Asm
 
 ## AI Usage
 Use for: composition techniques, binding automation, metaprogramming guidance, when to use inline assembly, algebraic/monoid patterns.
-
+```

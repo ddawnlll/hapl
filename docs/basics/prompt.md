@@ -1,3 +1,4 @@
+```markdown
 # Directory: basics
 
 ## Purpose
@@ -21,4 +22,4 @@ true && false  # false
 
 ## AI Usage
 Use for: core terminology, minimal syntax for definitions/literals/printing, first program walkthrough.
-
+```
