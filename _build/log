@@ -1,0 +1,6 @@
+# dune init project haplc
+# OCAMLPARAM: unset
+# Shared cache: enabled-except-user-rules
+# Shared cache location: /home/hoffnung/.cache/dune/db
+# Workspace root: /home/hoffnung/src/haplc
+# Auto-detected concurrency: 12
