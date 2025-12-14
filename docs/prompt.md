@@ -129,6 +129,17 @@ value as Abstraction
 value |> transformation_function as TargetAbstraction
 ```
 
+### Comments
+```hapl
+# Oneline comment
+###
+Multiline commend
+###
+#d#
+Documentation comment 
+#d# 
+```
+
 ## Important Rules
 
 1. **Explicit Casting**: No implicit conversions; all casts must be explicit
