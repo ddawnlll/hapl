@@ -1,2 +1,8 @@
 (test
- (name test_haplc))
+ (name preprocessor_tests)
+ (libraries alcotest haplc))
+
+(test
+ (name test_haplc)
+ (libraries haplc))
+

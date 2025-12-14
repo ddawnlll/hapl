@@ -19,7 +19,14 @@
  (name haplc)
  (synopsis "A short synopsis")
  (description "A longer description")
- (depends ocaml)
+ (depends 
+   (ocaml (>= 5.1))
+   dune
+   uutf
+   uunf
+   (alcotest :with-test)))
+
+ )
  (tags
   ("add topics" "to describe" your project)))
 

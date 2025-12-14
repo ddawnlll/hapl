@@ -1,0 +1,4 @@
+(library
+ (name haplc_preprocessor)
+ (libraries uutf uunf))
+
