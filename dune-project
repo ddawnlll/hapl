@@ -24,9 +24,8 @@
    dune
    uutf
    uunf
-   (alcotest :with-test)))
+   (alcotest :with-test))
 
- )
  (tags
   ("add topics" "to describe" your project)))
 
