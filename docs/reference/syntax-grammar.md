@@ -2,6 +2,122 @@
 
 ## Complete Syntax Grammar (E-BNF)
 
+```ebnf
+Identifier
+    = '[a-zA-Z][a-zA-Z0-9_]*';
+
+Integer
+    = '[0-9]+';
+
+Float
+    = '[0-9]+\.[0-9]+';
+
+String
+    = "STRING";
+
+Keyword
+    = "abstraction" | "abstracts" | "lambda" | "function"
+    | "of" | "which" | "with" | "bind" | "static" | "const"
+    | "ensures" | "requires" | "loop" | "match"
+    | "if" | "then" | "else" | "return";
+
+BitwiseOperator
+    = "&" | "^" | "~" | "<<" | ">>";
+
+ArithmeticOperator
+    = "+" | "-" | "*" | "/" | "%";
+
+ComparisonOperator
+    = "==" | "!=" | "<" | "<=" | ">" | ">=";
+
+AssignmentOperator
+    = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "^=" | "~=" | "<<=" | ">>=";
+
+LogicalOperator
+    = "&&" | "||";
+
+PipeOperator
+    = "|>" | "<|" | "|->" | "<-|" | "|>>" | "<<|" | "|=>" | "<=|" | "|>=" | "=<|" ;
+
+BidirectionalOperator
+    = "<->";
+
+UnaryOperator
+    = "!" | "-" | "+";
+
+IndexOperator
+    = "@";
+
+
+   (* Expression precedence
+   Highest -> Lowest:
+   1) Unary
+   2) Exponentiation (**), right-assoc
+   3) Multiplicative
+   4) Additive
+   5) Comparison
+   6) Equality
+   7) Bitwise
+   8) Logical AND
+   9) Logical OR
+   10) Pipe operators
+   11) Bidirectional (<->) 
+   12) Assignment (right-associative)
+   *)
+   
+Expression
+    = AssignmentExpr ;
+
+(* lowest precedence, right-associative  *)
+AssignmentExpr
+    = BidirectionalExpr,
+      [ AssignmentOperator, AssignmentExpr ] ;
+
+BidirectionalExpr
+    = PipeExpr, { BidirectionalOperator, PipeExpr } ;
+
+PipeExpr
+    = LogicalOrExpr, { PipeOperator, LogicalOrExpr } ;
+
+LogicalOrExpr
+    = LogicalAndExpr, { "||", LogicalAndExpr } ;
+
+LogicalAndExpr
+    = BitwiseExpr, { "&&", BitwiseExpr } ;
+
+BitwiseExpr
+    = EqualityExpr, { BitwiseOperator, EqualityExpr } ;
+
+EqualityExpr
+    = ComparisonExpr, { ("==" | "!="), ComparisonExpr } ;
+
+ComparisonExpr
+    = AdditiveExpr, { ("<" | "<=" | ">" | ">="), AdditiveExpr } ;
+
+AdditiveExpr
+    = MultiplicativeExpr, { ("+" | "-"), MultiplicativeExpr } ;
+
+MultiplicativeExpr
+    = ExponentExpr, { ("*" | "/" | "%"), ExponentExpr } ;
+
+(* right-associative exponentiation  *)
+ExponentExpr
+    = PrefixExpr, [ "**", ExponentExpr ] ;
+
+
+PrefixExpr
+    = IndexOperator, PrefixExpr, PrefixExpr     (* @index container *)
+    | ( "!" | "+" | "-" ), PrefixExpr
+    | PrimaryExpr ;
+
+PrimaryExpr
+    = Identifier
+    | Integer
+    | Float
+    | String
+    | "(", Expression, ")" ;
+```
+
 ---
 
 ## 1. Lexical Structure
