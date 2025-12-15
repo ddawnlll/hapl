@@ -1,1 +1,0 @@
-import{_ as a,c as e,o as t}from"./chunks/framework.D-MsdiCN.js";const m=JSON.parse('{"title":"","description":"","frontmatter":{},"headers":[],"relativePath":"advanced/auto-binding.md","filePath":"advanced/auto-binding.md"}'),n={name:"advanced/auto-binding.md"};function o(d,c,i,r,s,p){return t(),e("div")}const f=a(n,[["render",o]]);export{m as __pageData,f as default};

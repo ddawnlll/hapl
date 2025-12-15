@@ -1,1 +1,0 @@
-import{_ as e,c as t,o as s}from"./chunks/framework.D-MsdiCN.js";const d=JSON.parse('{"title":"","description":"","frontmatter":{},"headers":[],"relativePath":"future/ecosystem.md","filePath":"future/ecosystem.md"}'),o={name:"future/ecosystem.md"};function r(a,c,n,m,f,p){return s(),t("div")}const i=e(o,[["render",r]]);export{d as __pageData,i as default};

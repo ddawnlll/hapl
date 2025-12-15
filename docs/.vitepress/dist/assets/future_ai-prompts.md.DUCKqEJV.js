@@ -1,1 +1,0 @@
-import{_ as t,c as e,o as r}from"./chunks/framework.D-MsdiCN.js";const _=JSON.parse('{"title":"","description":"","frontmatter":{},"headers":[],"relativePath":"future/ai-prompts.md","filePath":"future/ai-prompts.md"}'),a={name:"future/ai-prompts.md"};function o(s,p,c,n,i,m){return r(),e("div")}const d=t(a,[["render",o]]);export{_ as __pageData,d as default};

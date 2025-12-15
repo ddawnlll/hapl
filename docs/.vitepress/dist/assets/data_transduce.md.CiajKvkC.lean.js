@@ -1,1 +1,0 @@
-import{_ as t,c as a,o as e}from"./chunks/framework.D-MsdiCN.js";const m=JSON.parse('{"title":"","description":"","frontmatter":{},"headers":[],"relativePath":"data/transduce.md","filePath":"data/transduce.md"}'),r={name:"data/transduce.md"};function s(c,n,d,o,p,_){return e(),a("div")}const f=t(r,[["render",s]]);export{m as __pageData,f as default};

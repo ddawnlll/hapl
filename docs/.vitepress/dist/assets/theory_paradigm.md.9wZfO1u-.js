@@ -1,1 +1,0 @@
-import{_ as e,c as a,o as t}from"./chunks/framework.D-MsdiCN.js";const _=JSON.parse('{"title":"","description":"","frontmatter":{},"headers":[],"relativePath":"theory/paradigm.md","filePath":"theory/paradigm.md"}'),r={name:"theory/paradigm.md"};function o(s,c,n,p,d,i){return t(),a("div")}const f=e(r,[["render",o]]);export{_ as __pageData,f as default};

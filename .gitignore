@@ -1,3 +1,56 @@
+# Dependencies
 node_modules/
-bun.lock
-docs/.vitepress/cache/
+bun.lockb
+
+# VitePress build outputs and caches
+**/.vitepress/dist
+**/.vitepress/cache
+.vite/
+dist/
+
+# Logs
+*.log
+npm-debug.log*
+bun-debug.log*
+
+# Environment variables
+.env
+.env.*
+
+# OS and Editor files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# IDE directories
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Runtime data
+pids
+*.pid
+*.seed
+*.pid.lock
+
+# Coverage directory
+coverage/
+.nyc_output/
+
+# Production builds
+out/
+
+# Netlify (if contains secrets; remove if public)
+# netlify.toml
+
+# Temporary files
+.cache/
+.temp/
+.parcel-cache/
+
+docs/.vitepress/dist/

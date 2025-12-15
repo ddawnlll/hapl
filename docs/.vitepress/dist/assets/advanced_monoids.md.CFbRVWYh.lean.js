@@ -1,1 +1,0 @@
-import{_ as e,c as a,o}from"./chunks/framework.D-MsdiCN.js";const _=JSON.parse('{"title":"","description":"","frontmatter":{},"headers":[],"relativePath":"advanced/monoids.md","filePath":"advanced/monoids.md"}'),t={name:"advanced/monoids.md"};function n(d,s,c,r,i,m){return o(),a("div")}const f=e(t,[["render",n]]);export{_ as __pageData,f as default};

@@ -1,1 +1,0 @@
-import{_ as e,c as t,o as r}from"./chunks/framework.D-MsdiCN.js";const d=JSON.parse('{"title":"","description":"","frontmatter":{},"headers":[],"relativePath":"theory/category-theory.md","filePath":"theory/category-theory.md"}'),o={name:"theory/category-theory.md"};function a(c,s,n,h,p,y){return r(),t("div")}const i=e(o,[["render",a]]);export{d as __pageData,i as default};
