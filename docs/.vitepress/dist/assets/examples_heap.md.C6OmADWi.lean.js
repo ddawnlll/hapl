@@ -1,0 +1,1 @@
+import{_ as e,c as a,o as t}from"./chunks/framework.D-MsdiCN.js";const i=JSON.parse('{"title":"","description":"","frontmatter":{},"headers":[],"relativePath":"examples/heap.md","filePath":"examples/heap.md"}'),s={name:"examples/heap.md"};function p(r,o,c,n,m,_){return t(),a("div")}const l=e(s,[["render",p]]);export{i as __pageData,l as default};

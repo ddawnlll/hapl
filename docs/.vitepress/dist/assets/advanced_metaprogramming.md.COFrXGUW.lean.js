@@ -1,0 +1,1 @@
+import{_ as a,c as e,o as t}from"./chunks/framework.D-MsdiCN.js";const _=JSON.parse('{"title":"","description":"","frontmatter":{},"headers":[],"relativePath":"advanced/metaprogramming.md","filePath":"advanced/metaprogramming.md"}'),r={name:"advanced/metaprogramming.md"};function n(m,o,c,d,s,p){return t(),e("div")}const g=a(r,[["render",n]]);export{_ as __pageData,g as default};

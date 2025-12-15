@@ -1,0 +1,1 @@
+import{_ as e,c as t,o as a}from"./chunks/framework.D-MsdiCN.js";const _=JSON.parse('{"title":"","description":"","frontmatter":{},"headers":[],"relativePath":"examples/type-inference.md","filePath":"examples/type-inference.md"}'),n={name:"examples/type-inference.md"};function r(c,s,p,o,i,f){return a(),t("div")}const d=e(n,[["render",r]]);export{_ as __pageData,d as default};

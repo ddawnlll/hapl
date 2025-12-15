@@ -1,0 +1,1 @@
+import{_ as e,c as a,o as t}from"./chunks/framework.D-MsdiCN.js";const _=JSON.parse('{"title":"","description":"","frontmatter":{},"headers":[],"relativePath":"future/roadmap.md","filePath":"future/roadmap.md"}'),r={name:"future/roadmap.md"};function o(s,c,n,p,d,m){return t(),a("div")}const i=e(r,[["render",o]]);export{_ as __pageData,i as default};

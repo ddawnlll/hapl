@@ -1,0 +1,1 @@
+import{_ as t,c as e,o}from"./chunks/framework.D-MsdiCN.js";const _=JSON.parse('{"title":"","description":"","frontmatter":{},"headers":[],"relativePath":"theory/type-foundations.md","filePath":"theory/type-foundations.md"}'),a={name:"theory/type-foundations.md"};function n(r,s,c,p,d,i){return o(),e("div")}const m=t(a,[["render",n]]);export{_ as __pageData,m as default};

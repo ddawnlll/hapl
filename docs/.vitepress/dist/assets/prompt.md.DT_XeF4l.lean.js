@@ -1,0 +1,1 @@
+import{_ as i,c as a,o as n,aj as t}from"./chunks/framework.D-MsdiCN.js";const d=JSON.parse('{"title":"","description":"","frontmatter":{},"headers":[],"relativePath":"prompt.md","filePath":"prompt.md"}'),l={name:"prompt.md"};function h(p,s,k,e,E,r){return n(),a("div",null,[...s[0]||(s[0]=[t("",1)])])}const o=i(l,[["render",h]]);export{d as __pageData,o as default};

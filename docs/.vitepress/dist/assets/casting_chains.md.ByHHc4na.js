@@ -1,0 +1,1 @@
+import{_ as t,c as a,o as e}from"./chunks/framework.D-MsdiCN.js";const m=JSON.parse('{"title":"","description":"","frontmatter":{},"headers":[],"relativePath":"casting/chains.md","filePath":"casting/chains.md"}'),s={name:"casting/chains.md"};function c(n,r,i,o,p,_){return e(),a("div")}const f=t(s,[["render",c]]);export{m as __pageData,f as default};
