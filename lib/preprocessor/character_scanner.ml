@@ -2,6 +2,8 @@
 
 type result = { text : string }
 
+exception Scan_error of Diagnostic.error
+
 let is_surrogate (u : Uchar.t) : bool =
   let n = Uchar.to_int u in
   0xD800 <= n && n <= 0xDFFF
@@ -44,7 +46,8 @@ let validate_and_normalize (input : string) : result Diagnostic.with_diags =
   let start_idx = if has_bom then 3 else 0 in
   if has_bom then diags := Diagnostic.warn Character_scanner Utf8_bom_detected :: !diags;
 
-  let d = Uutf.String.decoder ~pos:start_idx input in
+  let input_slice = if start_idx > 0 then String.sub input start_idx (String.length input - start_idx) else input in
+  let d = Uutf.decoder (`String input_slice) in
 
   let line = ref 1 in
   let col = ref 1 in
@@ -78,9 +81,9 @@ let validate_and_normalize (input : string) : result Diagnostic.with_diags =
     let pos = Diagnostic.pos ~line:!line ~column:!col in
 
     if is_surrogate u then
-      raise (Failure "SURROGATE") (* replaced below in decode loop; keeps function small *)
+      raise (Scan_error (Diagnostic.Unexpected_surrogate { pos; uchar = u }))
     else if is_control u && not (is_allowed_control u) then
-      raise (Failure "CONTROL")
+      raise (Scan_error (Diagnostic.Forbidden_control_char { pos; uchar = u }))
     else (
       if is_unusual_whitespace u then
         diags := Diagnostic.warn Character_scanner (Unusual_whitespace { pos; uchar = u }) :: !diags;
@@ -103,22 +106,14 @@ let validate_and_normalize (input : string) : result Diagnostic.with_diags =
           loop ()
         ) else (
           flush_pending_cr_as_lf ();
-          let pos = Diagnostic.pos ~line:!line ~column:!col in
-          (try
-             add_uchar u
-           with
-           | Failure "SURROGATE" ->
-               (* Surrogates are invalid Unicode scalar values; reject. *)
-               raise (Diagnostic.Scan_error (Unexpected_surrogate { pos; uchar = u }))
-           | Failure "CONTROL" ->
-               raise (Diagnostic.Scan_error (Forbidden_control_char { pos; uchar = u })));
+          add_uchar u;
           loop ()
         )
     | `End ->
         flush_pending_cr_as_lf ();
         ()
     | `Malformed bytes ->
-        raise (Diagnostic.Scan_error (Invalid_utf8 bytes))
+        raise (Scan_error (Diagnostic.Invalid_utf8 bytes))
     | `Await -> loop ()
   in
 
@@ -141,6 +136,5 @@ let validate_and_normalize (input : string) : result Diagnostic.with_diags =
      let text = nfc_normalize uchars in
      Ok ({ text }, List.rev !diags)
    with
-   | Diagnostic.Scan_error e -> fail e
-   | Diagnostic.Scan_error _ as exn -> raise exn)
+   | Scan_error e -> fail e)
 
