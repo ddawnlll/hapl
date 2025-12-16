@@ -10,8 +10,11 @@ homepage: "https://github.com/username/reponame"
 doc: "https://url/to/documentation"
 bug-reports: "https://github.com/username/reponame/issues"
 depends: [
+  "ocaml" {>= "5.1"}
   "dune" {>= "3.17"}
-  "ocaml"
+  "uutf"
+  "uunf"
+  "alcotest" {with-test}
   "odoc" {with-doc}
 ]
 build: [

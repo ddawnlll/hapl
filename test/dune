@@ -1,6 +1,6 @@
 (test
  (name preprocessor_tests)
- (libraries alcotest haplc))
+ (libraries alcotest haplc haplc.preprocessor))
 
 (test
  (name test_haplc)

@@ -1,4 +1,5 @@
 (library
  (name haplc_preprocessor)
+ (public_name haplc.preprocessor)
  (libraries uutf uunf))
 
