@@ -27,10 +27,10 @@ let preprocess_raw_code (input_stream : string) : preprocess_result Diagnostic.w
   let* scanned = Character_scanner.validate_and_normalize input_stream in
 
   (* Stage 2: Unicode & operator normalization (pure) *)
-  let normalized = Operator_normalizer.normalize scanned.text in
+  let* normalized = Operator_normalizer.normalize scanned.text in
 
   (* Stage 3: Macro expansion (with mapping) *)
-  let* macro_res = Macro_expander.expand_with_mapping normalized in
+  let* macro_res = Macro_expander.expand_with_mapping normalized.text in
 
   (* Stage 4: Comment removal (HAPL syntax) *)
   let* uncommented = Comment_filter.remove macro_res.text in
