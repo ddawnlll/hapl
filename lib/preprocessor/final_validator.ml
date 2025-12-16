@@ -45,15 +45,15 @@ let line_col_of_byte_offset (s : string) (off : int) : Diagnostic.position =
   Diagnostic.pos ~line:!line ~column:!col
 
 let require_absent (s : string) (needle : string)
-    ~(mk_err : Diagnostic.position -> error) : (unit, error) result =
+    ~(mk_err : Diagnostic.position -> error) : (unit, error) Stdlib.Result.t =
   match find_substring s needle with
   | None -> Ok ()
   | Some off ->
       let pos = line_col_of_byte_offset s off in
       Error (mk_err pos)
 
-let validate_utf8_and_scalars (s : string) : (unit, error) result =
-  let d = Uutf.String.decoder s in
+let validate_utf8_and_scalars (s : string) : (unit, error) Stdlib.Result.t =
+  let d = Uutf.decoder (`String s) in
   let line = ref 1 in
   let col = ref 1 in
   let advance_uchar (u : Uchar.t) =
@@ -76,13 +76,22 @@ let validate_utf8_and_scalars (s : string) : (unit, error) result =
   in
   loop ()
 
+let convert_error (e : error) : Diagnostic.error =
+  match e with
+  | Invalid_utf8 s -> Diagnostic.Invalid_utf8 s
+  | Unexpected_surrogate { pos; uchar } -> Diagnostic.Unexpected_surrogate { pos; uchar }
+  | Not_nfc_normalized -> Diagnostic.Not_nfc_normalized
+  | Comment_delimiter_left { pos; delim } -> Diagnostic.Comment_delimiter_left { pos; delim }
+  | Macro_directive_left { pos; delim } -> Diagnostic.Macro_directive_left { pos; delim }
+  | Shorthand_left { pos; token } -> Diagnostic.Shorthand_left { pos; token }
+  | Noncanonical_operator_left { pos; token } -> Diagnostic.Noncanonical_operator_left { pos; token }
+
 let validate (text : string) : result Diagnostic.with_diags =
   let diags = [] in
 
-  let open Result in
   (* 1) UTF-8 + scalar values *)
   match validate_utf8_and_scalars text with
-  | Error e -> Error (Diagnostic.err Final_validator e)
+  | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
   | Ok () -> (
       (* 2) NFC check (do not silently fix here; assert policy) *)
       let nfc = Uunf_string.normalize_utf_8 `NFC text in
@@ -90,38 +99,49 @@ let validate (text : string) : result Diagnostic.with_diags =
         Error (Diagnostic.err Final_validator Not_nfc_normalized)
       else
         (* 3) No comment delimiters left (HAPL comment syntax) *)
-        require_absent text "###"
-          ~mk_err:(fun pos -> Comment_delimiter_left { pos; delim = "###" })
-        >>= fun () ->
-        require_absent text "#d#"
-          ~mk_err:(fun pos -> Comment_delimiter_left { pos; delim = "#d#" })
-        >>= fun () ->
-        (* line comment marker '#' is too common to ban globally; rely on Stage 4 *)
+        match require_absent text "###"
+          ~mk_err:(fun pos -> Comment_delimiter_left { pos; delim = "###" }) with
+        | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
+        | Ok () -> (
+            match require_absent text "#d#"
+              ~mk_err:(fun pos -> Comment_delimiter_left { pos; delim = "#d#" }) with
+            | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
+            | Ok () -> (
+                (* line comment marker '#' is too common to ban globally; rely on Stage 4 *)
 
-        (* 4) No macro directives left *)
-        require_absent text "#define"
-          ~mk_err:(fun pos -> Macro_directive_left { pos; delim = "#define" })
-        >>= fun () ->
-        require_absent text "#undef"
-          ~mk_err:(fun pos -> Macro_directive_left { pos; delim = "#undef" })
-        >>= fun () ->
-
-        (* 5) No shorthand left (raw operator spellings) *)
-        require_absent text "|>>"
-          ~mk_err:(fun pos -> Shorthand_left { pos; token = "|>>" })
-        >>= fun () ->
-
-        (* 6) Operators must be canonical spellings from Stage 2 *)
-        require_absent text "|>"
-          ~mk_err:(fun pos -> Noncanonical_operator_left { pos; token = "|>" })
-        >>= fun () ->
-        require_absent text "<|"
-          ~mk_err:(fun pos -> Noncanonical_operator_left { pos; token = "<|" })
-        >>= fun () ->
-        require_absent text "|->"
-          ~mk_err:(fun pos -> Noncanonical_operator_left { pos; token = "|->" })
-        >>= fun () ->
-
-        Ok ({ text }, diags)
+                (* 4) No macro directives left *)
+                match require_absent text "#define"
+                  ~mk_err:(fun pos -> Macro_directive_left { pos; delim = "#define" }) with
+                | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
+                | Ok () -> (
+                    match require_absent text "#undef"
+                      ~mk_err:(fun pos -> Macro_directive_left { pos; delim = "#undef" }) with
+                    | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
+                    | Ok () -> (
+                        (* 5) No shorthand left (raw operator spellings) *)
+                        match require_absent text "|>>"
+                          ~mk_err:(fun pos -> Shorthand_left { pos; token = "|>>" }) with
+                        | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
+                        | Ok () -> (
+                            (* 6) Operators must be canonical spellings from Stage 2 *)
+                            match require_absent text "|>"
+                              ~mk_err:(fun pos -> Noncanonical_operator_left { pos; token = "|>" }) with
+                            | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
+                            | Ok () -> (
+                                match require_absent text "<|"
+                                  ~mk_err:(fun pos -> Noncanonical_operator_left { pos; token = "<|" }) with
+                                | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
+                                | Ok () -> (
+                                    match require_absent text "|->"
+                                      ~mk_err:(fun pos -> Noncanonical_operator_left { pos; token = "|->" }) with
+                                    | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
+                                    | Ok () -> Ok ({ text }, diags)
+                                  )
+                              )
+                          )
+                      )
+                  )
+              )
+          )
     )
 
