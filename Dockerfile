@@ -8,7 +8,9 @@ RUN opam-sandbox-disable
 
 # Copy only dependency metadata first for better layer caching. [web:425]
 COPY --chown=opam:opam dune-project haplc.opam ./
-COPY --chown=opam:opam lib/dune bin/dune test/dune ./
+COPY --chown=opam:opam lib/dune lib/
+COPY --chown=opam:opam bin/dune bin/
+COPY --chown=opam:opam test/dune test/
 # If you later add *.opam.locked, copy it here too.
 
 # Cache opam downloads + dune cache between builds. [web:401]
