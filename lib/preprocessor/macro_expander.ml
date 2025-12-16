@@ -72,7 +72,7 @@ let trim_left (s : string) : string =
   String.sub s !i (String.length s - !i)
 
 let parse_define (pos : Diagnostic.position) (line : string) :
-    (string * string, error) result =
+    (string * string, error) Stdlib.Result.t =
   (* #define NAME rest... *)
   let payload = trim_left (String.sub line 7 (String.length line - 7)) in
   let j = ref 0 in
@@ -89,7 +89,7 @@ let parse_define (pos : Diagnostic.position) (line : string) :
     Ok (name, body)
 
 let parse_undef (pos : Diagnostic.position) (line : string) :
-    (string, error) result =
+    (string, error) Stdlib.Result.t =
   (* #undef NAME *)
   let payload = trim_left (String.sub line 6 (String.length line - 6)) in
   let name = String.trim payload in
@@ -177,7 +177,7 @@ let expand_once ~(macros : macro StrMap.t) ~(track_pos : (int * int) ref)
   (Buffer.contents b, !in_string)
 
 let enforce_growth ~(cfg : config) ~(input_len : int) ~(output_len : int) :
-    (unit, error) result =
+    (unit, error) Stdlib.Result.t =
   if input_len = 0 then Ok ()
   else if output_len > cfg.max_growth * input_len then
     Error
@@ -186,7 +186,7 @@ let enforce_growth ~(cfg : config) ~(input_len : int) ~(output_len : int) :
   else Ok ()
 
 let expand_all ~(cfg : config) ~(macros : macro StrMap.t) ~(pos0 : (int * int) ref)
-    ~(mapping : mapping_entry list ref) (s : string) : (string, error) result =
+    ~(mapping : mapping_entry list ref) (s : string) : (string, error) Stdlib.Result.t =
   let rec loop depth in_string cur =
     if depth > cfg.max_depth then
       Error (Macro_depth_exceeded { name = "<unknown>"; max_depth = cfg.max_depth })
@@ -219,8 +219,13 @@ let expand_with_mapping ?(cfg = default_config) (input : string) :
     String.split_on_char '\n' input
   in
 
-  let add_diag_err e =
-    Error (Diagnostic.err Macro_expander e)
+  let add_diag_err (e : error) =
+    let diag_error = match e with
+      | Macro_depth_exceeded { name; max_depth } -> Diagnostic.Macro_depth_exceeded { name; max_depth }
+      | Output_growth_exceeded { max_growth; input_len; output_len } -> Diagnostic.Output_growth_exceeded { max_growth; input_len; output_len }
+      | Invalid_directive { pos; line } -> Diagnostic.Invalid_macro_directive { pos; line }
+    in
+    Error (Diagnostic.err Macro_expander diag_error)
   in
 
   let rec handle_lines = function
