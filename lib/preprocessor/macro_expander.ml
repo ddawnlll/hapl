@@ -188,19 +188,37 @@ let enforce_growth ~(cfg : config) ~(input_len : int) ~(output_len : int) :
 let expand_all ~(cfg : config) ~(macros : macro StrMap.t) ~(pos0 : (int * int) ref)
     ~(mapping : mapping_entry list ref) (s : string) : (string, error) Stdlib.Result.t =
   let rec loop depth in_string cur =
-    if depth > cfg.max_depth then
-      Error (Macro_depth_exceeded { name = "<unknown>"; max_depth = cfg.max_depth })
-    else
-      let before_len = String.length cur in
-      let expanded, in_string' =
-        expand_once ~macros ~track_pos:pos0 ~mapping ~in_string0:in_string cur
-      in
-      let after_len = String.length expanded in
-      match enforce_growth ~cfg ~input_len:before_len ~output_len:after_len with
-      | Error e -> Error e
-      | Ok () ->
-          if String.equal expanded cur then Ok expanded
-          else loop (depth + 1) in_string' expanded
+    let before_len = String.length cur in
+    let mapping_before = List.length !mapping in
+    let expanded, in_string' =
+      expand_once ~macros ~track_pos:pos0 ~mapping ~in_string0:in_string cur
+    in
+    let mapping_after = List.length !mapping in
+    let expansion_occurred = mapping_after > mapping_before in
+    let after_len = String.length expanded in
+    match enforce_growth ~cfg ~input_len:before_len ~output_len:after_len with
+    | Error e -> Error e
+    | Ok () ->
+        if String.equal expanded cur then
+          (* No change in string *)
+          if expansion_occurred then
+            (* Expansion occurred but result is same - this is recursion *)
+            (* Check if we've exceeded depth limit after this expansion *)
+            if depth + 1 > cfg.max_depth then
+              Error (Macro_depth_exceeded { name = "<unknown>"; max_depth = cfg.max_depth })
+            else
+              (* Continue to next depth to detect the recursion *)
+              loop (depth + 1) in_string' expanded
+          else
+            (* No expansion attempted - we're done *)
+            Ok expanded
+        else
+          (* String changed - continue expansion *)
+          (* Check depth limit before continuing *)
+          if depth + 1 > cfg.max_depth then
+            Error (Macro_depth_exceeded { name = "<unknown>"; max_depth = cfg.max_depth })
+          else
+            loop (depth + 1) in_string' expanded
   in
   loop 0 false s
 
