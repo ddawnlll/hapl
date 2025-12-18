@@ -204,38 +204,59 @@ abstraction ERROR_MSG of const String = "Invalid input"
 
 ### ensures
 **Category**: Contract/Verification  
-**Purpose**: Specifies post-condition constraint verified at compile-time  
-**Syntax**: `ensures <condition>, "<message>"`  
+**Purpose**: Specifies post-condition constraint that validates the output value  
+**Syntax**: 
+```hapl
+ensures lambda output: condition_expression
+```
 **Usage Examples**:
 ```hapl
-abstraction age of UInt = 25, ensures age >= 0 && age <= 150, "Invalid age"
-abstraction divide of lambda a of Int, b of Int -> Int : a / b,
-    ensures b != 0, "Cannot divide by zero"
+# In function bindings
+bind abstraction celsius_to_kelvin : Celsius -> Kelvin of
+    requires lambda c: c >= MIN_CEL
+    ensures  lambda k: k >= 0.0
+    lambda c: c + 273.15
+
+# In type definitions
+abstraction Temperature of Float which val
+    ensures val >= -273.15
 ```
 **Notes**:
-- Post-condition assertion
-- Verified at compile-time when possible
-- Improves semantic correctness guarantees
-- Message provides context for constraint violation
+- **Post-condition**: Validates the output value after function execution
+- The lambda receives the output value and must return a boolean
+- Verified at compile-time when possible, runtime otherwise
+- Ensures semantic correctness of function results
+- Part of Design by Contract pattern
 
 ---
 
 ### requires
 **Category**: Contract/Verification  
-**Purpose**: Specifies pre-condition constraint for function arguments  
-**Syntax**: `requires <condition>, "<message>"`  
+**Purpose**: Specifies pre-condition constraint that validates the input value  
+**Syntax**: 
+```hapl
+requires lambda input: condition_expression
+```
 **Usage Examples**:
 ```hapl
-abstraction sqrt of lambda x of Float -> Float : ...,
-    requires x >= 0.0, "Square root of negative number"
-abstraction array_access of lambda arr of [Int], idx of UInt -> Int : ...,
-    requires idx < length(arr), "Array index out of bounds"
+# In function bindings
+bind abstraction celsius_to_kelvin : Celsius -> Kelvin of
+    requires lambda c: c >= MIN_CEL
+    ensures  lambda k: k >= 0.0
+    lambda c: c + 273.15
+
+# Division with input validation
+bind abstraction safe_divide : (Float, Float) -> Float of
+    requires lambda (a, b): b != 0.0
+    ensures  lambda result: result == a / b
+    lambda (a, b): a / b
 ```
 **Notes**:
-- Pre-condition assertion
-- Must be satisfied before function execution
+- **Pre-condition**: Validates the input value before function execution
+- The lambda receives the input parameter(s) and must return a boolean
+- Must be satisfied before function can execute
 - Enables compile-time verification and optimization
-- Constrains input domain
+- Constrains the input domain to valid values
 
 ---
 

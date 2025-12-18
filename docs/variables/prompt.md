@@ -23,7 +23,7 @@ Variables in HAPL are abstractions. Default immutable; use `bind` for mutation. 
 - Compound operators: `bind x += 5`, `bind x.field *= 2`
 - Lambda rebinding: `bind x.field = lambda a: a + 10`
 - Bidirectional binding: `bind name : A <-> B which | -> = fwd | <- = bwd`
-- Constraints: `requires condition, "msg"` and `ensures condition, "msg"` on bindings
+- Constraints: `requires lambda input: condition` (precondition) and `ensures lambda output: condition` (postcondition) on bindings
 
 ## Examples
 ```hapl

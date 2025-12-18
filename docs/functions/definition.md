@@ -98,6 +98,29 @@ abstraction convert_temp of lambda celsius of Float -> String:
 25.0 |> convert_temp
 ```
 
+#### Functions with Contracts (requires/ensures)
+```hapl
+# Function with input and output constraints
+bind abstraction celsius_to_kelvin : Celsius -> Kelvin of
+    requires lambda c: c >= MIN_CEL
+    ensures  lambda k: k >= 0.0
+    lambda c: c + 273.15
+
+# Usage
+abstraction temp_c of Celsius = 25.0
+abstraction temp_k of Kelvin = temp_c |> celsius_to_kelvin  # Valid: 25.0 >= MIN_CEL
+
+# Division with precondition
+bind abstraction safe_divide : (Float, Float) -> Float of
+    requires lambda (a, b): b != 0.0
+    ensures  lambda result: result == a / b
+    lambda (a, b): a / b
+
+# Usage
+10.0 |> safe_divide <| 2.0   # Valid: 2.0 != 0.0
+10.0 |> safe_divide <| 0.0   # Compile error: violates requires constraint
+```
+
 ## Turing (C like)
 
 Classic Turing function are comes from [Turing State Machine](https://en.wikipedia.org/wiki/Turing_machine) which every entity is an instruction for manipulating the current state of machine. If you're coming from the C, Javascript, Rust and all kind of popular languages you would be familiar with that already. 

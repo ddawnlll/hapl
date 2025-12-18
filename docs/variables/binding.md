@@ -45,13 +45,40 @@ lambda p: Hi, my name is %s and i'm %i years old.\n
 ```
 
 ## Constraints on Bindings
-Bindings can include preconditions and postconditions
+Bindings can include preconditions (`requires`) and postconditions (`ensures`).
+
+### Syntax
+```hapl
+bind abstraction name : InputType -> OutputType of
+    requires lambda input: precondition_expression
+    ensures  lambda output: postcondition_expression
+    lambda input: function_body
+```
+
+### Keywords
+- **`requires`**: Validates input values (precondition). The lambda receives the input parameter and must return a boolean.
+- **`ensures`**: Validates output values (postcondition). The lambda receives the output value and must return a boolean.
+
+### Examples
 
 ```hapl
-bind abstraction "divide" : (Float, Float) -> Float =
-lambda (a, b): a / b
-requires b != 0.0, "Division by zero"
-ensures result == a / b, "Result must equal quotient"
+# Temperature conversion with constraints
+bind abstraction Celsius -> Kelvin of
+    requires lambda c: c >= MIN_CEL
+    ensures  lambda k: k >= 0.0
+    lambda c: c + 273.15
+
+# Division with input validation
+bind abstraction "divide" : (Float, Float) -> Float of
+    requires lambda (a, b): b != 0.0
+    ensures  lambda result: result == a / b
+    lambda (a, b): a / b
+
+# Safe array access
+bind abstraction "safe_get" : ([T], Int) -> Option[T] of
+    requires lambda (arr, idx): idx >= 0 && idx < arr.length
+    ensures  lambda result: match result | Some(_) -> true | None -> false
+    lambda (arr, idx): if idx >= 0 && idx < arr.length then Some(arr[idx]) else None
 ```
 
 ## Binding Scope

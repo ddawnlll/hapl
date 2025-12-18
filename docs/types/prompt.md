@@ -19,10 +19,11 @@ HAPL's type system is abstraction-based: every type is an abstraction with seman
 
 ## Constraints
 
-**Syntax:** `ensures condition, "message"`  
+**`requires` (precondition):** `requires lambda input: condition` - Validates input values  
+**`ensures` (postcondition):** `ensures lambda output: condition` - Validates output values  
 **On types:** `abstraction T of Float which val ensures val >= 0.0`  
-**On methods:** `ensures forall x. constraint(x)`  
-**Compiler verifies:** Constraints checked at compile-time, violations cause errors
+**On functions:** `bind abstraction name : Input -> Output of requires lambda x: ... ensures lambda y: ... lambda x: body`  
+**Compiler verifies:** Constraints checked at compile-time when possible, runtime otherwise
 
 ## Which vs With
 

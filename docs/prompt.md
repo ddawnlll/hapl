@@ -40,7 +40,7 @@ abstraction person of Person which | Name: "John" | Age: 20
 
 - **Abstraction-based**: Every type is an abstraction with semantic meaning
 - **Type inference**: Automatic type deduction with principal types
-- **Constraints**: `ensures condition, "message"` verified at compile-time
+- **Constraints**: `requires lambda input: condition` (precondition), `ensures lambda output: condition` (postcondition)
 - **Interfaces**: `abstracts` keyword for interface implementations
 - **Kinds**: `*` (concrete), `* -> *` (type constructor)
 
@@ -106,6 +106,12 @@ abstraction name of function arg of T -> ReturnType :
 | statement1
 | statement2
 | return value
+
+# With contracts (requires/ensures)
+bind abstraction name : InputType -> OutputType of
+    requires lambda input: precondition_expression
+    ensures  lambda output: postcondition_expression
+    lambda input: function_body
 ```
 
 ### Type Definition
@@ -147,6 +153,7 @@ Documentation comment
 3. **Type Safety**: All operations preserve abstraction semantics
 4. **Compile-Time Verification**: Constraints and types verified at compile-time
 5. **Semantic Preservation**: Operations maintain semantic meaning (Celsius + Celsius = Celsius)
+6. **Design by Contract**: `requires` validates inputs (precondition), `ensures` validates outputs (postcondition)
 
 ## Operator Precedence (Highest to Lowest)
 
@@ -229,3 +236,5 @@ When helping users with HAPL:
 
 Remember: HAPL is about **semantic correctness** - ensuring code not only runs correctly but also means what it says.
 ``````
+
+

@@ -1,3 +1,81 @@
+# Constraints and Contracts
+
+## Overview
+
+HAPL supports Design by Contract through `requires` (preconditions) and `ensures` (postconditions) keywords. These constraints validate input and output values, ensuring semantic correctness at compile-time and runtime.
+
+## Requires and Ensures Keywords
+
+### `requires` - Input Validation (Precondition)
+
+The `requires` keyword validates input values before function execution. It specifies what conditions the input must satisfy.
+
+**Syntax:**
+```hapl
+requires lambda input: condition_expression
+```
+
+**Semantics:** The lambda receives the input parameter(s) and must return a boolean. If the condition is false, the function cannot execute.
+
+### `ensures` - Output Validation (Postcondition)
+
+The `ensures` keyword validates output values after function execution. It specifies what conditions the output must satisfy.
+
+**Syntax:**
+```hapl
+ensures lambda output: condition_expression
+```
+
+**Semantics:** The lambda receives the output value and must return a boolean. If the condition is false, the function result is invalid.
+
+### Function Contracts
+
+**Syntax:**
+```hapl
+bind abstraction name : InputType -> OutputType of
+    requires lambda input: precondition_expression
+    ensures  lambda output: postcondition_expression
+    lambda input: function_body
+```
+
+**Example:**
+```hapl
+# Temperature conversion with constraints
+abstraction MIN_CEL of Float = -273.15
+
+bind abstraction celsius_to_kelvin : Celsius -> Kelvin of
+    requires lambda c: c >= MIN_CEL
+    ensures  lambda k: k >= 0.0
+    lambda c: c + 273.15
+
+# Usage
+abstraction temp_c of Celsius = 25.0
+abstraction temp_k of Kelvin = temp_c |> celsius_to_kelvin  # Valid: 25.0 >= MIN_CEL
+```
+
+### Type Constraints
+
+Constraints can also be applied to type definitions:
+
+```hapl
+abstraction Temperature of Float which val
+    ensures val >= -273.15
+
+abstraction Age of Int which val
+    requires val >= 0
+    ensures val <= 150
+```
+
+### Compiler Guarantees
+
+- **Precondition Checking**: `requires` conditions are verified before function execution
+- **Postcondition Checking**: `ensures` conditions are verified after function execution
+- **Compile-Time Verification**: When possible, constraints are verified at compile-time
+- **Runtime Verification**: Dynamic constraints are checked at runtime
+- **Type Safety**: Constraints preserve type and semantic correctness
+
+---
+
 # Constants
 
 ## Overview

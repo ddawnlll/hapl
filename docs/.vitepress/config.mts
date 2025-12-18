@@ -125,6 +125,7 @@ export default defineConfig({
         collapsed: false,
         items: [
           { text: 'Abstraction Definitions', link: '/types/definitions' },
+          { text: 'Contracts (requires/ensures)', link: '/types/contracts' },
           { text: 'Type Constraints', link: '/types/constraints' },
           { text: 'Which and With Keywords', link: '/types/which-with' },
           { text: 'Type Implementations', link: '/types/implementations' },
