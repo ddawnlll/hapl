@@ -1,5 +1,5 @@
 (library
  (name haplc)
  (public_name haplc)
- (libraries haplc_preprocessor uutf uunf))
+ (libraries haplc_preprocessor haplc_lexer haplc_parser uutf uunf))
 

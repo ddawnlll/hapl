@@ -5,8 +5,7 @@
    - NFC applied (policy check)
    - no comments remain (HAPL syntax)
    - no macros remain (#define/#undef or chosen markers)
-   - no shorthand remains (e.g. raw |>>)
-   - operators canonicalized (no raw |> <| |-> |>> tokens)
+   - operators canonicalized (no raw operator tokens)
 *)
 
 type result = { text : string }
@@ -86,62 +85,59 @@ let convert_error (e : error) : Diagnostic.error =
   | Shorthand_left { pos; token } -> Diagnostic.Shorthand_left { pos; token }
   | Noncanonical_operator_left { pos; token } -> Diagnostic.Noncanonical_operator_left { pos; token }
 
+(* Bind operator for Result monad *)
+let ( let* ) = Result.bind
+
+(* Sequential validation combinator *)
+let check_all (text : string) (checks : (string * (Diagnostic.position -> error)) list) 
+    : (unit, error) Result.t =
+  List.fold_left
+    (fun acc (needle, mk_err) ->
+      let* () = acc in
+      require_absent text needle ~mk_err)
+    (Ok ())
+    checks
+
 let validate (text : string) : result Diagnostic.with_diags =
   let diags = [] in
 
-  (* 1) UTF-8 + scalar values *)
-  match validate_utf8_and_scalars text with
+  let comment_checks = [
+    ("###", fun pos -> Comment_delimiter_left { pos; delim = "###" });
+    ("#d#", fun pos -> Comment_delimiter_left { pos; delim = "#d#" });
+  ] in
+
+  let macro_checks = [
+    ("#define", fun pos -> Macro_directive_left { pos; delim = "#define" });
+    ("#undef", fun pos -> Macro_directive_left { pos; delim = "#undef" });
+  ] in
+
+  (* Check longer operators first to avoid false positives *)
+  let operator_checks = [
+    ("|>>", fun pos -> Noncanonical_operator_left { pos; token = "|>>" });
+    ("<<|", fun pos -> Noncanonical_operator_left { pos; token = "<<|" });
+    ("<->", fun pos -> Noncanonical_operator_left { pos; token = "<->" });
+    ("|->" , fun pos -> Noncanonical_operator_left { pos; token = "|->" });
+    ("<-|", fun pos -> Noncanonical_operator_left { pos; token = "<-|" });
+    ("|=>", fun pos -> Noncanonical_operator_left { pos; token = "|=>" });
+    ("<=|", fun pos -> Noncanonical_operator_left { pos; token = "<=|" });
+    ("|>=", fun pos -> Noncanonical_operator_left { pos; token = "|>=" });
+    ("=<|", fun pos -> Noncanonical_operator_left { pos; token = "=<|" });
+    ("|>", fun pos -> Noncanonical_operator_left { pos; token = "|>" });
+    ("<|", fun pos -> Noncanonical_operator_left { pos; token = "<|" });
+  ] in
+
+  let run_validation () =
+    let* () = validate_utf8_and_scalars text in
+    let nfc = Uunf_string.normalize_utf_8 `NFC text in
+    if not (String.equal nfc text) then
+      Error Not_nfc_normalized
+    else
+      let* () = check_all text comment_checks in
+      let* () = check_all text macro_checks in
+      let* () = check_all text operator_checks in
+      Ok { text }
+  in
+
+  match run_validation () with
   | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
-  | Ok () -> (
-      (* 2) NFC check (do not silently fix here; assert policy) *)
-      let nfc = Uunf_string.normalize_utf_8 `NFC text in
-      if not (String.equal nfc text) then
-        Error (Diagnostic.err Final_validator Not_nfc_normalized)
-      else
-        (* 3) No comment delimiters left (HAPL comment syntax) *)
-        match require_absent text "###"
-          ~mk_err:(fun pos -> Comment_delimiter_left { pos; delim = "###" }) with
-        | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
-        | Ok () -> (
-            match require_absent text "#d#"
-              ~mk_err:(fun pos -> Comment_delimiter_left { pos; delim = "#d#" }) with
-            | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
-            | Ok () -> (
-                (* line comment marker '#' is too common to ban globally; rely on Stage 4 *)
-
-                (* 4) No macro directives left *)
-                match require_absent text "#define"
-                  ~mk_err:(fun pos -> Macro_directive_left { pos; delim = "#define" }) with
-                | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
-                | Ok () -> (
-                    match require_absent text "#undef"
-                      ~mk_err:(fun pos -> Macro_directive_left { pos; delim = "#undef" }) with
-                    | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
-                    | Ok () -> (
-                        (* 5) No shorthand left (raw operator spellings) *)
-                        match require_absent text "|>>"
-                          ~mk_err:(fun pos -> Shorthand_left { pos; token = "|>>" }) with
-                        | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
-                        | Ok () -> (
-                            (* 6) Operators must be canonical spellings from Stage 2 *)
-                            match require_absent text "|>"
-                              ~mk_err:(fun pos -> Noncanonical_operator_left { pos; token = "|>" }) with
-                            | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
-                            | Ok () -> (
-                                match require_absent text "<|"
-                                  ~mk_err:(fun pos -> Noncanonical_operator_left { pos; token = "<|" }) with
-                                | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
-                                | Ok () -> (
-                                    match require_absent text "|->"
-                                      ~mk_err:(fun pos -> Noncanonical_operator_left { pos; token = "|->" }) with
-                                    | Error e -> Error (Diagnostic.err Final_validator (convert_error e))
-                                    | Ok () -> Ok ({ text }, diags)
-                                  )
-                              )
-                          )
-                      )
-                  )
-              )
-          )
-    )
-
+  | Ok result -> Ok (result, diags)

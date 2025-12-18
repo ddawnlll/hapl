@@ -1,8 +1,21 @@
 SHELL := /bin/bash
 PROJECT := haplc
-BIN     := ./bin/main.exe
-DEBUG_BIN := ./test/debug_preprocessor.exe
+BIN := ./bin/main.exe
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Test executables and directories
+# ─────────────────────────────────────────────────────────────────────────────
+DEBUG_PREPROCESSOR := test/preprocessor/bin/debug_preprocessor.exe
+DEBUG_LEXER := test/lexer/bin/debug_lexer.exe
+DEBUG_PARSER := test/parser/bin/debug_parser.exe
+TEST_PREPROCESSOR_DIR := test/preprocessor
+TEST_LEXER_DIR := test/lexer
+TEST_PARSER_DIR := test/parser
+TEST_HAPLC_DIR := test/haplc
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Container configuration
+# ─────────────────────────────────────────────────────────────────────────────
 # Container tool selection:
 # - default: auto-detect (podman first, then docker)
 # - override: make CTR=docker ctr-build
@@ -17,39 +30,63 @@ DOCKERFILE := Dockerfile
 #     make CTR=docker CTR_MOUNT_SUFFIX= ctr-test
 CTR_MOUNT_SUFFIX ?= :Z
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Phony targets
+# ─────────────────────────────────────────────────────────────────────────────
 .PHONY: help print-runtime \
-        local-deps local-build local-test local-test-debug local-test-verbose local-run local-install local-clean \
-        ctr-build ctr-test ctr-test-debug ctr-test-verbose ctr-run ctr-shell ctr-clean
+        local-deps local-build local-test local-test-verbose local-run local-install local-clean \
+        test-preprocessor test-lexer test-parser test-haplc debug-preprocessor debug-lexer debug-parser \
+        ctr-build ctr-test ctr-test-verbose ctr-run ctr-shell ctr-clean \
+        ctr-test-preprocessor ctr-test-lexer ctr-test-parser ctr-test-haplc ctr-test-debug ctr-debug-lexer ctr-debug-parser \
+        build test clean
 
+# ═══════════════════════════════════════════════════════════════════════════
+#                                   HELP
+# ═══════════════════════════════════════════════════════════════════════════
 help:
-	@echo "╔════════════════════════════════════════════════════════════╗"
-	@echo "║              HAPL Compiler - Build System                 ║"
-	@echo "╚════════════════════════════════════════════════════════════╝"
+	@echo "╔════════════════════════════════════════════════════════════════════════════╗"
+	@echo "║                     HAPL Compiler - Build System                           ║"
+	@echo "╚════════════════════════════════════════════════════════════════════════════╝"
 	@echo ""
 	@echo "Local targets:"
-	@echo "  make local-deps         - install deps in current opam switch"
-	@echo "  make local-build        - dune build"
-	@echo "  make local-test         - dune runtest (all tests)"
-	@echo "  make local-test-debug   - run debug analysis tool"
-	@echo "  make local-test-verbose - run tests with verbose output"
-	@echo "  make local-run          - dune exec $(BIN)"
-	@echo "  make local-install      - dune install"
-	@echo "  make local-clean        - dune clean"
+	@echo "  make local-deps           Install deps in current opam switch"
+	@echo "  make local-build          Dune build"
+	@echo "  make local-test           Run all tests"
+	@echo "  make local-test-verbose   Run tests with verbose output"
+	@echo "  make local-run            Run haplc"
+	@echo "  make local-install        Dune install"
+	@echo "  make local-clean          Dune clean"
+	@echo ""
+	@echo "Component tests (local):"
+	@echo "  make test-preprocessor    Run preprocessor unit tests"
+	@echo "  make test-lexer           Run lexer unit tests"
+	@echo "  make test-parser          Run parser unit tests"
+	@echo "  make test-haplc           Run haplc core unit tests"
+	@echo "  make debug-preprocessor   Run preprocessor debug tool"
+	@echo "  make debug-lexer          Run lexer debug tool"
+	@echo "  make debug-parser         Run parser debug tool"
 	@echo ""
 	@echo "Container targets:"
-	@echo "  make ctr-build          - build $(IMAGE)"
-	@echo "  make ctr-test           - dune build + dune runtest in container"
-	@echo "  make ctr-test-debug     - run debug analysis in container"
-	@echo "  make ctr-test-verbose   - run tests with verbose output in container"
-	@echo "  make ctr-run            - run $(PROJECT) in container"
-	@echo "  make ctr-shell          - interactive shell in container"
-	@echo "  make ctr-clean          - remove image"
+	@echo "  make ctr-build            Build $(IMAGE)"
+	@echo "  make ctr-test             Run all tests in container"
+	@echo "  make ctr-test-verbose     Run tests with verbose output in container"
+	@echo "  make ctr-run              Run haplc in container"
+	@echo "  make ctr-shell            Interactive shell in container"
+	@echo "  make ctr-clean            Remove image"
 	@echo ""
-	@echo "Test-specific targets:"
-	@echo "  make test-preprocessor  - run only preprocessor tests (local)"
-	@echo "  make test-haplc         - run only haplc tests (local)"
-	@echo "  make ctr-test-preprocessor - run only preprocessor tests (container)"
-	@echo "  make ctr-test-haplc     - run only haplc tests (container)"
+	@echo "Component tests (container):"
+	@echo "  make ctr-test-preprocessor  Run preprocessor unit tests in container"
+	@echo "  make ctr-test-lexer         Run lexer unit tests in container"
+	@echo "  make ctr-test-parser        Run parser unit tests in container"
+	@echo "  make ctr-test-haplc         Run haplc core unit tests in container"
+	@echo "  make ctr-test-debug         Run preprocessor debug tool in container"
+	@echo "  make ctr-debug-lexer        Run lexer debug tool in container"
+	@echo "  make ctr-debug-parser       Run parser debug tool in container"
+	@echo ""
+	@echo "Aliases:"
+	@echo "  make build                Alias for local-build"
+	@echo "  make test                 Alias for local-test"
+	@echo "  make clean                Alias for local-clean"
 	@echo ""
 	@echo "Overrides:"
 	@echo "  make CTR=docker ctr-build"
@@ -62,9 +99,9 @@ print-runtime:
 	fi
 	@echo "container runtime: $(CTR)"
 
-# -----------------------
-# Local (host) workflow
-# -----------------------
+# ═══════════════════════════════════════════════════════════════════════════
+#                             LOCAL (HOST) WORKFLOW
+# ═══════════════════════════════════════════════════════════════════════════
 local-deps:
 	opam install -y dune uutf uunf
 	opam install -y alcotest
@@ -76,24 +113,9 @@ local-test:
 	@echo "Running all tests..."
 	dune runtest
 
-local-test-debug:
-	@echo "Building and running debug analysis..."
-	dune build $(DEBUG_BIN)
-	dune exec $(DEBUG_BIN)
-
 local-test-verbose:
 	@echo "Running tests with verbose output..."
 	dune runtest --display=verbose
-
-test-preprocessor:
-	@echo "Running preprocessor tests only..."
-	dune build @test/preprocessor_tests
-	dune exec test/preprocessor_tests.exe
-
-test-haplc:
-	@echo "Running haplc tests only..."
-	dune build @test/test_haplc
-	dune exec test/test_haplc.exe
 
 local-run:
 	dune exec $(BIN)
@@ -104,9 +126,43 @@ local-install:
 local-clean:
 	dune clean
 
-# -----------------------
-# Container workflow
-# -----------------------
+# ─────────────────────────────────────────────────────────────────────────────
+# Component-specific tests (local)
+# ─────────────────────────────────────────────────────────────────────────────
+test-preprocessor:
+	@echo "Running preprocessor unit tests..."
+	dune runtest $(TEST_PREPROCESSOR_DIR)
+
+test-haplc:
+	@echo "Running haplc core unit tests..."
+	dune runtest $(TEST_HAPLC_DIR)
+
+debug-preprocessor:
+	@echo "Building and running preprocessor debug tool..."
+	dune build $(DEBUG_PREPROCESSOR)
+	dune exec $(DEBUG_PREPROCESSOR)
+
+test-lexer:
+	@echo "Running lexer unit tests..."
+	dune runtest $(TEST_LEXER_DIR)
+
+debug-lexer:
+	@echo "Building and running lexer debug tool..."
+	dune build $(DEBUG_LEXER)
+	dune exec $(DEBUG_LEXER)
+
+test-parser:
+	@echo "Running parser unit tests..."
+	dune runtest $(TEST_PARSER_DIR)
+
+debug-parser:
+	@echo "Building and running parser debug tool..."
+	dune build $(DEBUG_PARSER)
+	dune exec $(DEBUG_PARSER)
+
+# ═══════════════════════════════════════════════════════════════════════════
+#                             CONTAINER WORKFLOW
+# ═══════════════════════════════════════════════════════════════════════════
 ctr-build: print-runtime
 	@echo "Building container image..."
 	@if [ "$(CTR)" = "docker" ]; then \
@@ -121,42 +177,18 @@ ctr-build: print-runtime
 ctr-test: print-runtime ctr-build
 	@echo "Running all tests in container..."
 	$(CTR) run --rm -t \
-	  -v "$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
+	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
 	  -w /home/opam/app \
 	  $(IMAGE) \
 	  sh -lc 'opam exec -- dune build && opam exec -- dune runtest'
 
-ctr-test-debug: print-runtime ctr-build
-	@echo "Running debug analysis in container..."
-	$(CTR) run --rm -t \
-	  -v "$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
-	  -w /home/opam/app \
-	  $(IMAGE) \
-	  sh -lc 'opam exec -- dune build $(DEBUG_BIN) && opam exec -- dune exec $(DEBUG_BIN)'
-
 ctr-test-verbose: print-runtime ctr-build
 	@echo "Running tests with verbose output in container..."
 	$(CTR) run --rm -t \
-	  -v "$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
+	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
 	  -w /home/opam/app \
 	  $(IMAGE) \
 	  sh -lc 'opam exec -- dune build && opam exec -- dune runtest --display=verbose'
-
-ctr-test-preprocessor: print-runtime ctr-build
-	@echo "Running preprocessor tests in container..."
-	$(CTR) run --rm -t \
-	  -v "$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
-	  -w /home/opam/app \
-	  $(IMAGE) \
-	  sh -lc 'opam exec -- dune build @test/preprocessor_tests && opam exec -- dune exec test/preprocessor_tests.exe'
-
-ctr-test-haplc: print-runtime ctr-build
-	@echo "Running haplc tests in container..."
-	$(CTR) run --rm -t \
-	  -v "$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
-	  -w /home/opam/app \
-	  $(IMAGE) \
-	  sh -lc 'opam exec -- dune build @test/test_haplc && opam exec -- dune exec test/test_haplc.exe'
 
 ctr-run: print-runtime
 	@echo "Running $(PROJECT) in container..."
@@ -178,11 +210,68 @@ ctr-clean: print-runtime
 	@echo "Removing container image..."
 	-$(CTR) rmi $(IMAGE)
 
-# -----------------------
-# Convenience aliases
-# -----------------------
-.PHONY: build test test-debug clean
+# ─────────────────────────────────────────────────────────────────────────────
+# Component-specific tests (container)
+# ─────────────────────────────────────────────────────────────────────────────
+ctr-test-preprocessor: print-runtime ctr-build
+	@echo "Running preprocessor unit tests in container..."
+	$(CTR) run --rm -t \
+	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
+	  -w /home/opam/app \
+	  $(IMAGE) \
+	  sh -lc 'opam exec -- dune runtest $(TEST_PREPROCESSOR_DIR)'
+
+ctr-test-haplc: print-runtime ctr-build
+	@echo "Running haplc core unit tests in container..."
+	$(CTR) run --rm -t \
+	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
+	  -w /home/opam/app \
+	  $(IMAGE) \
+	  sh -lc 'opam exec -- dune runtest $(TEST_HAPLC_DIR)'
+
+ctr-test-debug: print-runtime ctr-build
+	@echo "Running preprocessor debug tool in container..."
+	$(CTR) run --rm -t \
+	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
+	  -w /home/opam/app \
+	  $(IMAGE) \
+	  sh -lc 'opam exec -- dune build $(DEBUG_PREPROCESSOR) && opam exec -- dune exec $(DEBUG_PREPROCESSOR)'
+
+ctr-test-lexer: print-runtime ctr-build
+	@echo "Running lexer unit tests in container..."
+	$(CTR) run --rm -t \
+	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
+	  -w /home/opam/app \
+	  $(IMAGE) \
+	  sh -lc 'opam exec -- dune runtest $(TEST_LEXER_DIR)'
+
+ctr-debug-lexer: print-runtime ctr-build
+	@echo "Running lexer debug tool in container..."
+	$(CTR) run --rm -t \
+	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
+	  -w /home/opam/app \
+	  $(IMAGE) \
+	  sh -lc 'opam exec -- dune build $(DEBUG_LEXER) && opam exec -- dune exec $(DEBUG_LEXER)'
+
+ctr-test-parser: print-runtime ctr-build
+	@echo "Running parser unit tests in container..."
+	$(CTR) run --rm -t \
+	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
+	  -w /home/opam/app \
+	  $(IMAGE) \
+	  sh -lc 'opam exec -- dune runtest $(TEST_PARSER_DIR)'
+
+ctr-debug-parser: print-runtime ctr-build
+	@echo "Running parser debug tool in container..."
+	$(CTR) run --rm -t \
+	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
+	  -w /home/opam/app \
+	  $(IMAGE) \
+	  sh -lc 'opam exec -- dune build $(DEBUG_PARSER) && opam exec -- dune exec $(DEBUG_PARSER)'
+
+# ═══════════════════════════════════════════════════════════════════════════
+#                             CONVENIENCE ALIASES
+# ═══════════════════════════════════════════════════════════════════════════
 build: local-build
 test: local-test
-test-debug: local-test-debug
 clean: local-clean
