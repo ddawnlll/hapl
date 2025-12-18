@@ -1,0 +1,3 @@
+(executable
+ (name debug_preprocessor)
+ (libraries haplc.preprocessor))
