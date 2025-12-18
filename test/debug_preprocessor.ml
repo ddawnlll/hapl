@@ -39,7 +39,7 @@ let test_macro_expander () =
   let cfg = { Macro_expander.max_depth = 1; max_growth = 50 } in
   
   (* Test 1: Direct recursion *)
-  let input1 = "#define A A\nA\n" in
+  let input1 = "abstraction A of A\nA\n" in
   (match Macro_expander.expand_with_mapping ~cfg input1 with
    | Ok (r, _) -> Printf.printf "✗ Direct recursion: Expected error, got Ok with: %s\n" r.text
    | Error e -> 
@@ -50,7 +50,7 @@ let test_macro_expander () =
   
   (* Test 2: Indirect recursion *)
   let cfg2 = { Macro_expander.max_depth = 2; max_growth = 50 } in
-  let input2 = "#define A B\n#define B A\nA\n" in
+  let input2 = "abstraction A of B\nabstraction B of A\nA\n" in
   (match Macro_expander.expand_with_mapping ~cfg:cfg2 input2 with
    | Ok (r, _) -> Printf.printf "✗ Indirect recursion: Expected error, got Ok with: %s\n" r.text
    | Error e ->
@@ -61,7 +61,7 @@ let test_macro_expander () =
   
   (* Test 3: Growth exceeded *)
   let cfg3 = { Macro_expander.max_depth = 100; max_growth = 10 } in
-  let input3 = "#define EXPAND EXPAND EXPAND\nEXPAND\n" in
+  let input3 = "abstraction EXPAND of EXPAND EXPAND\nEXPAND\n" in
   (match Macro_expander.expand_with_mapping ~cfg:cfg3 input3 with
    | Ok (r, _) -> Printf.printf "✗ Growth guard: Expected error, got Ok with: %s\n" r.text
    | Error e ->

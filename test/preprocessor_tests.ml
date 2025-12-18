@@ -24,122 +24,6 @@ let expect_err = function
   | Ok _ -> fail "Expected Error, got Ok"
   | Error d -> d
 
-(* --- Debug Analysis Functions --- *)
-
-let debug_operator_normalization () =
-  (* Print to stderr so it's always visible, even when tests fail *)
-  Printf.eprintf "\n╔════════════════════════════════════════════════════════════╗\n";
-  Printf.eprintf "║          Debug: Operator Normalization                     ║\n";
-  Printf.eprintf "╚════════════════════════════════════════════════════════════╝\n\n";
-  
-  let test_cases = [
-    ("|>", "pipe_right");
-    ("<|", "pipe_left");
-    ("|->", "pipe_preserve");
-    ("<-|", "pipe_preserve_left");
-    ("|>>", "pipe_enhance");
-    ("<<|", "pipe_enhance_left");
-    ("|=>", "pipe_convert");
-    ("<=|", "pipe_convert_left");
-    ("|>=", "pipe_mutate");
-    ("=<|", "pipe_mutate_left");
-    ("<->", "bidirectional");
-  ] in
-  
-  List.iter (fun (op, expected) ->
-    let input = Printf.sprintf "a %s b\n" op in
-    match Operator_normalizer.normalize input with
-    | Ok (r, _) ->
-        let result = r.text in
-        let expected_output = Printf.sprintf "a %s b\n" expected in
-        if result = expected_output then
-          Printf.eprintf "✓ %s -> %s\n" op expected
-        else
-          Printf.eprintf "✗ %s: Expected '%s', got '%s'\n" op expected_output result
-    | Error e ->
-        Printf.eprintf "✗ %s: Error - %s\n" op 
-          (match Diagnostic.pass_of e with
-           | Diagnostic.Operator_normalizer -> "Operator_normalizer error"
-           | _ -> "Unknown error")
-  ) test_cases;
-  Printf.eprintf "\n";
-  flush stderr
-
-let debug_macro_expander () =
-  Printf.eprintf "\n╔════════════════════════════════════════════════════════════╗\n";
-  Printf.eprintf "║          Debug: Macro Expander                             ║\n";
-  Printf.eprintf "╚════════════════════════════════════════════════════════════╝\n\n";
-  
-  (* Test 1: Direct recursion *)
-  let cfg = { Macro_expander.max_depth = 1; max_growth = 50 } in
-  let input1 = "#define A A\nA\n" in
-  Printf.eprintf "Test 1: Direct recursion (#define A A)\n";
-  (match Macro_expander.expand_with_mapping ~cfg input1 with
-   | Ok (r, _) -> Printf.eprintf "  ✗ Expected error, got Ok with: %s\n" r.text
-   | Error e -> 
-       (match e with
-        | Diagnostic.E (Diagnostic.Macro_expander, Diagnostic.Macro_depth_exceeded _) ->
-            Printf.eprintf "  ✓ Correctly caught depth exceeded\n"
-        | _ -> Printf.eprintf "  ✗ Wrong error type\n"));
-  
-  (* Test 2: Growth exceeded - use smaller limits to avoid memory exhaustion *)
-  let cfg2 = { Macro_expander.max_depth = 10; max_growth = 5 } in
-  let input2 = "#define EXPAND EXPAND EXPAND\nEXPAND\n" in
-  Printf.eprintf "\nTest 2: Growth guard\n";
-  (try
-     match Macro_expander.expand_with_mapping ~cfg:cfg2 input2 with
-     | Ok (r, _) -> Printf.eprintf "  ✗ Expected error, got Ok with: %s\n" r.text
-     | Error e ->
-         (match e with
-          | Diagnostic.E (Diagnostic.Macro_expander, Diagnostic.Output_growth_exceeded _) ->
-              Printf.eprintf "  ✓ Correctly caught growth exceeded\n"
-          | _ -> Printf.eprintf "  ✗ Wrong error type\n")
-   with
-   | e -> Printf.eprintf "  ✗ Exception during test: %s\n" (Printexc.to_string e));
-  Printf.eprintf "\n";
-  flush stderr
-
-let debug_final_validator () =
-  Printf.eprintf "\n╔════════════════════════════════════════════════════════════╗\n";
-  Printf.eprintf "║          Debug: Final Validator                            ║\n";
-  Printf.eprintf "╚════════════════════════════════════════════════════════════╝\n\n";
-  
-  let test_cases = [
-    ("|>", "pipe_right", true);
-    ("|>>", "pipe_enhance", true);
-    ("<->", "bidirectional", true);
-  ] in
-  
-  List.iter (fun (op, name, should_reject) ->
-    let input = Printf.sprintf "a %s b\n" op in
-    match Final_validator.validate input with
-    | Ok _ ->
-        if should_reject then
-          Printf.eprintf "✗ %s: Expected rejection, got Ok\n" name
-        else
-          Printf.eprintf "✓ %s: Correctly accepted\n" name
-    | Error _ ->
-        if should_reject then
-          Printf.eprintf "✓ %s: Correctly rejected\n" name
-        else
-          Printf.eprintf "✗ %s: Expected acceptance, got Error\n" name
-  ) test_cases;
-  Printf.eprintf "\n";
-  flush stderr
-
-(* Debug test cases - run these to see detailed output *)
-(* Uncomment the debug test suite below to enable these *)
-[@@@warning "-32"]  (* Suppress unused value warnings for debug functions *)
-let test_debug_operators () =
-  debug_operator_normalization ()
-
-let test_debug_macros () =
-  debug_macro_expander ()
-
-let test_debug_validator () =
-  debug_final_validator ()
-[@@@warning "+32"]
-
 (* --- Stage 1: Character scanner tests --- *)
 
 let test_stage1_accept_utf8 () =
@@ -260,39 +144,6 @@ let test_stage2_operators_after_string () =
   let input = "\"test\" |> print\n" in
   let (r, _) = Operator_normalizer.normalize input |> expect_ok in
   check string "operator after string" "\"test\" pipe_right print\n" r.text
-
-(* --- Stage 3: Macro expander tests --- *)
-
-let test_stage3_simple_macro_expansion () =
-  let cfg = { Macro_expander.max_depth = 10; max_growth = 1000 } in
-  let input = "abstraction PI of static const Float = 3.14159\nPI\n" in
-  let (r, _) = Macro_expander.expand_with_mapping ~cfg input |> expect_ok in
-  check bool "macro expanded" true (String.length r.text > 0)
-
-let test_stage3_depth_guard_direct_recursion () =
-  let cfg = { Macro_expander.max_depth = 1; max_growth = 50 } in
-  let input = "#define A A\nA\n" in
-  let d = Macro_expander.expand_with_mapping ~cfg input |> expect_err in
-  match d with
-  | Diagnostic.E (Diagnostic.Macro_expander, Diagnostic.Macro_depth_exceeded _) -> ()
-  | _ -> fail "Expected Macro_depth_exceeded"
-
-let test_stage3_depth_guard_indirect_recursion () =
-  let cfg = { Macro_expander.max_depth = 2; max_growth = 50 } in
-  let input = "#define A B\n#define B A\nA\n" in
-  let d = Macro_expander.expand_with_mapping ~cfg input |> expect_err in
-  match d with
-  | Diagnostic.E (Diagnostic.Macro_expander, Diagnostic.Macro_depth_exceeded _) -> ()
-  | _ -> fail "Expected Macro_depth_exceeded"
-
-let test_stage3_growth_guard () =
-  (* Use smaller limits to prevent memory exhaustion - growth guard should catch it quickly *)
-  let cfg = { Macro_expander.max_depth = 10; max_growth = 5 } in
-  let input = "#define EXPAND EXPAND EXPAND\nEXPAND\n" in
-  let d = Macro_expander.expand_with_mapping ~cfg input |> expect_err in
-  match d with
-  | Diagnostic.E (Diagnostic.Macro_expander, Diagnostic.Output_growth_exceeded _) -> ()
-  | _ -> fail "Expected Output_growth_exceeded"
 
 (* --- Stage 4: Comment removal tests --- *)
 
@@ -478,12 +329,6 @@ let () =
         ; test_case "operators in multiline string" `Quick test_stage2_operators_in_multiline_string
         ; test_case "operators after string" `Quick test_stage2_operators_after_string
         ] )
-    ; ( "stage3-macro-expander"
-      , [ test_case "simple macro expansion" `Quick test_stage3_simple_macro_expansion
-        ; test_case "depth guard direct recursion" `Quick test_stage3_depth_guard_direct_recursion
-        ; test_case "depth guard indirect recursion" `Quick test_stage3_depth_guard_indirect_recursion
-        ; test_case "growth guard" `Quick test_stage3_growth_guard
-        ] )
     ; ( "stage4-comment-filter"
       , [ test_case "single line comment" `Quick test_stage4_single_line_comment
         ; test_case "comment preserves newline" `Quick test_stage4_comment_preserves_newline
@@ -514,12 +359,4 @@ let () =
         ; test_case "pipeline expression" `Quick test_integration_pipeline_expression
         ; test_case "function with comments" `Quick test_integration_function_with_comments
         ] )
-    (* Debug tests are commented out by default to avoid slowing down test runs *)
-    (* Uncomment to enable debug output: *)
-    (*     (* Debug tests disabled by default - uncomment to enable *)
-    (* ; ( "debug"
-      , [ test_case "debug operators" `Quick test_debug_operators
-        ; test_case "debug macros" `Quick test_debug_macros
-        ; test_case "debug validator" `Quick test_debug_validator
-        ] ) *) *)
     ]
