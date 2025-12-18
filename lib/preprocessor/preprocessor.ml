@@ -2,10 +2,6 @@
 
 type preprocess_result =
   { code : string
-  ; (* Mapping is still WIP in your codebase: Macro_expander emits mapping,
-       but Comment_filter/Shorthand_expander currently don't.
-       Keep it as a list for now so you can extend later. *)
-    mapping : Macro_expander.mapping_entry list
   ; diagnostics : Diagnostic.t list
   }
 
@@ -29,11 +25,11 @@ let preprocess_raw_code (input_stream : string) : preprocess_result Diagnostic.w
   (* Stage 2: Unicode & operator normalization (pure) *)
   let* normalized = Operator_normalizer.normalize scanned.text in
 
-  (* Stage 3: Macro expansion (with mapping) *)
-  let* macro_res = Macro_expander.expand_with_mapping normalized.text in
+  (* Stage 3: Macro expansion - SKIPPED (no #define macros, use abstraction with static const instead) *)
+  (* let* macro_res = Macro_expander.expand_with_mapping normalized.text in *)
 
   (* Stage 4: Comment removal (HAPL syntax) *)
-  let* uncommented = Comment_filter.remove macro_res.text in
+  let* uncommented = Comment_filter.remove normalized.text in
 
   (* Stage 6: Shorthand expansion *)
   let* expanded = Shorthand_expander.expand uncommented.text in
@@ -44,7 +40,6 @@ let preprocess_raw_code (input_stream : string) : preprocess_result Diagnostic.w
   (* Return *)
   Ok
     ( { code = validated.text
-      ; mapping = macro_res.mapping
       ; diagnostics = []
       }
     , [] )
