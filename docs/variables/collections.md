@@ -29,13 +29,48 @@ abstraction sensors of [[Temperature : 4] : 3] which [
 # Usage
 arr->len, (arr |>> String) |> printf <| "Our array: %s has length of %i"
 
+# Array Access with Index Operator
+abstraction MyArr of [Int : 4] which [1, 2, 3, 4]
+
+# Access element at index 0
+(@0 MyArr) |> print  # Prints: 1
+
+# Modify element at index 0
+(@0 MyArr) = 10
+
+# Array is now [10, 2, 3, 4]
+MyArr |> print <| (MyArr |>> String)  # Prints: 10, 2, 3, 4
+
 ```
 
-Key Properties:
+## Array Index Operator
 
-Size is part of the type contract (: size)
-Memory layout is contiguous and predetermined
-Semantic correctness: guarantees exactly N elements
+**Syntax:** `@n arr` where `n` is the index and `arr` is the array
+
+The `@` operator provides indexed access to array elements. The index must be a compile-time constant or runtime integer within the array bounds.
+
+**Examples:**
+```hapl
+abstraction MyArr of [Int : 4] which [1, 2, 3, 4]
+
+# Read access
+(@0 MyArr) |> print  # 1
+(@2 MyArr) |> print  # 3
+
+# Write access
+(@0 MyArr) = 10
+(@1 MyArr) = 20
+
+# Result: [10, 20, 3, 4]
+```
+
+**Key Properties:**
+
+- Size is part of the type contract (`: size`)
+- Memory layout is contiguous and predetermined
+- Semantic correctness: guarantees exactly N elements
+- Index operator `@n` provides direct element access
+- Bounds checking enforced at compile-time (for constant indices) or runtime
 
 ### Lists
 Lists are basically dynamically-sized collections of the same type.
@@ -115,6 +150,6 @@ Key Properties:
 | Size        | Fixed (`: n`)                | Dynamic                      | Usually fixed (`: n`)               | `[T; N]`, `Vec<T>` (list)   | `std::array<T, N>`, `std::vector<T>` (list) |
 | Syntax      | `[Type : size]`              | `[Type]`                     | `Vector[Type : dim]`                | `[T; N]`, `Vec<T>`          | `std::array<T, N>`, `std::vector<T>` |
 | Semantic    | Contiguous storage           | Growable collection          | Mathematical entity                 | Arrays: contiguous, Vec: growable | Contiguous storage for both array & vector |
-| Operations  | Index, slice                 | Append, remove, index        | Dot, cross, norm                    | `Index`, `push`, `pop`      | `[]`, `push_back`, `pop_back` |
+| Operations  | `@n` index, slice            | `@n` index, append, remove   | Dot, cross, norm                    | `Index`, `push`, `pop`      | `[]`, `push_back`, `pop_back` |
 | Nesting     | Rectangular grids            | Ragged allowed               | Typically flat                      | `[[T; N]; M]`, `Vec<Vec<T>>` | `std::array<std::array<T>>`, `std::vector<std::vector<T>>` |
 | Use Case    | Fixed buffers, matrices      | Dynamic data, sequences      | Physics, graphics, ML               | `glam::Vec3`, `nalgebra` vectors | `glm::vec3`, `Eigen::Vector3f` |

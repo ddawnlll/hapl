@@ -313,3 +313,106 @@ ensures forall temp1: Celsius, temp2: Fahrenheit.
 | `>=`     | Ordered        | Semantic greater-or-equal     | Transitive, Reflexive, Antisymmetric |
 
 
+# Index Operator (@)
+
+## Overview
+
+The index operator `@` provides direct access to elements in arrays and lists. It allows both read and write access to collection elements by their position index.
+
+## Syntax
+
+```hapl
+@n collection
+```
+
+Where:
+- `n` is the index (integer literal or expression)
+- `collection` is an array `[Type : size]` or list `[Type]`
+
+## Examples
+
+### Array Access
+
+```hapl
+abstraction MyArr of [Int : 4] which [1, 2, 3, 4]
+
+# Read access
+(@0 MyArr) |> print  # 1
+(@2 MyArr) |> print  # 3
+
+# Write access
+(@0 MyArr) = 10
+(@1 MyArr) = 20
+
+# Array is now [10, 20, 3, 4]
+MyArr |> print <| (MyArr |>> String)  # Prints: 10, 2, 3, 4
+```
+
+### List Access
+
+```hapl
+abstraction MyList of [Int] which [10, 20, 30, 40]
+
+# Read access
+(@0 MyList) |> print  # 10
+
+# Write access
+(@1 MyList) = 25
+```
+
+### Nested Array Access
+
+```hapl
+abstraction matrix of [[Float : 3] : 2] which [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
+
+# Access element in nested array
+(@0 (@0 matrix)) |> print  # 1.0 (first row, first column)
+(@1 (@0 matrix)) |> print  # 2.0 (first row, second column)
+```
+
+### Dynamic Index Access
+
+```hapl
+abstraction arr of [Int : 5] which [1, 2, 3, 4, 5]
+abstraction idx of Int which 2
+
+# Runtime index access
+(@idx arr) |> print  # 3
+```
+
+## Compiler Guarantees
+
+### Bounds Checking
+
+```hapl
+ensures forall arr: [T : n], idx: Int.
+    (idx >= 0 && idx < n) || compile_error("Index out of bounds")
+```
+
+For constant indices, the compiler verifies bounds at compile-time. For dynamic indices, runtime bounds checking is performed.
+
+### Type Safety
+
+```hapl
+ensures forall arr: [T : n], idx: Int.
+    typeof(@idx arr) == T
+```
+
+The result type matches the element type of the collection.
+
+### Semantic Preservation
+
+```hapl
+ensures forall arr: [Abstraction : n], idx: Int.
+    preserves_abstraction_semantics(@idx arr)
+```
+
+Accessing elements preserves the semantic abstraction of the element type.
+
+## Summary
+
+| Operator | Operand Types | Result Type | Use Case |
+|----------|---------------|-------------|----------|
+| `@n`     | `[T : size]` or `[T]`, `Int` | `T` | Direct element access in arrays/lists |
+
+
