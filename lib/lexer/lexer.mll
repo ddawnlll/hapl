@@ -167,7 +167,7 @@ rule token = parse
   (* ───────────────────────────────────────────────────────────────────────── *)
   (* Identifiers and keywords                                                  *)
   (* ───────────────────────────────────────────────────────────────────────── *)
-  | type_ident as id  { TYPEIDENT id }  (* Uppercase identifiers *)
+  | type_ident as id  { TYPE_IDENT id }  (* Uppercase identifiers *)
   | ident as id       { Token.lookup_ident id }  (* Lowercase + keywords *)
   
   (* ───────────────────────────────────────────────────────────────────────── *)
