@@ -46,33 +46,6 @@ type optimization_hint =
   | NoOptimize
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
-(* Type Expressions                                                            *)
-(* ─────────────────────────────────────────────────────────────────────────── *)
-
-type type_expr = type_expr_desc located
-and type_expr_desc =
-  | TyInt
-  | TyUInt
-  | TyFloat
-  | TyString
-  | TyBool
-  | TyUnit
-  | TyIdent of string                           (** User-defined type *)
-  | TyVar of string                             (** Type variable: 'a *)
-  | TyArrow of type_expr * type_expr            (** Function type: Int -> String *)
-  | TyArray of type_expr * expr                 (** Array: [Int : 10] *)
-  | TyList of type_expr                         (** List: [String] *)
-  | TyVector of type_expr * int option          (** Vector[Float] or Vector[Float : 3] *)
-  | TyForall of type_param list * type_expr     (** forall a, b . a -> b *)
-  | TyUnion of type_expr list                   (** Union type: Int | String | Bool *)
-  | TyGeneric of type_expr * type_expr list     (** Generic: Option[Int] *)
-
-and type_param = {
-  tp_name : string;
-  tp_constraints : type_expr list;              (** where T: Comparable *)
-}
-
-(* ─────────────────────────────────────────────────────────────────────────── *)
 (* Operators                                                                   *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
@@ -111,19 +84,32 @@ type assign_op =
   | AssignModR               (** x =% 3 *)
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
-(* Patterns (for match expressions)                                            *)
+(* Mutually Recursive Type Definitions                                         *)
+(* All types that reference each other must be defined together with 'and'     *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
-type pattern = pattern_desc located
-and pattern_desc =
-  | PatWildcard                                 (** _ *)
-  | PatIdent of string                          (** x *)
-  | PatLiteral of literal                       (** 42, "hello", true *)
-  | PatConstructor of string * pattern list * bool  (** Some(x), @Ok(value) - bool = has @ *)
-  | PatArray of pattern list                    (** [a, b, c] *)
-  | PatTuple of pattern list                    (** (x, y, z) *)
-  | PatOr of pattern list                       (** Some(x) | None *)
-  | PatRange of pattern * pattern               (** 1..10 *)
+type type_expr = type_expr_desc located
+and type_expr_desc =
+  | TyInt
+  | TyUInt
+  | TyFloat
+  | TyString
+  | TyBool
+  | TyUnit
+  | TyIdent of string                           (** User-defined type *)
+  | TyVar of string                             (** Type variable: 'a *)
+  | TyArrow of type_expr * type_expr            (** Function type: Int -> String *)
+  | TyArray of type_expr * expr                 (** Array: [Int : 10] *)
+  | TyList of type_expr                         (** List: [String] *)
+  | TyVector of type_expr * int option          (** Vector[Float] or Vector[Float : 3] *)
+  | TyForall of type_param list * type_expr     (** forall a, b . a -> b *)
+  | TyUnion of type_expr list                   (** Union type: Int | String | Bool *)
+  | TyGeneric of type_expr * type_expr list     (** Generic: Option[Int] *)
+
+and type_param = {
+  tp_name : string;
+  tp_constraints : type_expr list;              (** where T: Comparable *)
+}
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Literals                                                                    *)
@@ -136,6 +122,21 @@ and literal =
   | LitBool of bool
   | LitNull
   | LitUnit
+
+(* ─────────────────────────────────────────────────────────────────────────── *)
+(* Patterns (for match expressions)                                            *)
+(* ─────────────────────────────────────────────────────────────────────────── *)
+
+and pattern = pattern_desc located
+and pattern_desc =
+  | PatWildcard                                 (** _ *)
+  | PatIdent of string                          (** x *)
+  | PatLiteral of literal                       (** 42, "hello", true *)
+  | PatConstructor of string * pattern list * bool  (** Some(x), @Ok(value) - bool = has @ *)
+  | PatArray of pattern list                    (** [a, b, c] *)
+  | PatTuple of pattern list                    (** (x, y, z) *)
+  | PatOr of pattern list                       (** Some(x) | None *)
+  | PatRange of pattern * pattern               (** 1..10 *)
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Expressions                                                                 *)
@@ -153,6 +154,7 @@ and expr_desc =
   | ELiteral of literal
   | EIdent of string
   | ETypeIdent of string                        (** Celsius, Person, Option *)
+  | EUnitLiteral of expr * string               (** 25.0 |>> Celsius *)
   
   (* Operators *)
   | EBinop of expr * binop * expr               (** a + b, x |> f, temp |-> normalize *)
@@ -210,9 +212,9 @@ and attribute = {
 (* Statements                                                                  *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
-type stmt = stmt_desc located
+and stmt = stmt_desc located
 and stmt_desc =
-  | SBind of bool * pattern * type_expr option * expr  (** bind or var, bool = is_mutable *)
+  | SBind of pattern * type_expr option * expr  (** bind pattern: Type = expr *)
   | SReturn of expr option                      (** return result *)
   | SBreak
   | SContinue
@@ -306,7 +308,7 @@ and bidirectional_transform = {
 (* Type Declarations                                                           *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
-type type_decl = type_decl_desc located
+and type_decl = type_decl_desc located
 and type_decl_desc = {
   td_name : string;
   td_visibility : visibility;
@@ -349,8 +351,8 @@ type export_decl = string list
 type top_level_item =
   | TopImport of import_decl
   | TopExport of export_decl
-  | TopAbstraction of abstraction_decl
-  | TopType of type_decl
+  | TopAbstraction of string option * abstraction_decl
+  | TopType of string option * type_decl
   | TopStmt of stmt
   | TopBind of pattern * type_expr option * expr  (** Top-level bind *)
 
