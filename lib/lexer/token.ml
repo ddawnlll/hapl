@@ -58,6 +58,8 @@ type t =
   | INT of int
   | FLOAT of float
   | STRING of string
+  | DOC_COMMENT of string
+
 
   (* ─────────────────────────────────────────────────────────────────────── *)
   (* Identifiers                                                             *)
@@ -135,6 +137,7 @@ type t =
   | TILDE_EQ            (** ~= *)
   | LSHIFT_EQ           (** <<= *)
   | RSHIFT_EQ           (** >>= *)
+  | PIPE_EQ             (** |= *)
 
   (* ─────────────────────────────────────────────────────────────────────── *)
   (* Delimiters                                                              *)
@@ -203,6 +206,8 @@ let to_string = function
   | INT n -> Printf.sprintf "INT(%d)" n
   | FLOAT f -> Printf.sprintf "FLOAT(%g)" f
   | STRING s -> Printf.sprintf "STRING(%S)" s
+  | DOC_COMMENT s -> Printf.sprintf "DOC_COMMENT(%S)" s
+
   (* Identifiers *)
   | IDENT s -> Printf.sprintf "IDENT(%s)" s
   | TYPE_IDENT s -> Printf.sprintf "TYPE_IDENT(%s)" s
@@ -259,6 +264,7 @@ let to_string = function
   | TILDE_EQ -> "TILDE_EQ"
   | LSHIFT_EQ -> "LSHIFT_EQ"
   | RSHIFT_EQ -> "RSHIFT_EQ"
+  | PIPE_EQ -> "PIPE_EQ"
   (* Delimiters *)
   | LPAREN -> "LPAREN"
   | RPAREN -> "RPAREN"
