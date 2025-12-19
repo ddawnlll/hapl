@@ -8,7 +8,8 @@
     { start_line = startpos.Lexing.pos_lnum;
       start_col = startpos.Lexing.pos_cnum - startpos.Lexing.pos_bol;
       end_line = endpos.Lexing.pos_lnum;
-      end_col = endpos.Lexing.pos_cnum - endpos.Lexing.pos_bol; }
+      end_col = endpos.Lexing.pos_cnum - endpos.Lexing.pos_bol;
+      source_file = Some startpos.Lexing.pos_fname; }
 
   let loc startpos endpos value = 
     { loc = mk_loc startpos endpos; value }
@@ -26,12 +27,12 @@
 %token MATCH WHEN IF THEN ELSE FORALL
 %token LOOP WHILE FOR IN BREAK CONTINUE RETURN
 %token ENSURES REQUIRES STATIC CONST
-%token TRUE FALSE NULL UNIT VECTOR
 
 (* Literals *)
 %token <int> INT
 %token <float> FLOAT
 %token <string> STRING
+%token TRUE FALSE NULL
 
 (* Identifiers *)
 %token <string> IDENT
@@ -61,7 +62,7 @@
 %token EQ
 %token PLUS_EQ MINUS_EQ STAR_EQ SLASH_EQ PERCENT_EQ
 %token EQ_PLUS EQ_MINUS EQ_STAR EQ_SLASH EQ_PERCENT
-%token AMPERSAND_EQ CARET_EQ TILDE_EQ LSHIFT_EQ RSHIFT_EQ
+%token AMPERSAND_EQ CARET_EQ TILDE_EQ LSHIFT_EQ RSHIFT_EQ PIPE_EQ
 
 (* Delimiters *)
 %token LPAREN RPAREN LBRACKET RBRACKET LBRACE RBRACE
@@ -72,6 +73,10 @@
 
 (* Special *)
 %token UNDERSCORE NEWLINE EOF
+
+(* Documentation comments *)
+%token <string> DOC_COMMENT
+
 
 (* ═══════════════════════════════════════════════════════════════════════════ *)
 (* Precedence (lowest to highest)                                              *)
@@ -109,9 +114,15 @@ program:
   ;
 
 top_level_item:
-  | newlines a = abstraction_decl newlines { TopAbstraction a }
-  | newlines t = type_decl newlines { TopType t }
-  | newlines s = stmt newlines { TopStmt s }
+  | doc = option(DOC_COMMENT) newlines a = abstraction_decl newlines 
+    { TopAbstraction (doc, a) }
+  | doc = option(DOC_COMMENT) newlines t = type_decl newlines 
+    { TopType (doc, t) }
+  | newlines s = stmt newlines 
+    { TopStmt s }
+  | DOC_COMMENT newlines
+    { (* Standalone doc comment - ignore or store separately *) 
+      TopStmt (loc Lexing.dummy_pos Lexing.dummy_pos (SExpr (mk_expr (ELiteral LitNull) Lexing.dummy_pos Lexing.dummy_pos))) }
   ;
 
 newlines:
@@ -125,7 +136,7 @@ newlines:
 
 abstraction_decl:
   | ABSTRACTION name = IDENT OF rhs = abstraction_rhs
-    { loc $startpos $endpos { abst_name = name; abst_rhs = rhs } }
+    { loc $startpos $endpos { abst_name = name; abst_rhs = rhs; abst_visibility = Public; abst_modifiers = []; abst_implements = []; abst_doc = None; abst_attributes = [] } }
   ;
 
 abstraction_rhs:
@@ -185,7 +196,7 @@ struct_body:
   ;
 
 field_decl:
-  | name = IDENT COLON ty = type_expr { { fd_name = name; fd_type = ty } }
+  | name = IDENT COLON ty = type_expr { { fd_name = name; fd_type = ty; fd_doc = None } }
   ;
 
 (* ═══════════════════════════════════════════════════════════════════════════ *)
@@ -197,7 +208,10 @@ type_decl:
     { loc $startpos $endpos 
         { td_name = name; 
           td_params = Option.value params ~default:[]; 
-          td_body = body } }
+          td_body = body;
+          td_visibility = Public;
+          td_doc = None;
+          td_attributes = [] } }
   ;
 
 type_params:
@@ -211,9 +225,9 @@ type_body:
   ;
 
 variant:
-  | name = TYPE_IDENT { { var_name = name; var_types = [] } }
+  | name = TYPE_IDENT { { var_name = name; var_types = []; var_doc = None } }
   | name = TYPE_IDENT LPAREN types = separated_list(COMMA, type_expr) RPAREN
-    { { var_name = name; var_types = types } }
+    { { var_name = name; var_types = types; var_doc = None } }
   ;
 
 (* ═══════════════════════════════════════════════════════════════════════════ *)
@@ -244,16 +258,16 @@ type_term:
   ;
 
 type_primary:
-  (* Primitive types as identifiers - handled in TYPE_IDENT *)
+  (* Primitive types as identifiers *)
   | name = TYPE_IDENT 
     { loc $startpos $endpos 
         (match name with
-         | "Int" -> TyInt | "UInt" -> TyUInt | "Float" -> TyFloat
-         | "String" -> TyString | "Bool" -> TyBool | "Unit" -> TyUnit
+         | "Int" -> TyInt 
+         | "UInt" -> TyUInt 
+         | "Float" -> TyFloat
+         | "String" -> TyString 
+         | "Bool" -> TyBool
          | _ -> TyIdent name) }
-  | UNIT { loc $startpos $endpos TyUnit }
-  | VECTOR LBRACKET t = type_expr size = option(preceded(COLON, INT)) RBRACKET
-    { loc $startpos $endpos (TyVector (t, size)) }
   | FORALL vars = separated_nonempty_list(COMMA, TYPE_IDENT) DOT t = type_expr
     { loc $startpos $endpos (TyForall (vars, t)) }
   | LBRACKET t = type_expr RBRACKET
@@ -492,9 +506,9 @@ pattern_term:
   | TRUE { loc $startpos $endpos (PatLiteral (LitBool true)) }
   | FALSE { loc $startpos $endpos (PatLiteral (LitBool false)) }
   | NULL { loc $startpos $endpos (PatLiteral LitNull) }
-  | name = TYPE_IDENT { loc $startpos $endpos (PatConstructor (name, [])) }
+  | name = TYPE_IDENT { loc $startpos $endpos (PatConstructor (name, [], false)) }
   | name = TYPE_IDENT LPAREN ps = separated_list(COMMA, pattern) RPAREN
-    { loc $startpos $endpos (PatConstructor (name, ps)) }
+    { loc $startpos $endpos (PatConstructor (name, ps, false)) }
   | LBRACKET ps = separated_list(COMMA, pattern) RBRACKET
     { loc $startpos $endpos (PatArray ps) }
   | LPAREN p1 = pattern COMMA p2 = pattern ps = list(preceded(COMMA, pattern)) RPAREN
