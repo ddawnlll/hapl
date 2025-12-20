@@ -1,0 +1,4 @@
+(library
+ (name haplc_core)
+ (public_name haplc.core)
+ (libraries haplc_parser))
