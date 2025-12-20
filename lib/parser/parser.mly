@@ -141,8 +141,14 @@ modifier:
   | CONST { Const }
   ;
 
+(* Helper: accept both lowercase and uppercase identifiers *)
+any_ident:
+  | name = IDENT { name }
+  | name = TYPE_IDENT { name }
+  ;
+
 abstraction_decl:
-  | ABSTRACTION name = IDENT OF mods = list(modifier) rhs = abstraction_rhs
+  | ABSTRACTION name = any_ident OF mods = list(modifier) rhs = abstraction_rhs
     { loc $startpos $endpos { abst_name = name; abst_rhs = rhs; abst_visibility = Public; abst_modifiers = mods; abst_implements = []; abst_doc = None; abst_attributes = [] } }
   ;
 

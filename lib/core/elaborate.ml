@@ -112,7 +112,7 @@ and elaborate_expr (e : Parsed.expr) : Core.expr =
       | Parsed.LitUnit ->
           (* LitUnit is NOT atomic - treat as an abstraction *)
           Core.AbsValue { loc; value = { 
-            of_type = Unknown; 
+            of_type = Sem_ty.TUnknown; 
             repr = RIdent "()" (* placeholder representation *)
           }}
       | _ ->
@@ -121,38 +121,38 @@ and elaborate_expr (e : Parsed.expr) : Core.expr =
 
   (* All non-literal expressions become AbsValue *)
   | Parsed.EIdent name ->
-      Core.AbsValue { loc; value = { of_type = Unknown; repr = RIdent name }}
+      Core.AbsValue { loc; value = { of_type = Sem_ty.TUnknown; repr = RIdent name }}
   
   | Parsed.ETypeIdent name ->
-      Core.AbsValue { loc; value = { of_type = Unknown; repr = RTypeIdent name }}
+      Core.AbsValue { loc; value = { of_type = Sem_ty.TUnknown; repr = RTypeIdent name }}
   
   | Parsed.EGrouped inner ->
       Core.AbsValue { loc; value = { 
-        of_type = Unknown; 
+        of_type = Sem_ty.TUnknown; 
         repr = RGrouped (elaborate_expr inner) 
       }}
   
   | Parsed.EArray elems ->
       Core.AbsValue { loc; value = { 
-        of_type = Unknown; 
+        of_type = Sem_ty.TUnknown; 
         repr = RArray (List.map elaborate_expr elems) 
       }}
   
   | Parsed.ETuple elems ->
       Core.AbsValue { loc; value = { 
-        of_type = Unknown; 
+        of_type = Sem_ty.TUnknown; 
         repr = RTuple (List.map elaborate_expr elems) 
       }}
   
   | Parsed.ERange (e1, e2, inclusive) ->
       Core.AbsValue { loc; value = { 
-        of_type = Unknown; 
+        of_type = Sem_ty.TUnknown; 
         repr = RRange (elaborate_expr e1, elaborate_expr e2, inclusive) 
       }}
   
   | Parsed.ELambda (params, ret_ty, body) ->
       Core.AbsValue { loc; value = { 
-        of_type = Unknown; 
+        of_type = Sem_ty.TUnknown; 
         repr = RLambda (
           List.map elaborate_param params,
           Option.map elaborate_type_expr ret_ty,
@@ -162,67 +162,67 @@ and elaborate_expr (e : Parsed.expr) : Core.expr =
   
   | Parsed.EIf (cond, then_e, else_e) ->
       Core.AbsValue { loc; value = { 
-        of_type = Unknown; 
+        of_type = Sem_ty.TUnknown; 
         repr = RIf (elaborate_expr cond, elaborate_expr then_e, elaborate_expr else_e) 
       }}
   
   | Parsed.EMatch (scrutinee, arms) ->
       Core.AbsValue { loc; value = { 
-        of_type = Unknown; 
+        of_type = Sem_ty.TUnknown; 
         repr = RMatch (elaborate_expr scrutinee, List.map elaborate_match_arm arms) 
       }}
   
   | Parsed.EUnop (op, operand) ->
       Core.AbsValue { loc; value = { 
-        of_type = Unknown; 
+        of_type = Sem_ty.TUnknown; 
         repr = RUnop (op, elaborate_expr operand) 
       }}
   
   | Parsed.EBinop (lhs, op, rhs) ->
       Core.AbsValue { loc; value = { 
-        of_type = Unknown; 
+        of_type = Sem_ty.TUnknown; 
         repr = RBinop (elaborate_expr lhs, op, elaborate_expr rhs) 
       }}
   
   | Parsed.EAssign (lhs, op, rhs) ->
       Core.AbsValue { loc; value = { 
-        of_type = Unknown; 
+        of_type = Sem_ty.TUnknown; 
         repr = RAssign (elaborate_expr lhs, op, elaborate_expr rhs) 
       }}
   
   | Parsed.ECall (fn, args) ->
       Core.AbsValue { loc; value = { 
-        of_type = Unknown; 
+        of_type = Sem_ty.TUnknown; 
         repr = RCall (elaborate_expr fn, List.map elaborate_expr args) 
       }}
   
   | Parsed.EMemberAccess (obj, field) ->
       Core.AbsValue { loc; value = { 
-        of_type = Unknown; 
+        of_type = Sem_ty.TUnknown; 
         repr = RMemberAccess (elaborate_expr obj, field) 
       }}
   
   | Parsed.ESubscript (arr, idx) ->
       Core.AbsValue { loc; value = { 
-        of_type = Unknown; 
+        of_type = Sem_ty.TUnknown; 
         repr = RSubscript (elaborate_expr arr, elaborate_expr idx) 
       }}
   
   | Parsed.EUnitLiteral (value_expr, unit_name) ->
       Core.AbsValue { loc; value = { 
-        of_type = Unknown; 
+        of_type = Sem_ty.TUnknown; 
         repr = RUnitLiteral (elaborate_expr value_expr, unit_name) 
       }}
   
   | Parsed.EStringInterpolation parts ->
       Core.AbsValue { loc; value = { 
-        of_type = Unknown; 
+        of_type = Sem_ty.TUnknown; 
         repr = RStringInterpolation (List.map elaborate_string_part parts) 
       }}
   
   | Parsed.ECast (inner, ty) ->
       Core.AbsValue { loc; value = { 
-        of_type = Unknown; 
+        of_type = Sem_ty.TUnknown; 
         repr = RCast (elaborate_expr inner, elaborate_type_expr ty) 
       }}
 

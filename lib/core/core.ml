@@ -36,13 +36,11 @@ type literal =
   | LitNull
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
-(* Semantic Type Placeholder                                                   *)
+(* Semantic Type - uses full implementation from Sem_ty                        *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
-(** Placeholder for type inference - to be expanded later *)
-type sem_ty = 
-  | Unknown
-  | TyVar of int
+(** Semantic type for type inference - full implementation in Sem_ty module *)
+type sem_ty = Sem_ty.t
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Forward Declarations via Mutually Recursive Types                           *)

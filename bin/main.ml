@@ -6,6 +6,7 @@ module Lexer = Haplc_parser.Lexer
 module Parsed = Haplc_parser.Ast
 module Elaborate = Haplc_core.Elaborate
 module Core = Haplc_core.Core
+module Analyze = Haplc_core.Analyze
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* CLI Configuration                                                           *)
@@ -20,6 +21,7 @@ type config = {
   dump_defines : bool; [@warning "-69"]
   dump_preprocessed : bool; [@warning "-69"]
   dump_core : bool;
+  dump_types : bool;
   dump_zig : bool; [@warning "-69"]
   dump_symboltable : bool; [@warning "-69"]
   target : string option; [@warning "-69"]
@@ -40,6 +42,7 @@ let default_config = {
   dump_defines = false;
   dump_preprocessed = false;
   dump_core = false;
+  dump_types = false;
   dump_zig = false;
   dump_symboltable = false;
   target = None;
@@ -235,14 +238,25 @@ let read_file filename =
   close_in ic;
   s
 
-let parse_source source =
+let parse_source filename source =
   let lexbuf = Lexing.from_string source in
-  Parser.program Lexer.token lexbuf
+  (* Set filename for better error messages *)
+  lexbuf.lex_curr_p <- { lexbuf.lex_curr_p with pos_fname = filename };
+  try
+    Parser.program Lexer.token lexbuf
+  with
+  | Parser.Error ->
+      let pos = lexbuf.lex_curr_p in
+      let line = pos.pos_lnum in
+      let col = pos.pos_cnum - pos.pos_bol + 1 in
+      let token = Lexing.lexeme lexbuf in
+      Printf.eprintf "Parse error at %s:%d:%d near '%s'\n" filename line col token;
+      exit 1
 
-let compile config source =
+let compile config filename source =
   (* Step 1: Parse *)
   if config.debug then Printf.eprintf "[DEBUG] Parsing...\n%!";
-  let parsed_ast = parse_source source in
+  let parsed_ast = parse_source filename source in
   
   if config.dump_ast then begin
     Printf.printf "=== Parsed AST ===\n";
@@ -260,12 +274,27 @@ let compile config source =
     Printf.printf "\n"
   end;
 
-  (* Future steps would go here *)
+  (* Step 3: Semantic Analysis *)
+  if config.debug then Printf.eprintf "[DEBUG] Running semantic analysis...\n%!";
+  let analysis = Analyze.analyze core_ast in
+
+  if config.dump_types then begin
+    Analyze.dump_types analysis core_ast
+  end;
+
+  (* Report any semantic errors *)
+  if Analyze.error_count analysis > 0 then begin
+    Analyze.report_errors analysis;
+    if config.debug then
+      Printf.eprintf "[DEBUG] Semantic analysis found %d error(s)\n%!" 
+        (Analyze.error_count analysis)
+  end;
+
   if config.debug then 
     Printf.eprintf "[DEBUG] Compilation complete. %d items processed.\n%!" 
       (List.length core_ast);
   
-  core_ast
+  (core_ast, analysis)
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Argument Parsing                                                            *)
@@ -281,6 +310,7 @@ OPTIONS:
     -d, --debug             Enable debug output
     -da, --dump-ast         Dump the parsed AST
     -dc, --dump-core        Dump the Core IR
+    -dty, --dump-types      Dump inferred types
     -dt, --dump-tokens      Dump token list
     -df, --dump-defines     Dump preprocessor defines
     -dp, --dump-preprocessed Dump preprocessed source
@@ -318,6 +348,8 @@ let parse_args () =
         config := { !config with dump_ast = true }; parse rest
     | "-dc" :: rest | "--dump-core" :: rest -> 
         config := { !config with dump_core = true }; parse rest
+    | "-dty" :: rest | "--dump-types" :: rest -> 
+        config := { !config with dump_types = true }; parse rest
     | "-dt" :: rest | "--dump-tokens" :: rest -> 
         config := { !config with dump_tokens = true }; parse rest
     | "-df" :: rest | "--dump-defines" :: rest -> 
@@ -394,7 +426,12 @@ let () =
           exit 1
       in
       
-      let _core = compile config source in
+      let (_core, analysis) = compile config filename source in
       
+      (* Exit with error code if semantic analysis found errors *)
+      if Analyze.error_count analysis > 0 then
+        exit 1;
+
       if config.debug then
         Printf.eprintf "[DEBUG] Done.\n%!"
+

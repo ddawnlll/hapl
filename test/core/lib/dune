@@ -1,3 +1,7 @@
 (test
  (name elaborate_tests)
  (libraries alcotest haplc.core haplc.parser))
+
+(test
+ (name semantic_tests)
+ (libraries alcotest haplc.core haplc.parser))

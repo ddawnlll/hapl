@@ -1,4 +1,4 @@
-# dune runtest
+# dune exec bin/main.exe -- --dump-core test.hapl
 # OCAMLPARAM: unset
 # Shared cache: enabled-except-user-rules
 # Shared cache location: /home/opam/.cache/dune/db
@@ -13,4 +13,4 @@
 #  ; build_dir = In_build_dir "default"
 #  ; instrument_with = []
 #  }
-$ /home/opam/.opam/5.1/bin/ocamlc.opt -config > /tmp/dune_ef82c0_output
+$ /home/opam/.opam/5.1/bin/ocamlc.opt -config > /tmp/dune_e16023_output
