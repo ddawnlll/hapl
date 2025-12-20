@@ -16,12 +16,6 @@ let parse_expr input =
   let lexbuf = Lexing.from_string input in
   Parser.expr_only Lexer.token lexbuf
 
-(** Helper to extract identifier from pattern *)
-let pat_ident p =
-  match p.value with
-  | PatIdent s -> s
-  | _ -> failwith "Expected pattern identifier"
-
 (** Test parsing of literals *)
 let test_literals () =
   let e = parse_expr "42" in
@@ -33,23 +27,23 @@ let test_literals () =
 let test_abstraction () =
   let prog = parse_program "abstraction x of Int = 42" in
   match prog with
-  | [TopAbstraction { value = { abst_name = "x"; abst_rhs = AbstType _ }; _ }] -> ()
+  | [TopAbstraction (_, { value = { abst_name = "x"; abst_rhs = AbstType _; _ }; _ })] -> ()
   | _ -> failwith "Failed to parse abstraction"
 
 (** Test parsing of lambda *)
 let test_lambda () =
   let e = parse_expr "lambda x, y: x + y" in
   match e.expr_desc with
-  | ELambda (params, None, body) ->
+  | ELambda (params, None, _body) ->
       if List.length params <> 2 then failwith "Incorrect param count";
       ()
   | _ -> failwith "Failed to parse lambda"
 
 (** Test parsing of function *)
 let test_function () =
-  let prog = parse_program "abstraction f of function(x: Int) -> Int: return x" in
+  let prog = parse_program "abstraction f of function x of Int -> Int:\n| return x" in
   match prog with
-  | [TopAbstraction { value = { abst_rhs = AbstFunction _ }; _ }] -> ()
+  | [TopAbstraction (_, { value = { abst_rhs = AbstFunction _; _ }; _ })] -> ()
   | _ -> failwith "Failed to parse function"
 
 (** Test parsing of pipe operators *)
@@ -84,9 +78,9 @@ let test_bitwise_or () =
 
 (** Test match expression *)
 let test_match () =
-  let e = parse_expr "match x | Some(v) => v" in
+  let e = parse_expr "match x: | Some(v) -> v" in
   match e.expr_desc with
-  | EMatch (_, [{ arm_pattern = { value = PatConstructor ("Some", _); _ }; _ }]) -> ()
+  | EMatch (_, [{ arm_pattern = { value = PatConstructor ("Some", _, _); _ }; _ }]) -> ()
   | _ -> failwith "Failed to parse match"
 
 (** Test statements in program *)
