@@ -1,7 +1,7 @@
 (library
  (name haplc_parser)
  (public_name haplc.parser)
- (libraries haplc.preprocessor haplc.lexer))
+ (libraries haplc.preprocessor))
 
 (menhir
  (modules parser))

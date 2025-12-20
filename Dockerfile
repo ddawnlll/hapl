@@ -15,7 +15,6 @@ COPY --chown=opam:opam test/preprocessor/bin/dune test/preprocessor/bin/
 COPY --chown=opam:opam test/haplc/lib/dune test/haplc/lib/
 COPY --chown=opam:opam test/lexer/lib/dune test/lexer/lib/
 COPY --chown=opam:opam test/lexer/bin/dune test/lexer/bin/
-COPY --chown=opam:opam lib/lexer/dune lib/lexer/
 COPY --chown=opam:opam test/parser/lib/dune test/parser/lib/
 COPY --chown=opam:opam test/parser/bin/dune test/parser/bin/
 COPY --chown=opam:opam lib/parser/dune lib/parser/

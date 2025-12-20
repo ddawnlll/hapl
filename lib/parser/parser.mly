@@ -191,12 +191,17 @@ lambda_abstraction:
   ;
 
 function_abstraction:
-  | FUNCTION params = param_list ret = option(preceded(ARROW, type_expr))
+  | FUNCTION params = function_params ret = option(preceded(ARROW, type_expr))
     contracts = list(contract) COLON body = block
     { { fa_params = params; fa_return_type = ret; fa_contracts = contracts; fa_hints = []; fa_body = body } }
-  | FUNCTION params = param_list ret = option(preceded(ARROW, type_expr))
+  | FUNCTION params = function_params ret = option(preceded(ARROW, type_expr))
     contracts = list(contract) body = block
     { { fa_params = params; fa_return_type = ret; fa_contracts = contracts; fa_hints = []; fa_body = body } }
+  ;
+
+function_params:
+  | params = separated_list(COMMA, param) { params }
+  | LPAREN params = separated_list(COMMA, param) RPAREN { params }
   ;
 
 param_list:
@@ -499,7 +504,7 @@ lambda_params:
   ;
 
 match_arm:
-  | PIPE p = pattern guard = option(match_guard) FAT_ARROW e = expr
+  | PIPE p = pattern guard = option(match_guard) ARROW e = expr
     { { arm_pattern = p; arm_guard = guard; arm_expr = e } }
   ;
 

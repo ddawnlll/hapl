@@ -12,6 +12,25 @@
     (* Update line number on newlines *)
     let newline lexbuf =
       Lexing.new_line lexbuf
+
+    (* Keyword lookup table - returns keyword token or IDENT *)
+    let keywords = Hashtbl.create 32
+    let () = List.iter (fun (k, v) -> Hashtbl.add keywords k v) [
+      ("abstraction", ABSTRACTION); ("abstracts", ABSTRACTS);
+      ("of", OF); ("which", WHICH); ("with", WITH); ("bind", BIND);
+      ("lambda", LAMBDA); ("function", FUNCTION); ("type", TYPE);
+      ("match", MATCH); ("when", WHEN); ("if", IF); ("then", THEN);
+      ("else", ELSE); ("forall", FORALL); ("loop", LOOP); ("while", WHILE);
+      ("for", FOR); ("in", IN); ("break", BREAK); ("continue", CONTINUE);
+      ("return", RETURN); ("ensures", ENSURES); ("requires", REQUIRES);
+      ("static", STATIC); ("const", CONST);
+      ("true", TRUE); ("false", FALSE); ("null", NULL);
+    ]
+
+    let lookup_ident s =
+      match Hashtbl.find_opt keywords s with
+      | Some tok -> tok
+      | None -> IDENT s
   }
 
   (* ─────────────────────────────────────────────────────────────────────────── *)
@@ -169,7 +188,7 @@
     (* Identifiers and keywords                                                  *)
     (* ───────────────────────────────────────────────────────────────────────── *)
     | type_ident as id  { TYPE_IDENT id }  (* Uppercase identifiers *)
-    | ident as id       { Token.lookup_ident id }  (* Lowercase + keywords *)
+    | ident as id       { lookup_ident id }  (* Lowercase + keywords *)
     
     (* ───────────────────────────────────────────────────────────────────────── *)
     (* End of file                                                               *)

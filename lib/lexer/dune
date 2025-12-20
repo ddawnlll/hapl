@@ -1,6 +1,0 @@
-(library
- (name haplc_lexer)
- (public_name haplc.lexer)
- (libraries haplc.preprocessor))
-
-(ocamllex lexer)
