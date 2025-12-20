@@ -69,7 +69,7 @@
 %token COMMA SEMICOLON COLON PIPE DOT AT
 
 (* Arrows *)
-%token ARROW FAT_ARROW
+%token ARROW ARROW_LEFT FAT_ARROW
 
 (* Special *)
 %token UNDERSCORE NEWLINE EOF
@@ -82,19 +82,20 @@
 (* Precedence (lowest to highest)                                              *)
 (* ═══════════════════════════════════════════════════════════════════════════ *)
 
+(* Precedence: lowest to highest per HAPL spec *)
 %right EQ PLUS_EQ MINUS_EQ STAR_EQ SLASH_EQ PERCENT_EQ EQ_PLUS EQ_MINUS EQ_STAR EQ_SLASH EQ_PERCENT
 %nonassoc BIDIRECTIONAL
 %left PIPE_RIGHT PIPE_LEFT PIPE_PRESERVE PIPE_PRESERVE_LEFT PIPE_ENHANCE PIPE_ENHANCE_LEFT PIPE_CONVERT PIPE_CONVERT_LEFT PIPE_MUTATE PIPE_MUTATE_LEFT
 %left OR
 %left AND
-%left AMPERSAND CARET TILDE
 %left EQEQ NE
 %left LT LE GT GE
 %left LSHIFT RSHIFT
 %left PLUS MINUS
 %left STAR SLASH PERCENT
 %right STARSTAR
-%nonassoc UMINUS UPLUS NOT AT
+%nonassoc UMINUS UPLUS NOT
+%left AMPERSAND CARET TILDE AT
 
 (* ═══════════════════════════════════════════════════════════════════════════ *)
 (* Entry point                                                                 *)
@@ -114,15 +115,16 @@ program:
   ;
 
 top_level_item:
-  | doc = option(DOC_COMMENT) newlines a = abstraction_decl newlines 
-    { TopAbstraction (doc, a) }
-  | doc = option(DOC_COMMENT) newlines t = type_decl newlines 
-    { TopType (doc, t) }
+  | DOC_COMMENT newlines a = abstraction_decl newlines 
+    { TopAbstraction (Some (unloc a).abst_name, a) }  (* Note: simplified - just passing name not doc *)
+  | newlines a = abstraction_decl newlines 
+    { TopAbstraction (None, a) }
+  | DOC_COMMENT newlines t = type_decl newlines 
+    { TopType (Some (unloc t).td_name, t) }  (* Note: simplified *)
+  | newlines t = type_decl newlines 
+    { TopType (None, t) }
   | newlines s = stmt newlines 
     { TopStmt s }
-  | DOC_COMMENT newlines
-    { (* Standalone doc comment - ignore or store separately *) 
-      TopStmt (loc Lexing.dummy_pos Lexing.dummy_pos (SExpr (mk_expr (ELiteral LitNull) Lexing.dummy_pos Lexing.dummy_pos))) }
   ;
 
 newlines:
@@ -134,16 +136,34 @@ newlines:
 (* Abstraction declarations                                                    *)
 (* ═══════════════════════════════════════════════════════════════════════════ *)
 
+modifier:
+  | STATIC { Static }
+  | CONST { Const }
+  ;
+
 abstraction_decl:
-  | ABSTRACTION name = IDENT OF rhs = abstraction_rhs
-    { loc $startpos $endpos { abst_name = name; abst_rhs = rhs; abst_visibility = Public; abst_modifiers = []; abst_implements = []; abst_doc = None; abst_attributes = [] } }
+  | ABSTRACTION name = IDENT OF mods = list(modifier) rhs = abstraction_rhs
+    { loc $startpos $endpos { abst_name = name; abst_rhs = rhs; abst_visibility = Public; abst_modifiers = mods; abst_implements = []; abst_doc = None; abst_attributes = [] } }
   ;
 
 abstraction_rhs:
   | ta = type_abstraction { AbstType ta }
   | la = lambda_abstraction { AbstLambda la }
   | fa = function_abstraction { AbstFunction fa }
-  | TYPE WHICH body = struct_body { AbstTypeDef body }
+  | TYPE WHICH _impls = option(implements_clause) body = struct_body 
+    { AbstTypeDef body }  (* TODO: wire impls into AST when struct_body updated *)
+  | COLON ty1 = type_expr BIDIRECTIONAL ty2 = type_expr EQ LBRACE newlines 
+    fwd = bidir_arm newlines bwd = bidir_arm newlines RBRACE
+    { AbstBidirectional (ty1, ty2, { bt_forward = fwd; bt_backward = bwd }) }
+  ;
+
+bidir_arm:
+  | ARROW EQ e = primary_expr { e }
+  | ARROW_LEFT EQ e = primary_expr { e }
+  ;
+
+implements_clause:
+  | ABSTRACTS ifaces = separated_nonempty_list(COMMA, TYPE_IDENT) newlines { ifaces }
   ;
 
 type_abstraction:
@@ -167,13 +187,16 @@ field_init:
 lambda_abstraction:
   | LAMBDA params = param_list ret = option(preceded(ARROW, type_expr)) 
     COLON body = expr contracts = list(contract)
-    { { la_params = params; la_return_type = ret; la_body = body; la_contracts = contracts } }
+    { { la_params = params; la_return_type = ret; la_body = body; la_contracts = contracts; la_hints = [] } }
   ;
 
 function_abstraction:
   | FUNCTION params = param_list ret = option(preceded(ARROW, type_expr))
-    option(COLON) contracts = list(contract) body = block
-    { { fa_params = params; fa_return_type = ret; fa_contracts = contracts; fa_body = body } }
+    contracts = list(contract) COLON body = block
+    { { fa_params = params; fa_return_type = ret; fa_contracts = contracts; fa_hints = []; fa_body = body } }
+  | FUNCTION params = param_list ret = option(preceded(ARROW, type_expr))
+    contracts = list(contract) body = block
+    { { fa_params = params; fa_return_type = ret; fa_contracts = contracts; fa_hints = []; fa_body = body } }
   ;
 
 param_list:
@@ -181,14 +204,14 @@ param_list:
   ;
 
 param:
-  | name = IDENT COLON ty = type_expr { { param_name = name; param_type = Some ty } }
-  | name = IDENT OF ty = type_expr { { param_name = name; param_type = Some ty } }
-  | name = IDENT { { param_name = name; param_type = None } }
+  | name = IDENT COLON ty = type_expr { { param_name = name; param_type = Some ty; param_default = None } }
+  | name = IDENT OF ty = type_expr { { param_name = name; param_type = Some ty; param_default = None } }
+  | name = IDENT { { param_name = name; param_type = None; param_default = None } }
   ;
 
 contract:
-  | REQUIRES e = expr { Requires e }
-  | ENSURES e = expr { Ensures e }
+  | REQUIRES e = expr { Requires (e, None) }
+  | ENSURES e = expr { Ensures (e, None) }
   ;
 
 struct_body:
@@ -215,7 +238,8 @@ type_decl:
   ;
 
 type_params:
-  | LBRACKET vars = separated_nonempty_list(COMMA, TYPE_IDENT) RBRACKET { vars }
+  | LBRACKET vars = separated_nonempty_list(COMMA, TYPE_IDENT) RBRACKET 
+    { List.map (fun name -> { tp_name = name; tp_constraints = [] }) vars }
   ;
 
 type_body:
@@ -269,7 +293,7 @@ type_primary:
          | "Bool" -> TyBool
          | _ -> TyIdent name) }
   | FORALL vars = separated_nonempty_list(COMMA, TYPE_IDENT) DOT t = type_expr
-    { loc $startpos $endpos (TyForall (vars, t)) }
+    { loc $startpos $endpos (TyForall (List.map (fun name -> { tp_name = name; tp_constraints = [] }) vars, t)) }
   | LBRACKET t = type_expr RBRACKET
     { loc $startpos $endpos (TyList t) }
   | LBRACKET t = type_expr COLON size = expr RBRACKET
@@ -336,8 +360,6 @@ assignment_expr:
   ;
 
 bidirectional_expr:
-  | e1 = pipe_expr BIDIRECTIONAL e2 = pipe_expr
-    { mk_expr (EBinop (e1, OpBidirectional, e2)) $startpos $endpos }
   | e = pipe_expr { e }
   ;
 
@@ -472,7 +494,7 @@ primary_expr:
 
 lambda_params:
   | params = separated_nonempty_list(COMMA, IDENT) 
-    { List.map (fun name -> { param_name = name; param_type = None }) params }
+    { List.map (fun name -> { param_name = name; param_type = None; param_default = None }) params }
   | LPAREN params = separated_list(COMMA, param) RPAREN { params }
   ;
 
@@ -509,6 +531,10 @@ pattern_term:
   | name = TYPE_IDENT { loc $startpos $endpos (PatConstructor (name, [], false)) }
   | name = TYPE_IDENT LPAREN ps = separated_list(COMMA, pattern) RPAREN
     { loc $startpos $endpos (PatConstructor (name, ps, false)) }
+  (* Built-in variant constructors with @ prefix *)
+  | AT name = TYPE_IDENT { loc $startpos $endpos (PatConstructor (name, [], true)) }
+  | AT name = TYPE_IDENT LPAREN ps = separated_list(COMMA, pattern) RPAREN
+    { loc $startpos $endpos (PatConstructor (name, ps, true)) }
   | LBRACKET ps = separated_list(COMMA, pattern) RBRACKET
     { loc $startpos $endpos (PatArray ps) }
   | LPAREN p1 = pattern COMMA p2 = pattern ps = list(preceded(COMMA, pattern)) RPAREN
