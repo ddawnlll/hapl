@@ -159,6 +159,7 @@ type t =
   (* Arrows                                                                  *)
   (* ─────────────────────────────────────────────────────────────────────── *)
   | ARROW         (** -> function type / member access *)
+  | ARROW_LEFT    (** <- backward arrow for bidirectional *)
   | FAT_ARROW     (** => pattern result *)
 
   (* ─────────────────────────────────────────────────────────────────────── *)
@@ -280,6 +281,7 @@ let to_string = function
   | AT -> "AT"
   (* Arrows *)
   | ARROW -> "ARROW"
+  | ARROW_LEFT -> "ARROW_LEFT"
   | FAT_ARROW -> "FAT_ARROW"
   (* Special *)
   | UNDERSCORE -> "UNDERSCORE"
