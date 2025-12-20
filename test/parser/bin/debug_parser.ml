@@ -3,7 +3,6 @@
 
 module Parser = Haplc_parser.Parser
 module Lexer = Haplc_parser.Lexer
-open Haplc_parser.Ast
 
 let print_header msg =
   Printf.printf "\n\027[1;34m=== %s ===\027[0m\n" msg
