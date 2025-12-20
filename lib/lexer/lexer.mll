@@ -93,6 +93,7 @@ rule token = parse
   
   (* Arrows *)
   | "->"          { ARROW }
+  | "<-"          { ARROW_LEFT }
   | "=>"          { FAT_ARROW }
   
   (* Compound assignment operators *)
@@ -168,7 +169,7 @@ rule token = parse
   (* Identifiers and keywords                                                  *)
   (* ───────────────────────────────────────────────────────────────────────── *)
   | type_ident as id  { TYPE_IDENT id }  (* Uppercase identifiers *)
-  | ident as id       { Token.lookup_ident id }  (* Lowercase + keywords *)
+  | ident as id       { lookup_ident id }  (* Lowercase + keywords *)
   
   (* ───────────────────────────────────────────────────────────────────────── *)
   (* End of file                                                               *)

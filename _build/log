@@ -1,8 +1,8 @@
-# dune build
+# dune exec test/lexer/bin/debug_lexer.exe
 # OCAMLPARAM: unset
 # Shared cache: enabled-except-user-rules
-# Shared cache location: /home/hoffnung/.cache/dune/db
-# Workspace root: /home/hoffnung/src/haplc
+# Shared cache location: /home/opam/.cache/dune/db
+# Workspace root: /home/opam/app
 # Auto-detected concurrency: 12
 # Dune context:
 #  { name = "default"
@@ -13,4 +13,4 @@
 #  ; build_dir = In_build_dir "default"
 #  ; instrument_with = []
 #  }
-$ /home/hoffnung/.opam/default/bin/ocamlc.opt -config > /tmp/dune_c63b6d_output
+$ /home/opam/.opam/5.1/bin/ocamlc.opt -config > /tmp/dune_2e1220_output

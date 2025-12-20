@@ -1,0 +1,220 @@
+  (* lib/lexer/lexer.mll *)
+  (* HAPL Lexer - ocamllex specification *)
+
+  {
+    open Parser
+
+    exception Lexer_error of string * Lexing.position
+
+    let error lexbuf msg =
+      raise (Lexer_error (msg, lexbuf.Lexing.lex_curr_p))
+
+    (* Update line number on newlines *)
+    let newline lexbuf =
+      Lexing.new_line lexbuf
+  }
+
+  (* ─────────────────────────────────────────────────────────────────────────── *)
+  (* Character classes                                                           *)
+  (* ─────────────────────────────────────────────────────────────────────────── *)
+
+  let digit = ['0'-'9']
+  let letter = ['a'-'z' 'A'-'Z' '_']
+  let lowercase = ['a'-'z' '_']
+  let uppercase = ['A'-'Z']
+  let ident_char = letter | digit
+
+  let ident = lowercase ident_char*
+  let type_ident = uppercase ident_char*
+
+  let whitespace = [' ' '\t']+
+  let newline = '\n' | "\r\n" | '\r'
+
+  (* Number patterns *)
+  let integer = digit+
+  let exponent = ['e' 'E'] ['+' '-']? digit+
+  let float_lit = digit+ '.' digit+ exponent?
+              | digit+ exponent
+
+  (* ─────────────────────────────────────────────────────────────────────────── *)
+  (* Lexer rules                                                                 *)
+  (* ─────────────────────────────────────────────────────────────────────────── *)
+
+  rule token = parse
+    (* Whitespace *)
+    | whitespace    { token lexbuf }
+    | newline       { newline lexbuf; token lexbuf }  (* Skip newlines in lexer *)
+
+    (* Comments *)
+    | '#'           { line_comment lexbuf }
+    | "###"         { block_comment lexbuf }
+    | "#d#"         { doc_comment (Buffer.create 128) lexbuf }
+
+    (* ───────────────────────────────────────────────────────────────────────── *)
+    (* Pipe operators (CRITICAL - must come before other operators)             *)
+    (* ───────────────────────────────────────────────────────────────────────── *)
+    
+    | "|>>"         { PIPE_ENHANCE }          (* Enhance: 25.0 |>> Celsius *)
+    | "<<|"         { PIPE_ENHANCE_LEFT }
+    | "|->"         { PIPE_PRESERVE }         (* Preserve: temp |-> normalize *)
+    | "<-|"         { PIPE_PRESERVE_LEFT }
+    | "|=>"         { PIPE_CONVERT }          (* Auto-convert: joule |=> print *)
+    | "<=|"         { PIPE_CONVERT_LEFT }
+    | "|>="         { PIPE_MUTATE }           (* Mutate: arr |>= sort *)
+    | "=<|"         { PIPE_MUTATE_LEFT }
+    | "|>"          { PIPE_RIGHT }            (* Basic: value |> f *)
+    | "<|"          { PIPE_LEFT }
+    
+    (* Bidirectional operator *)
+    | "<->"         { BIDIRECTIONAL }         (* Celsius <-> Fahrenheit *)
+    
+    (* ───────────────────────────────────────────────────────────────────────── *)
+    (* Multi-character operators (order matters!)                                *)
+    (* ───────────────────────────────────────────────────────────────────────── *)
+    
+    (* Exponentiation *)
+    | "**"          { STARSTAR }
+    
+    (* Comparison operators *)
+    | "=="          { EQEQ }
+    | "!="          { NE }
+    | "<="          { LE }
+    | ">="          { GE }
+    
+    (* Logical operators *)
+    | "&&"          { AND }
+    | "||"          { OR }
+    
+    (* Bitwise shift operators *)
+    | "<<="         { LSHIFT_EQ }
+    | ">>="         { RSHIFT_EQ }
+    | "<<"          { LSHIFT }
+    | ">>"          { RSHIFT }
+    
+    (* Arrows *)
+    | "->"          { ARROW }
+    | "<-"          { ARROW_LEFT }
+    | "=>"          { FAT_ARROW }
+    
+    (* Compound assignment operators *)
+    | "+="          { PLUS_EQ }
+    | "-="          { MINUS_EQ }
+    | "*="          { STAR_EQ }
+    | "/="          { SLASH_EQ }
+    | "%="          { PERCENT_EQ }
+    | "&="          { AMPERSAND_EQ }
+    | "^="          { CARET_EQ }
+    | "|="          { PIPE_EQ }
+    
+    (* Alternative compound assignment (right-to-left) *)
+    | "=+"          { EQ_PLUS }
+    | "=-"          { EQ_MINUS }
+    | "=*"          { EQ_STAR }
+    | "=/"          { EQ_SLASH }
+    | "=%"          { EQ_PERCENT }
+    
+    (* ───────────────────────────────────────────────────────────────────────── *)
+    (* Single-character operators                                                *)
+    (* ───────────────────────────────────────────────────────────────────────── *)
+    
+    (* Arithmetic *)
+    | '+'           { PLUS }
+    | '-'           { MINUS }
+    | '*'           { STAR }
+    | '/'           { SLASH }
+    | '%'           { PERCENT }
+    
+    (* Comparison *)
+    | '<'           { LT }
+    | '>'           { GT }
+    
+    (* Logical/Bitwise *)
+    | '!'           { NOT }
+    | '&'           { AMPERSAND }
+    | '^'           { CARET }
+    | '~'           { TILDE }
+    
+    (* Assignment *)
+    | '='           { EQ }
+    
+    (* ───────────────────────────────────────────────────────────────────────── *)
+    (* Delimiters                                                                *)
+    (* ───────────────────────────────────────────────────────────────────────── *)
+    | '('           { LPAREN }
+    | ')'           { RPAREN }
+    | '['           { LBRACKET }
+    | ']'           { RBRACKET }
+    | '{'           { LBRACE }
+    | '}'           { RBRACE }
+    | ','           { COMMA }
+    | ';'           { SEMICOLON }
+    | ':'           { COLON }
+    | '|'           { PIPE }
+    | '.'           { DOT }
+    | '@'           { AT }
+    | '_'           { UNDERSCORE }
+    
+    (* ───────────────────────────────────────────────────────────────────────── *)
+    (* Literals                                                                  *)
+    (* ───────────────────────────────────────────────────────────────────────── *)
+    
+    (* Float must come before integer *)
+    | float_lit as f    { FLOAT (float_of_string f) }
+    | integer as n      { INT (int_of_string n) }
+    
+    (* String literals *)
+    | '"'               { read_string (Buffer.create 32) lexbuf }
+    
+    (* ───────────────────────────────────────────────────────────────────────── *)
+    (* Identifiers and keywords                                                  *)
+    (* ───────────────────────────────────────────────────────────────────────── *)
+    | type_ident as id  { TYPE_IDENT id }  (* Uppercase identifiers *)
+    | ident as id       { Token.lookup_ident id }  (* Lowercase + keywords *)
+    
+    (* ───────────────────────────────────────────────────────────────────────── *)
+    (* End of file                                                               *)
+    (* ───────────────────────────────────────────────────────────────────────── *)
+    | eof               { EOF }
+    
+    (* Unknown character *)
+    | _ as c            { error lexbuf (Printf.sprintf "Unexpected character: %C" c) }
+
+  (* ─────────────────────────────────────────────────────────────────────────── *)
+  (* Comment handling                                                            *)
+  (* ─────────────────────────────────────────────────────────────────────────── *)
+
+  and line_comment = parse
+    | newline       { newline lexbuf; token lexbuf }
+    | eof           { EOF }
+    | _             { line_comment lexbuf }
+
+  and block_comment = parse
+    | "###"         { token lexbuf }
+    | newline       { newline lexbuf; block_comment lexbuf }
+    | eof           { error lexbuf "Unterminated block comment" }
+    | _             { block_comment lexbuf }
+
+  and doc_comment buf = parse
+    | "#d#"         { DOC_COMMENT (Buffer.contents buf) }
+    | newline       { newline lexbuf; Buffer.add_char buf '\n'; doc_comment buf lexbuf }
+    | eof           { error lexbuf "Unterminated documentation comment" }
+    | [^ '#' '\n' '\r']+ as s
+                    { Buffer.add_string buf s; doc_comment buf lexbuf }
+    | _ as c        { Buffer.add_char buf c; doc_comment buf lexbuf }
+
+  (* ─────────────────────────────────────────────────────────────────────────── *)
+  (* String literal parsing                                                      *)
+  (* ─────────────────────────────────────────────────────────────────────────── *)
+  and read_string buf = parse
+    | '"'               { STRING (Buffer.contents buf) }
+    | "\\n"             { Buffer.add_char buf '\n'; read_string buf lexbuf }
+    | "\\t"             { Buffer.add_char buf '\t'; read_string buf lexbuf }
+    | "\\r"             { Buffer.add_char buf '\r'; read_string buf lexbuf }
+    | "\\\\"            { Buffer.add_char buf '\\'; read_string buf lexbuf }
+    | "\\\""            { Buffer.add_char buf '"'; read_string buf lexbuf }
+    | "\\'"             { Buffer.add_char buf '\''; read_string buf lexbuf }
+    | newline           { error lexbuf "Unterminated string literal (newline in string)" }
+    | eof               { error lexbuf "Unterminated string literal (end of file)" }
+    | [^ '"' '\\' '\n' '\r']+ as s
+                        { Buffer.add_string buf s; read_string buf lexbuf }
+    | _ as c            { error lexbuf (Printf.sprintf "Invalid character in string: %C" c) }

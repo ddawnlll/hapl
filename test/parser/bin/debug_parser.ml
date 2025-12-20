@@ -2,7 +2,7 @@
 (* Debug tool for HAPL parser *)
 
 module Parser = Haplc_parser.Parser
-module Lexer = Haplc_lexer.Lexer
+module Lexer = Haplc_parser.Lexer
 open Haplc_parser.Ast
 
 let print_header msg =

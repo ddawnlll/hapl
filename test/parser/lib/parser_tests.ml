@@ -4,7 +4,7 @@
 open Alcotest
 open Haplc_parser.Ast
 module Parser = Haplc_parser.Parser
-module Lexer = Haplc_lexer.Lexer
+module Lexer = Haplc_parser.Lexer
 
 (** Helper to parse a string into a program *)
 let parse_program input =
