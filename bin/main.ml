@@ -9,10 +9,12 @@ module Core = Haplc_core.Core
 module Analyze = Haplc_core.Analyze
 module Optimize = Haplc_core.Optimize
 module Errors = Haplc_core.Errors
+module Translate = Haplc_codegen.Translate
+module Emit = Haplc_codegen.Emit
 
-(* ─────────────────────────────────────────────────────────────────────────── *)
+(* --------------------------------------------------------------------------- *)
 (* CLI Configuration                                                           *)
-(* ─────────────────────────────────────────────────────────────────────────── *)
+(* --------------------------------------------------------------------------- *)
 
 (* Fields marked [@warning "-69"] are reserved for future compiler phases *)
 type config = {
@@ -61,9 +63,9 @@ let default_config = {
   dump_optimized = false;
 }
 
-(* ─────────────────────────────────────────────────────────────────────────── *)
+(* --------------------------------------------------------------------------- *)
 (* Pretty Printers                                                             *)
-(* ─────────────────────────────────────────────────────────────────────────── *)
+(* --------------------------------------------------------------------------- *)
 
 let rec pp_core_expr = function
   | Core.Literal { value; _ } -> 
@@ -185,9 +187,9 @@ let pp_top_level = function
   | Core.TopExport names -> 
       Printf.printf "export %s\n" (String.concat ", " names)
 
-(* ─────────────────────────────────────────────────────────────────────────── *)
+(* --------------------------------------------------------------------------- *)
 (* Parsed AST Printer                                                          *)
-(* ─────────────────────────────────────────────────────────────────────────── *)
+(* --------------------------------------------------------------------------- *)
 
 let rec pp_parsed_expr e =
   match e.Parsed.expr_desc with
@@ -233,9 +235,9 @@ let pp_parsed_top = function
   | Parsed.TopImport _ -> Printf.printf "import ...\n"
   | Parsed.TopExport _ -> Printf.printf "export ...\n"
 
-(* ─────────────────────────────────────────────────────────────────────────── *)
+(* --------------------------------------------------------------------------- *)
 (* Compiler Pipeline                                                           *)
-(* ─────────────────────────────────────────────────────────────────────────── *)
+(* --------------------------------------------------------------------------- *)
 
 let read_file filename =
   let ic = open_in filename in
@@ -313,15 +315,36 @@ let compile config filename source =
     Printf.printf "\n"
   end;
 
+  (* Step 5: Code Generation (if --emit-zig) *)
+  if config.emit_zig || config.dump_zig then begin
+    if config.debug then Printf.eprintf "[DEBUG] Generating Zig code...\n%!";
+    let zig_module = Translate.translate_program optimized_ast in
+    let zig_code = Emit.emit_module zig_module in
+    if config.dump_zig then begin
+      Printf.printf "=== Generated Zig ===\n";
+      print_string zig_code
+    end;
+    if config.emit_zig then begin
+      match config.output with
+      | Some out_file ->
+          let oc = open_out out_file in
+          output_string oc zig_code;
+          close_out oc;
+          if config.debug then Printf.eprintf "[DEBUG] Zig code written to %s\n%!" out_file
+      | None ->
+          print_string zig_code
+    end
+  end;
+
   if config.debug then 
     Printf.eprintf "[DEBUG] Compilation complete. %d items processed.\n%!" 
       (List.length optimized_ast);
   
   (optimized_ast, analysis)
 
-(* ─────────────────────────────────────────────────────────────────────────── *)
+(* --------------------------------------------------------------------------- *)
 (* Argument Parsing                                                            *)
-(* ─────────────────────────────────────────────────────────────────────────── *)
+(* --------------------------------------------------------------------------- *)
 
 let usage = {|haplc - HAPL Compiler
 
@@ -416,9 +439,9 @@ let parse_args () =
   in
   parse args
 
-(* ─────────────────────────────────────────────────────────────────────────── *)
+(* --------------------------------------------------------------------------- *)
 (* Main Entry Point                                                            *)
-(* ─────────────────────────────────────────────────────────────────────────── *)
+(* --------------------------------------------------------------------------- *)
 
 let list_targets () =
   print_endline "Available targets:";

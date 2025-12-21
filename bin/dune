@@ -1,4 +1,4 @@
 (executable
  (public_name haplc)
  (name main)
- (libraries haplc))
+ (libraries haplc haplc.codegen))

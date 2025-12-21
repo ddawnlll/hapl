@@ -58,13 +58,13 @@ type zig_expr =
   | ZigBuiltin of string * zig_expr list  (** @builtinName(args) *)
 
 and zig_literal =
-  | ZigInt of int
-  | ZigFloat of float
-  | ZigString of string
-  | ZigChar of char
-  | ZigBool of bool
-  | ZigNull
-  | ZigUndefined
+  | ZigIntLit of int
+  | ZigFloatLit of float
+  | ZigStringLit of string
+  | ZigCharLit of char
+  | ZigBoolLit of bool
+  | ZigNullLit
+  | ZigUndefinedLit
 
 and zig_binop =
   | ZigAdd | ZigSub | ZigMul | ZigDiv | ZigMod
@@ -213,12 +213,12 @@ let fn_type params ret = ZigFn (params, ret)
     LITERAL CONSTRUCTORS
     ───────────────────────────────────────────────────────────────────────── *)
 
-let int_lit n = ZigLiteral (ZigInt n)
-let float_lit f = ZigLiteral (ZigFloat f)
-let string_lit s = ZigLiteral (ZigString s)
-let bool_lit b = ZigLiteral (ZigBool b)
-let null_lit = ZigLiteral ZigNull
-let undefined_lit = ZigLiteral ZigUndefined
+let int_lit n = ZigLiteral (ZigIntLit n)
+let float_lit f = ZigLiteral (ZigFloatLit f)
+let string_lit s = ZigLiteral (ZigStringLit s)
+let bool_lit b = ZigLiteral (ZigBoolLit b)
+let null_lit = ZigLiteral ZigNullLit
+let undefined_lit = ZigLiteral ZigUndefinedLit
 
 (** ─────────────────────────────────────────────────────────────────────────
     EXPRESSION CONSTRUCTORS
@@ -247,12 +247,12 @@ let le a b = binop a ZigLe b
 let gt a b = binop a ZigGt b
 let ge a b = binop a ZigGe b
 
-let land a b = binop a ZigAnd b
-let lor a b = binop a ZigOr b
+let logical_and a b = binop a ZigAnd b
+let logical_or a b = binop a ZigOr b
 
 let unop op expr = ZigUnOp (op, expr)
 let neg expr = unop ZigNeg expr
-let lnot expr = unop ZigNot expr
+let logical_not expr = unop ZigNot expr
 
 let cast ty expr = ZigCast (ty, expr)
 
@@ -279,8 +279,8 @@ let builtin name args = ZigBuiltin (name, args)
 
 (** Common builtins *)
 let compile_error msg = builtin "compileError" [string_lit msg]
-let sizeof ty = builtin "sizeOf" [ZigLiteral (ZigString (match ty with _ -> "type"))]
-let as_cast ty expr = builtin "as" [ZigLiteral (ZigString "type"); expr]
+let sizeof _ty = builtin "sizeOf" [ZigIdent "type"]
+let as_cast _ty expr = builtin "as" [ZigIdent "type"; expr]
 
 (** ─────────────────────────────────────────────────────────────────────────
     STATEMENT CONSTRUCTORS
@@ -349,7 +349,7 @@ let emit_stmt builder stmt =
 let create_param ?(is_comptime=false) name param_type = {
   param_name = name;
   param_type;
-  param_is_comptime;
+  param_is_comptime = is_comptime;
 }
 
 let create_function 
@@ -365,8 +365,8 @@ let create_function
     fn_visibility = visibility;
     fn_params = params;
     fn_return = return_type;
-    fn_is_inline;
-    fn_is_extern;
+    fn_is_inline = is_inline;
+    fn_is_extern = is_extern;
     fn_body = body;
   }
 
@@ -403,7 +403,7 @@ let create_const ?(visibility=ZigPub) ?(is_comptime=false) ?typ name value =
     const_name = name;
     const_visibility = visibility;
     const_type = typ;
-    const_is_comptime;
+    const_is_comptime = is_comptime;
     const_value = value;
   }
 
