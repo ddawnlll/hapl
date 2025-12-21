@@ -25,7 +25,8 @@ type scope = GlobalScope | FunctionScope | BlockScope
 
 type lowering_context = {
   mutable current_scope: scope;
-  mutable declared_vars: (string * H.hir_type) list;
+  mutable declared_vars: (string * H.hir_type) list;  (* Type declarations from abstraction *)
+  mutable bound_vars: string list;                    (* Variables that have been bound/initialized *)
   mutable decls: H.hir_decl list;
   mutable main_stmts: H.hir_stmt list;
   mutable errors: string list;
@@ -34,6 +35,7 @@ type lowering_context = {
 let create_context () = {
   current_scope = GlobalScope;
   declared_vars = [];
+  bound_vars = [];
   decls = [];
   main_stmts = [];
   errors = [];
@@ -42,11 +44,18 @@ let create_context () = {
 let is_var_declared ctx name =
   List.exists (fun (n, _) -> n = name) ctx.declared_vars
 
+let is_var_bound ctx name =
+  List.mem name ctx.bound_vars
+
 let get_var_type ctx name =
   List.assoc_opt name ctx.declared_vars
 
 let declare_var ctx name typ =
   ctx.declared_vars <- (name, typ) :: ctx.declared_vars
+
+let mark_var_bound ctx name =
+  if not (is_var_bound ctx name) then
+    ctx.bound_vars <- name :: ctx.bound_vars
 
 (* --------------------------------------------------------------------------- *)
 (* Type Lowering                                                               *)
@@ -217,6 +226,12 @@ and lower_binop_expr lhs op rhs =
       H.HirBlock ([
         H.HirAssign (lhs_lowered, H.HirCall (lower_expr rhs, [lhs_lowered]))
       ], Some lhs_lowered)
+  | Parsed.OpPow ->
+      (* Power: a ** b becomes std.math.pow(base, exp) *)
+      H.HirCall (
+        H.HirFieldAccess (H.HirFieldAccess (H.HirVar "std", "math"), "pow"),
+        [H.HirTypeExpr H.HirI32; lower_expr lhs; lower_expr rhs]
+      )
   | _ ->
       H.HirBinop (lower_expr lhs, lower_binop op, lower_expr rhs)
 
@@ -286,22 +301,37 @@ and lower_binding_with_ctx ctx binding : H.hir_stmt =
     | Core.PatIdent n -> n
     | _ -> "_"
   in
-  (* Use explicitly declared type, or look up from abstraction, or infer None *)
-  let typ = match binding.Core.bind_declared_type with
-    | Some te -> Some (lower_type_expr te)
-    | None -> get_var_type ctx name  (* Look up from abstraction *)
-  in
   let init = lower_expr binding.Core.bind_rhs in
-  H.HirVarDecl { name; typ; init = Some init; is_const = false; is_comptime = false }
+  (* Check if this variable was already bound - if so, emit assignment instead *)
+  if is_var_bound ctx name then
+    (* Rebinding: emit assignment *)
+    H.HirAssign (H.HirVar name, init)
+  else begin
+    (* First binding: mark as bound and emit declaration *)
+    mark_var_bound ctx name;
+    (* Check if binding is marked mutable; if not, generate const *)
+    let is_mutable = List.mem Parsed.Mutable binding.Core.bind_modifiers in
+    (* If variable was declared (abstraction X of T) and will be rebound later, use var *)
+    (* For now, check if declared - those can potentially be rebound *)
+    let should_be_var = is_mutable || is_var_declared ctx name in
+    (* Use explicitly declared type, or look up from abstraction, or infer None *)
+    let typ = match binding.Core.bind_declared_type with
+      | Some te -> Some (lower_type_expr te)
+      | None -> get_var_type ctx name  (* Look up from abstraction *)
+    in
+    H.HirVarDecl { name; typ; init = Some init; is_const = not should_be_var; is_comptime = false }
+  end
 
 and lower_binding binding : H.hir_stmt =
   let name = match binding.Core.bind_pattern.Parsed.value with
     | Core.PatIdent n -> n
     | _ -> "_"
   in
+  (* Check if binding is marked mutable; if not, generate const *)
+  let is_mutable = List.mem Parsed.Mutable binding.Core.bind_modifiers in
   let typ = Option.map lower_type_expr binding.Core.bind_declared_type in
   let init = lower_expr binding.Core.bind_rhs in
-  H.HirVarDecl { name; typ; init = Some init; is_const = false; is_comptime = false }
+  H.HirVarDecl { name; typ; init = Some init; is_const = not is_mutable; is_comptime = false }
 
 (* --------------------------------------------------------------------------- *)
 (* Parameter Lowering                                                          *)
@@ -319,6 +349,10 @@ let lower_param (p : Core.param) : H.hir_fn_param = {
 
 let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : unit =
   let name = ad.abst_name in
+  (* Check for static const modifier - these become comptime constants *)
+  let is_static = List.mem Parsed.Static ad.abst_modifiers in
+  let is_const = List.mem Parsed.Const ad.abst_modifiers in
+  let is_comptime = is_static && is_const in
   match ad.abst_rhs with
   | Core.CAbstType ta ->
       let typ = lower_type_expr ta.ty in
@@ -331,7 +365,7 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
             visibility = H.HirPub;
             typ = Some typ;
             value = value_expr;
-            is_comptime = false;
+            is_comptime;
           } :: ctx.decls
       | None ->
           (* abstraction X of Y (uninitialized) → just track the type, no emit *)
