@@ -179,8 +179,20 @@ let test_abstraction_location_preserved () =
 (* Test Runner                                                                 *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
+(** Check if VERBOSE environment variable is set *)
+let is_verbose () =
+  match Sys.getenv_opt "VERBOSE" with
+  | Some ("1" | "true" | "yes") -> true
+  | _ -> false
+
 let () =
-  Alcotest.run "haplc-core-elaborate"
+  let argv = 
+    if is_verbose () then
+      Array.append Sys.argv [| "--verbose" |]
+    else
+      Sys.argv
+  in
+  Alcotest.run ~argv "haplc-core-elaborate"
     [ ( "literals"
       , [ test_case "int literal" `Quick test_int_literal
         ; test_case "float literal" `Quick test_float_literal
@@ -209,3 +221,4 @@ let () =
         ; test_case "abstraction location preserved" `Quick test_abstraction_location_preserved
         ] )
     ]
+

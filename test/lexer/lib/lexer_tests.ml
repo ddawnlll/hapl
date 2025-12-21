@@ -369,8 +369,20 @@ let test_newline_handling () =
 (* Test suite                                                                  *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
+(** Check if VERBOSE environment variable is set *)
+let is_verbose () =
+  match Sys.getenv_opt "VERBOSE" with
+  | Some ("1" | "true" | "yes") -> true
+  | _ -> false
+
 let () =
-  Alcotest.run "haplc-lexer"
+  let argv = 
+    if is_verbose () then
+      Array.append Sys.argv [| "--verbose" |]
+    else
+      Sys.argv
+  in
+  Alcotest.run ~argv "haplc-lexer"
     [ ( "keywords"
       , [ test_case "abstraction" `Quick test_keyword_abstraction
         ; test_case "of" `Quick test_keyword_of
@@ -427,3 +439,4 @@ let () =
         ; test_case "newlines" `Quick test_newline_handling
         ] )
     ]
+

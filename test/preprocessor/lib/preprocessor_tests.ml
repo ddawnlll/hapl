@@ -302,8 +302,20 @@ let test_integration_function_with_comments () =
   check bool "comments removed from function" true 
     (not (String.contains result '#'))
 
+(** Check if VERBOSE environment variable is set *)
+let is_verbose () =
+  match Sys.getenv_opt "VERBOSE" with
+  | Some ("1" | "true" | "yes") -> true
+  | _ -> false
+
 let () =
-  Alcotest.run "haplc-preprocessor"
+  let argv = 
+    if is_verbose () then
+      Array.append Sys.argv [| "--verbose" |]
+    else
+      Sys.argv
+  in
+  Alcotest.run ~argv "haplc-preprocessor"
     [ ( "stage1-character-scanner"
       , [ test_case "accept utf8" `Quick test_stage1_accept_utf8
         ; test_case "accept unicode identifiers" `Quick test_stage1_accept_unicode_identifiers

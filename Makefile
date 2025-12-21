@@ -3,6 +3,17 @@ PROJECT := haplc
 BIN := ./bin/main.exe
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Test verbosity configuration
+# ─────────────────────────────────────────────────────────────────────────────
+# Set VERBOSE=1 to get verbose test output from Alcotest
+# Example: make VERBOSE=1 ctr-test
+ifdef VERBOSE
+  ALCOTEST_ARGS := --verbose
+else
+  ALCOTEST_ARGS :=
+endif
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Test executables and directories
 # ─────────────────────────────────────────────────────────────────────────────
 DEBUG_PREPROCESSOR := test/preprocessor/bin/debug_preprocessor.exe
@@ -92,6 +103,10 @@ help:
 	@echo "  make CTR=docker ctr-build"
 	@echo "  make CTR=podman ctr-test"
 	@echo "  make CTR=docker CTR_MOUNT_SUFFIX= ctr-test   # if :Z breaks"
+	@echo ""
+	@echo "Verbose output:"
+	@echo "  make VERBOSE=1 ctr-test   # Show detailed output for each test case"
+	@echo "  make VERBOSE=1 test       # Same for local tests"
 
 print-runtime:
 	@if [ -z "$(CTR)" ]; then \
@@ -163,15 +178,6 @@ debug-parser:
 # ═══════════════════════════════════════════════════════════════════════════
 #                             CONTAINER WORKFLOW
 # ═══════════════════════════════════════════════════════════════════════════
-
-# Set VERBOSE=1 to get detailed test output: make ctr-build VERBOSE=1
-VERBOSE ?= 0
-ifeq ($(VERBOSE),1)
-  DUNE_TEST_OPTS := --force --verbose
-else
-  DUNE_TEST_OPTS :=
-endif
-
 ctr-build: print-runtime
 	@echo "Building container image..."
 	@if [ "$(CTR)" = "docker" ]; then \
@@ -183,9 +189,12 @@ ctr-build: print-runtime
 # Fast dev loop: run using the already-built image and mount source.
 # Dune cache is already in the image via cache mounts at build time;
 # mounting your project avoids rebuild of image for each edit.
+# 
+# When VERBOSE=1 is set, tests are run with --verbose to show detailed output.
 ctr-test: print-runtime ctr-build
 	@echo "Running all tests in container..."
 	$(CTR) run --rm -t \
+	  -e VERBOSE=$(VERBOSE) \
 	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
 	  -w /home/opam/app \
 	  $(IMAGE) \

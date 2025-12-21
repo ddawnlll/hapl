@@ -149,8 +149,20 @@ let test_stats_counting () =
 (* Test Runner                                                                  *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
+(** Check if VERBOSE environment variable is set *)
+let is_verbose () =
+  match Sys.getenv_opt "VERBOSE" with
+  | Some ("1" | "true" | "yes") -> true
+  | _ -> false
+
 let () =
-  Alcotest.run "haplc-optimizer"
+  let argv = 
+    if is_verbose () then
+      Array.append Sys.argv [| "--verbose" |]
+    else
+      Sys.argv
+  in
+  Alcotest.run ~argv "haplc-optimizer"
     [ ( "constant-folding-arithmetic"
       , [ test_case "int add" `Quick test_fold_int_add
         ; test_case "int mul" `Quick test_fold_int_mul
@@ -170,3 +182,4 @@ let () =
       , [ test_case "counting" `Quick test_stats_counting
         ] )
     ]
+

@@ -217,8 +217,20 @@ let test_classify_abstraction () =
 (* Test Runner                                                                  *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
+(** Check if VERBOSE environment variable is set *)
+let is_verbose () =
+  match Sys.getenv_opt "VERBOSE" with
+  | Some ("1" | "true" | "yes") -> true
+  | _ -> false
+
 let () =
-  Alcotest.run "haplc-semantic"
+  let argv = 
+    if is_verbose () then
+      Array.append Sys.argv [| "--verbose" |]
+    else
+      Sys.argv
+  in
+  Alcotest.run ~argv "haplc-semantic"
     [ ( "type-inference-literals"
       , [ test_case "int literal" `Quick test_infer_int
         ; test_case "float literal" `Quick test_infer_float
@@ -260,3 +272,4 @@ let () =
         ; test_case "abstraction" `Quick test_classify_abstraction
         ] )
     ]
+

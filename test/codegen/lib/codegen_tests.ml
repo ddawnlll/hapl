@@ -100,8 +100,20 @@ abstraction y of Int = x |> double
 (* Test Runner                                                                   *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
+(** Check if VERBOSE environment variable is set *)
+let is_verbose () =
+  match Sys.getenv_opt "VERBOSE" with
+  | Some ("1" | "true" | "yes") -> true
+  | _ -> false
+
 let () =
-  Alcotest.run "haplc-codegen"
+  let argv = 
+    if is_verbose () then
+      Array.append Sys.argv [| "--verbose" |]
+    else
+      Sys.argv
+  in
+  Alcotest.run ~argv "haplc-codegen"
     [ ( "basic-declarations"
       , [ test_case "const declaration" `Quick test_basic_const_decl
         ] )
@@ -114,3 +126,4 @@ let () =
         ; test_case "pipe operator" `Quick test_pipe_operator
         ] )
     ]
+
