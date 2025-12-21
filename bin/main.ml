@@ -7,6 +7,7 @@ module Parsed = Haplc_parser.Ast
 module Elaborate = Haplc_core.Elaborate
 module Core = Haplc_core.Core
 module Analyze = Haplc_core.Analyze
+module Optimize = Haplc_core.Optimize
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* CLI Configuration                                                           *)
@@ -32,6 +33,8 @@ type config = {
   lib_paths : string list; [@warning "-69"]
   object_files : string list; [@warning "-69"]
   list_targets : bool;
+  optimize : bool;
+  dump_optimized : bool;
 }
 
 let default_config = {
@@ -53,6 +56,8 @@ let default_config = {
   lib_paths = [];
   object_files = [];
   list_targets = false;
+  optimize = false;
+  dump_optimized = false;
 }
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
@@ -290,11 +295,28 @@ let compile config filename source =
         (Analyze.error_count analysis)
   end;
 
+  (* Step 4: Optimization (if enabled) *)
+  let optimized_ast = 
+    if config.optimize then begin
+      if config.debug then Printf.eprintf "[DEBUG] Running optimizer...\n%!";
+      let opt_result = Optimize.optimize core_ast in
+      if config.debug then Optimize.print_stats opt_result.stats;
+      opt_result.program
+    end else
+      core_ast
+  in
+
+  if config.dump_optimized then begin
+    Printf.printf "=== Optimized Core IR ===\n";
+    List.iter pp_top_level optimized_ast;
+    Printf.printf "\n"
+  end;
+
   if config.debug then 
     Printf.eprintf "[DEBUG] Compilation complete. %d items processed.\n%!" 
-      (List.length core_ast);
+      (List.length optimized_ast);
   
-  (core_ast, analysis)
+  (optimized_ast, analysis)
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Argument Parsing                                                            *)
@@ -308,8 +330,10 @@ USAGE:
 OPTIONS:
     -h, --help              Show this help message
     -d, --debug             Enable debug output
+    -O, --optimize          Enable optimizations
     -da, --dump-ast         Dump the parsed AST
     -dc, --dump-core        Dump the Core IR
+    -do, --dump-optimized   Dump the optimized Core IR
     -dty, --dump-types      Dump inferred types
     -dt, --dump-tokens      Dump token list
     -df, --dump-defines     Dump preprocessor defines
@@ -344,10 +368,14 @@ let parse_args () =
         print_string usage; exit 0
     | "-d" :: rest | "--debug" :: rest -> 
         config := { !config with debug = true }; parse rest
+    | "-O" :: rest | "--optimize" :: rest -> 
+        config := { !config with optimize = true }; parse rest
     | "-da" :: rest | "--dump-ast" :: rest -> 
         config := { !config with dump_ast = true }; parse rest
     | "-dc" :: rest | "--dump-core" :: rest -> 
         config := { !config with dump_core = true }; parse rest
+    | "-do" :: rest | "--dump-optimized" :: rest -> 
+        config := { !config with dump_optimized = true }; parse rest
     | "-dty" :: rest | "--dump-types" :: rest -> 
         config := { !config with dump_types = true }; parse rest
     | "-dt" :: rest | "--dump-tokens" :: rest -> 
