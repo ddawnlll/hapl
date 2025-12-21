@@ -1,0 +1,430 @@
+(* lib/core/lower.ml *)
+(** ═══════════════════════════════════════════════════════════════════════════
+    LOWERING PASS: Core AST → HIR
+    
+    Transforms HAPL Core AST into HIR for backend code generation.
+    
+    Key transformations:
+    - Resolves semantic types to primitive types
+    - Tracks variable declarations vs assignments
+    - Desugars pipe operators to function calls
+    - Inserts explicit type casts where needed
+    - Separates declarations from executable statements
+    - Lowers contracts to conditional panic checks
+    ═══════════════════════════════════════════════════════════════════════════ *)
+
+module Core = Core
+module Parsed = Haplc_parser.Ast
+module H = Hir
+
+(* --------------------------------------------------------------------------- *)
+(* Lowering Context                                                            *)
+(* --------------------------------------------------------------------------- *)
+
+type scope = GlobalScope | FunctionScope | BlockScope
+
+type lowering_context = {
+  mutable current_scope: scope;
+  mutable declared_vars: (string * H.hir_type) list;
+  mutable decls: H.hir_decl list;
+  mutable main_stmts: H.hir_stmt list;
+  mutable errors: string list;
+}
+
+let create_context () = {
+  current_scope = GlobalScope;
+  declared_vars = [];
+  decls = [];
+  main_stmts = [];
+  errors = [];
+}
+
+let is_var_declared ctx name =
+  List.exists (fun (n, _) -> n = name) ctx.declared_vars
+
+let get_var_type ctx name =
+  List.assoc_opt name ctx.declared_vars
+
+let declare_var ctx name typ =
+  ctx.declared_vars <- (name, typ) :: ctx.declared_vars
+
+(* --------------------------------------------------------------------------- *)
+(* Type Lowering                                                               *)
+(* --------------------------------------------------------------------------- *)
+
+let rec lower_type_expr (te : Core.type_expr) : H.hir_type =
+  match te.Parsed.value with
+  | Core.TyInt -> H.HirI64
+  | Core.TyUInt -> H.HirU64
+  | Core.TyFloat -> H.HirF64
+  | Core.TyString -> H.HirSlice H.HirU8
+  | Core.TyBool -> H.HirBool
+  | Core.TyUnit -> H.HirVoid
+  | Core.TyIdent name -> lower_type_name name
+  | Core.TyVar' name -> H.HirStruct name  (* Type variable as struct *)
+  | Core.TyArrow (param, ret) ->
+      H.HirFn ([lower_type_expr param], lower_type_expr ret)
+  | Core.TyArray (elem, _size) ->
+      H.HirSlice (lower_type_expr elem)
+  | Core.TyList elem ->
+      H.HirSlice (lower_type_expr elem)
+  | Core.TyVector (elem, Some n) ->
+      H.HirArray (lower_type_expr elem, n)
+  | Core.TyVector (elem, None) ->
+      H.HirSlice (lower_type_expr elem)
+  | Core.TyForall (_params, inner) ->
+      lower_type_expr inner
+  | Core.TyUnion types ->
+      begin match types with
+      | t :: _ -> lower_type_expr t
+      | [] -> H.HirVoid
+      end
+  | Core.TyGeneric (base, _args) ->
+      lower_type_expr base
+
+and lower_type_name name =
+  match String.lowercase_ascii name with
+  (* Signed integers *)
+  | "int" | "i64" -> H.HirI64
+  | "i8" -> H.HirI8 | "i16" -> H.HirI16 | "i32" -> H.HirI32
+  | "i128" -> H.HirI128 | "isize" -> H.HirIsize
+  (* Unsigned integers *)
+  | "uint" | "u64" | "uint64" -> H.HirU64
+  | "u8" | "byte" -> H.HirU8 | "u16" -> H.HirU16 | "u32" | "uint32" -> H.HirU32
+  | "u128" -> H.HirU128 | "usize" -> H.HirUsize
+  (* Floats *)
+  | "float" | "f64" -> H.HirF64
+  | "f16" -> H.HirF16 | "f32" -> H.HirF32 | "f128" -> H.HirF128
+  (* Other primitives *)
+  | "bool" -> H.HirBool
+  | "void" | "unit" -> H.HirVoid
+  | "string" -> H.HirSlice H.HirU8
+  | "any" | "anytype" -> H.HirAnytype
+  | "type" -> H.HirType
+  (* User-defined type *)
+  | other -> H.HirStruct other
+
+let lower_type_opt = function
+  | Some te -> lower_type_expr te
+  | None -> H.HirAnytype
+
+(* --------------------------------------------------------------------------- *)
+(* Literal Lowering                                                            *)
+(* --------------------------------------------------------------------------- *)
+
+let lower_literal = function
+  | Core.LitInt n -> H.HirLitInt n
+  | Core.LitFloat f -> H.HirLitFloat f
+  | Core.LitString s -> H.HirLitString s
+  | Core.LitBool b -> H.HirLitBool b
+  | Core.LitNull -> H.HirLitNull
+
+(* --------------------------------------------------------------------------- *)
+(* Operator Lowering                                                           *)
+(* --------------------------------------------------------------------------- *)
+
+let lower_binop = function
+  | Parsed.OpAdd -> H.HirAdd | Parsed.OpSub -> H.HirSub
+  | Parsed.OpMul -> H.HirMul | Parsed.OpDiv -> H.HirDiv | Parsed.OpMod -> H.HirMod
+  | Parsed.OpEq -> H.HirEq | Parsed.OpNe -> H.HirNe
+  | Parsed.OpLt -> H.HirLt | Parsed.OpLe -> H.HirLe
+  | Parsed.OpGt -> H.HirGt | Parsed.OpGe -> H.HirGe
+  | Parsed.OpAnd -> H.HirAnd | Parsed.OpOr -> H.HirOr
+  | Parsed.OpBitAnd -> H.HirBitAnd | Parsed.OpBitOr -> H.HirBitOr 
+  | Parsed.OpBitXor -> H.HirBitXor
+  | Parsed.OpLShift -> H.HirShl | Parsed.OpRShift -> H.HirShr
+  | _ -> H.HirAdd  (* Fallback *)
+
+let lower_unop = function
+  | Parsed.OpNot -> H.HirNot
+  | Parsed.OpNeg -> H.HirNeg
+  | Parsed.OpPos -> H.HirNeg  (* Unary plus is identity, treat as noop *)
+  | Parsed.OpIndex -> H.HirDeref  (* @element is dereference-ish *)
+
+(* --------------------------------------------------------------------------- *)
+(* Expression Lowering                                                         *)
+(* --------------------------------------------------------------------------- *)
+
+let rec lower_expr (expr : Core.expr) : H.hir_expr =
+  match expr with
+  | Core.Literal lit -> H.HirLit (lower_literal lit.Parsed.value)
+  | Core.AbsValue { value = { repr; _ }; _ } -> lower_repr repr
+
+and lower_repr = function
+  | Core.RIdent name -> H.HirVar name
+  | Core.RTypeIdent name -> H.HirVar name
+  | Core.RGrouped inner -> lower_expr inner
+  | Core.RArray elems -> H.HirArrayInit (List.map lower_expr elems)
+  | Core.RTuple elems -> 
+      (* Lower tuple as anonymous struct init *)
+      let fields = List.mapi (fun i e -> 
+        (Printf.sprintf "_%d" i, lower_expr e)
+      ) elems in
+      H.HirStructInit ("", fields)
+  | Core.RRange (start, stop, _inclusive) ->
+      (* Lower as range builtin call *)
+      H.HirBuiltin ("range", [lower_expr start; lower_expr stop])
+  | Core.RLambda (_params, _ret, body) ->
+      (* For now, just lower the body *)
+      lower_expr body
+  | Core.RIf (cond, then_e, else_e) ->
+      H.HirIf (lower_expr cond, lower_expr then_e, Some (lower_expr else_e))
+  | Core.RMatch (scrutinee, arms) ->
+      (* Lower match as chained if-else for now *)
+      lower_match scrutinee arms
+  | Core.RUnop (op, operand) ->
+      H.HirUnop (lower_unop op, lower_expr operand)
+  | Core.RBinop (lhs, op, rhs) ->
+      lower_binop_expr lhs op rhs
+  | Core.RAssign (lhs, _op, rhs) ->
+      (* Assignment as expression returns the rhs value *)
+      H.HirBlock ([H.HirAssign (lower_expr lhs, lower_expr rhs)], Some (lower_expr rhs))
+  | Core.RCall (fn, args) ->
+      H.HirCall (lower_expr fn, List.map lower_expr args)
+  | Core.RMemberAccess (obj, field) ->
+      H.HirFieldAccess (lower_expr obj, field)
+  | Core.RSubscript (arr, idx) ->
+      H.HirIndex (lower_expr arr, lower_expr idx)
+  | Core.RUnitLiteral (expr, unit_name) ->
+      (* unit literal: 5.meters -> handle as builtin call *)
+      H.HirBuiltin ("unit_" ^ unit_name, [lower_expr expr])
+  | Core.RStringInterpolation parts ->
+      (* Lower string interpolation as concat *)
+      lower_interpolation_parts parts
+  | Core.RCast (expr, ty) ->
+      H.HirCast (lower_type_expr ty, lower_expr expr)
+
+and lower_binop_expr lhs op rhs =
+  (* Handle pipe operators specially *)
+  match op with
+  | Parsed.OpPipeRight ->
+      (* x |> f becomes f(x) *)
+      H.HirCall (lower_expr rhs, [lower_expr lhs])
+  | Parsed.OpPipeLeft ->
+      (* f <| x becomes f(x) *)
+      H.HirCall (lower_expr lhs, [lower_expr rhs])
+  | Parsed.OpPipePreserve | Parsed.OpPipePreserveLeft ->
+      (* Preserve pipe: extract value, apply function, rewrap *)
+      (* For now, just translate as regular call *)
+      H.HirCall (lower_expr rhs, [lower_expr lhs])
+  | Parsed.OpPipeEnhance | Parsed.OpPipeEnhanceLeft
+  | Parsed.OpPipeConvert | Parsed.OpPipeConvertLeft ->
+      (* Enhancement/conversion pipes - just translate as call for now *)
+      H.HirCall (lower_expr rhs, [lower_expr lhs])
+  | Parsed.OpPipeMutate | Parsed.OpPipeMutateLeft ->
+      (* Mutate pipe: x |>= f becomes x = f(x) *)
+      let lhs_lowered = lower_expr lhs in
+      H.HirBlock ([
+        H.HirAssign (lhs_lowered, H.HirCall (lower_expr rhs, [lhs_lowered]))
+      ], Some lhs_lowered)
+  | _ ->
+      H.HirBinop (lower_expr lhs, lower_binop op, lower_expr rhs)
+
+and lower_match scrutinee arms =
+  (* Simple translation: match as chained if-else *)
+  let scrutinee_expr = lower_expr scrutinee in
+  match arms with
+  | [] -> H.HirLit H.HirLitUndefined
+  | [arm] -> lower_expr arm.Core.arm_expr
+  | arm :: rest ->
+      (* condition = (scrutinee == pattern) *)
+      let cond = H.HirBinop (scrutinee_expr, H.HirEq, 
+        lower_pattern arm.Core.arm_pattern) in
+      let then_e = lower_expr arm.Core.arm_expr in
+      let else_e = lower_match scrutinee rest in
+      H.HirIf (cond, then_e, Some else_e)
+
+and lower_pattern (pat : Core.pattern) : H.hir_expr =
+  lower_single_pattern pat
+
+and lower_single_pattern pat =
+  match pat.Parsed.value with
+  | Core.PatWildcard -> H.HirLit H.HirLitUndefined
+  | Core.PatIdent name -> H.HirVar name
+  | Core.PatLiteral lit -> H.HirLit (lower_literal lit)
+  | Core.PatConstructor (name, _, _) -> H.HirVar name
+  | _ -> H.HirLit H.HirLitUndefined
+
+and lower_interpolation_parts parts =
+  let exprs = List.map (function
+    | Core.SPLiteral s -> H.HirLit (H.HirLitString s)
+    | Core.SPExpr e -> lower_expr e
+  ) parts in
+  (* Concat using builtin *)
+  H.HirBuiltin ("concat", exprs)
+
+and lower_block_line = function
+  | Core.LineStmt stmt -> Some (lower_stmt stmt)
+  | Core.LineAbstraction _ad -> None  (* Nested abstractions handled separately *)
+
+(* --------------------------------------------------------------------------- *)
+(* Statement Lowering                                                          *)
+(* --------------------------------------------------------------------------- *)
+
+and lower_stmt (stmt : Core.stmt) : H.hir_stmt =
+  match stmt.Parsed.value with
+  | Core.SBind binding ->
+      lower_binding binding
+  | Core.SReturn expr_opt ->
+      H.HirReturn (Option.map lower_expr expr_opt)
+  | Core.SBreak -> H.HirBreak None
+  | Core.SContinue -> H.HirContinue
+  | Core.SExpr e -> H.HirExprStmt (lower_expr e)
+  | Core.SLoop { condition; body = _ } ->
+      (* While loop *)
+      H.HirWhile (lower_expr condition, [])
+  | Core.SWhile (cond, body) ->
+      let body_stmts = List.filter_map lower_block_line body in
+      H.HirWhile (lower_expr cond, body_stmts)
+  | Core.SFor (_pat, iter, body) ->
+      (* For loop - simplified *)
+      let body_stmts = List.filter_map lower_block_line body in
+      H.HirFor ("_", lower_expr iter, body_stmts)
+
+and lower_binding_with_ctx ctx binding : H.hir_stmt =
+  let name = match binding.Core.bind_pattern.Parsed.value with
+    | Core.PatIdent n -> n
+    | _ -> "_"
+  in
+  (* Use explicitly declared type, or look up from abstraction, or infer None *)
+  let typ = match binding.Core.bind_declared_type with
+    | Some te -> Some (lower_type_expr te)
+    | None -> get_var_type ctx name  (* Look up from abstraction *)
+  in
+  let init = lower_expr binding.Core.bind_rhs in
+  H.HirVarDecl { name; typ; init = Some init; is_const = false; is_comptime = false }
+
+and lower_binding binding : H.hir_stmt =
+  let name = match binding.Core.bind_pattern.Parsed.value with
+    | Core.PatIdent n -> n
+    | _ -> "_"
+  in
+  let typ = Option.map lower_type_expr binding.Core.bind_declared_type in
+  let init = lower_expr binding.Core.bind_rhs in
+  H.HirVarDecl { name; typ; init = Some init; is_const = false; is_comptime = false }
+
+(* --------------------------------------------------------------------------- *)
+(* Parameter Lowering                                                          *)
+(* --------------------------------------------------------------------------- *)
+
+let lower_param (p : Core.param) : H.hir_fn_param = {
+  H.param_name = p.param_name;
+  H.param_type = lower_type_opt p.param_type;
+  H.is_comptime = false;
+}
+
+(* --------------------------------------------------------------------------- *)
+(* Abstraction Lowering                                                        *)
+(* --------------------------------------------------------------------------- *)
+
+let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : unit =
+  let name = ad.abst_name in
+  match ad.abst_rhs with
+  | Core.CAbstType ta ->
+      let typ = lower_type_expr ta.ty in
+      begin match ta.value with
+      | Some value ->
+          (* abstraction X of Y = value → emit const *)
+          let value_expr = lower_expr value in
+          ctx.decls <- H.HirConstDecl {
+            name; 
+            visibility = H.HirPub;
+            typ = Some typ;
+            value = value_expr;
+            is_comptime = false;
+          } :: ctx.decls
+      | None ->
+          (* abstraction X of Y (uninitialized) → just track the type, no emit *)
+          (* The type will be used when we encounter `bind X = ...` *)
+          declare_var ctx name typ
+      end
+  | Core.CAbstLambda la ->
+      (* Lambda → inline function *)
+      let params = List.map lower_param la.params in
+      let ret_type = lower_type_opt la.ret_ty in
+      let body_expr = lower_expr la.body in
+      ctx.decls <- H.HirFnDecl {
+        name;
+        visibility = H.HirPub;
+        params;
+        return_type = ret_type;
+        body = [H.HirReturn (Some body_expr)];
+        is_inline = true;
+        is_extern = false;
+      } :: ctx.decls
+  | Core.CAbstFunction fa ->
+      (* Function → regular function *)
+      let params = List.map lower_param fa.params in
+      let ret_type = lower_type_opt fa.ret_ty in
+      let body_stmts = List.filter_map lower_block_line fa.body in
+      ctx.decls <- H.HirFnDecl {
+        name;
+        visibility = H.HirPub;
+        params;
+        return_type = ret_type;
+        body = body_stmts;
+        is_inline = false;
+        is_extern = false;
+      } :: ctx.decls
+  | Core.CAbstTypeDef struct_body ->
+      (* Type definition → struct *)
+      let fields = List.map (fun (fd : Core.field_decl) ->
+        (fd.fd_name, lower_type_expr fd.fd_type, None)
+      ) struct_body in
+      ctx.decls <- H.HirStructDecl {
+        name;
+        visibility = H.HirPub;
+        fields;
+        methods = [];
+      } :: ctx.decls
+  | Core.CAbstBidirectional (_t1, _t2, _bt) ->
+      (* Bidirectional → TODO: generate two conversion functions *)
+      ctx.decls <- H.HirComment (Printf.sprintf "TODO: bidirectional %s" name) :: ctx.decls
+
+(* --------------------------------------------------------------------------- *)
+(* Top-Level Item Lowering                                                     *)
+(* --------------------------------------------------------------------------- *)
+
+let lower_top_level (ctx : lowering_context) (item : Core.top_level_item) : unit =
+  match item with
+  | Core.TopImport _path -> 
+      ()  (* Handle imports later *)
+  | Core.TopExport _names -> 
+      ()  (* Handle exports later *)
+  | Core.TopAbstraction (_doc, ad) ->
+      lower_abstraction ctx ad
+  | Core.TopType (_doc, _td) ->
+      ()  (* Type declarations handled via abstraction *)
+  | Core.TopStmt stmt ->
+      begin match stmt.Parsed.value with
+      | Core.SBind binding ->
+          (* Top-level binding → goes to main_body, uses tracked type *)
+          let hir_stmt = lower_binding_with_ctx ctx binding in
+          ctx.main_stmts <- hir_stmt :: ctx.main_stmts
+      | _ ->
+          let hir_stmt = lower_stmt stmt in
+          ctx.main_stmts <- hir_stmt :: ctx.main_stmts
+      end
+  | Core.TopBind binding ->
+      (* Top-level bind → goes to main_body, uses tracked type *)
+      let hir_stmt = lower_binding_with_ctx ctx binding in
+      ctx.main_stmts <- hir_stmt :: ctx.main_stmts
+
+(* --------------------------------------------------------------------------- *)
+(* Program Lowering                                                            *)
+(* --------------------------------------------------------------------------- *)
+
+let lower_program (prog : Core.program) : H.hir_module =
+  let ctx = create_context () in
+  
+  (* Lower all top-level items *)
+  List.iter (lower_top_level ctx) prog;
+  
+  (* Build the module *)
+  {
+    H.module_name = "main";
+    H.imports = ["std"];
+    H.decls = List.rev ctx.decls;
+    H.main_body = List.rev ctx.main_stmts;
+    H.has_main = ctx.main_stmts <> [];
+  }

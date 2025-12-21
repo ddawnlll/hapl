@@ -9,6 +9,8 @@ module Core = Haplc_core.Core
 module Analyze = Haplc_core.Analyze
 module Optimize = Haplc_core.Optimize
 module Errors = Haplc_core.Errors
+module Lower = Haplc_core.Lower
+module Hir = Haplc_core.Hir
 module Translate = Haplc_codegen.Translate
 module Emit = Haplc_codegen.Emit
 
@@ -26,6 +28,7 @@ type config = {
   dump_preprocessed : bool; [@warning "-69"]
   dump_core : bool;
   dump_types : bool;
+  dump_hir : bool;
   dump_zig : bool; [@warning "-69"]
   dump_symboltable : bool; [@warning "-69"]
   target : string option; [@warning "-69"]
@@ -49,6 +52,7 @@ let default_config = {
   dump_preprocessed = false;
   dump_core = false;
   dump_types = false;
+  dump_hir = false;
   dump_zig = false;
   dump_symboltable = false;
   target = None;
@@ -144,10 +148,16 @@ let rec pp_pattern pat =
       Printf.sprintf "%s..%s" (pp_pattern p1) (pp_pattern p2)
 
 let pp_abstraction_rhs = function
-  | Core.CAbstType { value; _ } -> 
+  | Core.CAbstType { ty; value; _ } -> 
+      let ty_str = match ty.Parsed.value with
+        | Core.TyIdent name -> name
+        | Core.TyInt -> "Int" | Core.TyFloat -> "Float" | Core.TyBool -> "Bool"
+        | Core.TyString -> "String" | Core.TyUnit -> "Unit" | Core.TyUInt -> "UInt"
+        | _ -> "..."
+      in
       (match value with
-       | Some e -> Printf.sprintf "= %s" (pp_core_expr e)
-       | None -> "")
+       | Some e -> Printf.sprintf "of %s = %s" ty_str (pp_core_expr e)
+       | None -> Printf.sprintf "of %s" ty_str)
   | Core.CAbstLambda { body; _ } -> Printf.sprintf "lambda: %s" (pp_core_expr body)
   | Core.CAbstFunction _ -> "function: ..."
   | Core.CAbstTypeDef _ -> "type which ..."
@@ -315,10 +325,64 @@ let compile config filename source =
     Printf.printf "\n"
   end;
 
-  (* Step 5: Code Generation (if --emit-zig) *)
-  if config.emit_zig || config.dump_zig then begin
+  (* Step 5: Code Generation (if --emit-zig or --dump-hir) *)
+  if config.emit_zig || config.dump_zig || config.dump_hir then begin
+    if config.debug then Printf.eprintf "[DEBUG] Lowering to HIR...\n%!";
+    let hir_module = Lower.lower_program optimized_ast in
+    
+    (* Dump HIR if requested *)
+    if config.dump_hir then begin
+      Printf.printf "=== HIR (HAPL Intermediate Representation) ===\n";
+      Printf.printf "Module: %s\n" hir_module.Hir.module_name;
+      Printf.printf "Imports: %s\n" (String.concat ", " hir_module.Hir.imports);
+      Printf.printf "\n--- Declarations ---\n";
+      List.iter (fun decl -> 
+        match decl with
+        | Hir.HirFnDecl { name; params; return_type; is_inline; _ } ->
+            let params_str = String.concat ", " (List.map (fun p -> 
+              Printf.sprintf "%s: %s" p.Hir.param_name (Hir.type_to_string p.Hir.param_type)
+            ) params) in
+            Printf.printf "%sfn %s(%s) %s { ... }\n" 
+              (if is_inline then "inline " else "")
+              name params_str (Hir.type_to_string return_type)
+        | Hir.HirConstDecl { name; typ; value; _ } ->
+            let ty_str = match typ with Some t -> ": " ^ Hir.type_to_string t | None -> "" in
+            let val_str = match value with
+              | Hir.HirLit Hir.HirLitUndefined -> "undefined"
+              | Hir.HirLit (Hir.HirLitInt n) -> string_of_int n
+              | _ -> "..."
+            in
+            Printf.printf "const %s%s = %s\n" name ty_str val_str
+        | Hir.HirTypeAlias { name; aliased_type; _ } ->
+            Printf.printf "type %s = %s\n" name (Hir.type_to_string aliased_type)
+        | Hir.HirStructDecl { name; fields; _ } ->
+            Printf.printf "struct %s { %d fields }\n" name (List.length fields)
+        | Hir.HirEnumDecl { name; variants; _ } ->
+            Printf.printf "enum %s { %d variants }\n" name (List.length variants)
+        | Hir.HirGlobalVar { name; typ; _ } ->
+            Printf.printf "var %s: %s\n" name (Hir.type_to_string typ)
+        | Hir.HirImport path ->
+            Printf.printf "import \"%s\"\n" path
+        | Hir.HirComment c ->
+            Printf.printf "// %s\n" c
+      ) hir_module.Hir.decls;
+      Printf.printf "\n--- Main Body ---\n";
+      List.iter (fun stmt ->
+        match stmt with
+        | Hir.HirVarDecl { name; typ; init; _ } ->
+            let ty_str = match typ with Some t -> ": " ^ Hir.type_to_string t | None -> "" in
+            let init_str = match init with Some _ -> " = ..." | None -> "" in
+            Printf.printf "var %s%s%s\n" name ty_str init_str
+        | Hir.HirAssign _ -> Printf.printf "assign ...\n"
+        | Hir.HirReturn _ -> Printf.printf "return ...\n"
+        | Hir.HirExprStmt _ -> Printf.printf "expr ...\n"
+        | _ -> Printf.printf "stmt ...\n"
+      ) hir_module.Hir.main_body;
+      Printf.printf "\n"
+    end;
+    
     if config.debug then Printf.eprintf "[DEBUG] Generating Zig code...\n%!";
-    let zig_module = Translate.translate_program optimized_ast in
+    let zig_module = Translate.translate_module hir_module in
     let zig_code = Emit.emit_module zig_module in
     if config.dump_zig then begin
       Printf.printf "=== Generated Zig ===\n";
@@ -410,6 +474,8 @@ let parse_args () =
         config := { !config with dump_preprocessed = true }; parse rest
     | "-dz" :: rest | "--dump-zig" :: rest -> 
         config := { !config with dump_zig = true }; parse rest
+    | "-dh" :: rest | "--dump-hir" :: rest -> 
+        config := { !config with dump_hir = true }; parse rest
     | "-ds" :: rest | "--dump-symboltable" :: rest -> 
         config := { !config with dump_symboltable = true }; parse rest
     | "--target" :: t :: rest -> 
