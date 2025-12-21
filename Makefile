@@ -163,6 +163,15 @@ debug-parser:
 # ═══════════════════════════════════════════════════════════════════════════
 #                             CONTAINER WORKFLOW
 # ═══════════════════════════════════════════════════════════════════════════
+
+# Set VERBOSE=1 to get detailed test output: make ctr-build VERBOSE=1
+VERBOSE ?= 0
+ifeq ($(VERBOSE),1)
+  DUNE_TEST_OPTS := --force --verbose
+else
+  DUNE_TEST_OPTS :=
+endif
+
 ctr-build: print-runtime
 	@echo "Building container image..."
 	@if [ "$(CTR)" = "docker" ]; then \

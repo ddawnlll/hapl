@@ -1,0 +1,3 @@
+(test
+ (name codegen_tests)
+ (libraries alcotest str unix haplc.core haplc.parser haplc.codegen))
