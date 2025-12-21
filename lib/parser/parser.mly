@@ -191,9 +191,19 @@ field_init:
   ;
 
 lambda_abstraction:
+  (* lambda(x, y): body - multiple params with parentheses *)
   | LAMBDA params = param_list ret = option(preceded(ARROW, type_expr)) 
     COLON body = expr contracts = list(contract)
     { { la_params = params; la_return_type = ret; la_body = body; la_contracts = contracts; la_hints = [] } }
+  (* lambda x of Int -> RetType: body - typed single param with return type *)
+  | LAMBDA name = IDENT OF ty = type_expr ret = option(preceded(ARROW, type_expr))
+    COLON body = expr contracts = list(contract)
+    { { la_params = [{ param_name = name; param_type = Some ty; param_default = None }]; 
+        la_return_type = ret; la_body = body; la_contracts = contracts; la_hints = [] } }
+  (* lambda x: body - single param without type *)
+  | LAMBDA name = IDENT COLON body = expr contracts = list(contract)
+    { { la_params = [{ param_name = name; param_type = None; param_default = None }]; 
+        la_return_type = None; la_body = body; la_contracts = contracts; la_hints = [] } }
   ;
 
 function_abstraction:
