@@ -43,6 +43,12 @@ module ConstEnv = struct
   
   let find name env : Core.expr option =
     List.assoc_opt name env
+    
+  let remove name env : t =
+    List.filter (fun (n, _) -> n <> name) env
+    
+  let remove_all names env : t =
+    List.filter (fun (n, _) -> not (List.mem n names)) env
 end
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
@@ -226,7 +232,11 @@ and fold_repr stats env _loc repr =
   | Core.RArray elems -> Core.RArray (List.map (fold_expr stats env) elems)
   | Core.RTuple elems -> Core.RTuple (List.map (fold_expr stats env) elems)
   | Core.RRange (s, e, inc) -> Core.RRange (fold_expr stats env s, fold_expr stats env e, inc)
-  | Core.RLambda (params, ret, body) -> Core.RLambda (params, ret, fold_expr stats env body)
+  | Core.RLambda (params, ret, body) ->
+      (* IMPORTANT: Shadow lambda parameters from the env to avoid wrong substitution *)
+      let param_names = List.map (fun p -> p.Core.param_name) params in
+      let inner_env = ConstEnv.remove_all param_names env in
+      Core.RLambda (params, ret, fold_expr stats inner_env body)
   | Core.RIf (cond, then_e, else_e) -> 
       Core.RIf (fold_expr stats env cond, fold_expr stats env then_e, fold_expr stats env else_e)
   | Core.RMatch (scrutinee, arms) ->
@@ -320,13 +330,19 @@ and fold_abstraction stats env (ad : Core.abstraction_decl) : Core.abstraction_d
           contracts = eliminate_contracts stats ta.contracts;
         }
     | Core.CAbstLambda la ->
+        (* Shadow lambda parameters to avoid wrong substitution *)
+        let param_names = List.map (fun p -> p.Core.param_name) la.params in
+        let inner_env = ConstEnv.remove_all param_names env in
         Core.CAbstLambda { la with
-          body = fold_expr stats env la.body;
+          body = fold_expr stats inner_env la.body;
           contracts = eliminate_contracts stats la.contracts;
         }
     | Core.CAbstFunction fa ->
+        (* Shadow function parameters to avoid wrong substitution *)
+        let param_names = List.map (fun p -> p.Core.param_name) fa.params in
+        let inner_env = ConstEnv.remove_all param_names env in
         Core.CAbstFunction { fa with
-          body = fold_block stats env fa.body;
+          body = fold_block stats inner_env fa.body;
           contracts = eliminate_contracts stats fa.contracts;
         }
     | Core.CAbstTypeDef fields -> Core.CAbstTypeDef fields

@@ -8,6 +8,7 @@ module Elaborate = Haplc_core.Elaborate
 module Core = Haplc_core.Core
 module Analyze = Haplc_core.Analyze
 module Optimize = Haplc_core.Optimize
+module Errors = Haplc_core.Errors
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* CLI Configuration                                                           *)
@@ -255,7 +256,7 @@ let parse_source filename source =
       let line = pos.pos_lnum in
       let col = pos.pos_cnum - pos.pos_bol + 1 in
       let token = Lexing.lexeme lexbuf in
-      Printf.eprintf "Parse error at %s:%d:%d near '%s'\n" filename line col token;
+      Errors.print_parse_error ~file:filename ~line ~column:col ~token ~source;
       exit 1
 
 let compile config filename source =
