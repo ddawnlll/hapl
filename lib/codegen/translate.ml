@@ -142,14 +142,18 @@ and translate_stmt = function
       Z.ZigExpr (Z.ZigIf (translate_expr cond, then_block, else_block))
   | H.HirWhile (cond, body) ->
       let body_stmts = List.map translate_stmt body in
-      Z.ZigExpr (Z.ZigBlock (None, [
-        Z.ZigExpr (Z.ZigCall (Z.ZigIdent "while", [translate_expr cond]))
-      ] @ body_stmts))
+      Z.ZigWhile (translate_expr cond, body_stmts)
   | H.HirFor (var, iter, body) ->
       let body_stmts = List.map translate_stmt body in
-      Z.ZigExpr (Z.ZigBlock (None, [
-        Z.ZigExpr (Z.ZigCall (Z.ZigIdent "for", [Z.ZigIdent var; translate_expr iter]))
-      ] @ body_stmts))
+      (* For ranges like 0..10, emit as ZigFor with start/end *)
+      (* For now, simplified: assume iter is HirBuiltin("range", [start; end]) or similar *)
+      begin match iter with
+      | H.HirBuiltin ("range", [start; stop]) ->
+          Z.ZigFor (var, translate_expr start, translate_expr stop, body_stmts)
+      | _ ->
+          (* Fallback: emit as while with manual iteration *)
+          Z.ZigFor (var, Z.ZigLiteral (Z.ZigIntLit 0), translate_expr iter, body_stmts)
+      end
   | H.HirDefer e ->
       Z.ZigDefer (translate_expr e)
   | H.HirContractCheck { kind; condition; message } ->
@@ -176,6 +180,88 @@ and translate_stmt = function
         None
       ) in
       Z.ZigExpr debug_check
+
+(* --------------------------------------------------------------------------- *)
+(* Usage Analysis - Collect all variable names that are referenced            *)
+(* --------------------------------------------------------------------------- *)
+
+module StringSet = Set.Make(String)
+
+(** Collect all variable names used in an HIR expression *)
+let rec collect_used_vars_expr (expr : H.hir_expr) : StringSet.t =
+  match expr with
+  | H.HirLit _ -> StringSet.empty
+  | H.HirVar name -> StringSet.singleton name
+  | H.HirBinop (l, _, r) -> StringSet.union (collect_used_vars_expr l) (collect_used_vars_expr r)
+  | H.HirUnop (_, e) -> collect_used_vars_expr e
+  | H.HirCall (fn, args) ->
+      let fn_vars = collect_used_vars_expr fn in
+      let arg_vars = List.fold_left (fun acc a -> StringSet.union acc (collect_used_vars_expr a)) StringSet.empty args in
+      StringSet.union fn_vars arg_vars
+  | H.HirCast (_, e) | H.HirIntCast (_, e) -> collect_used_vars_expr e
+  | H.HirFieldAccess (e, _) -> collect_used_vars_expr e
+  | H.HirIndex (arr, idx) -> StringSet.union (collect_used_vars_expr arr) (collect_used_vars_expr idx)
+  | H.HirIf (c, t, e) ->
+      let cond_vars = collect_used_vars_expr c in
+      let then_vars = collect_used_vars_expr t in
+      let else_vars = match e with Some e' -> collect_used_vars_expr e' | None -> StringSet.empty in
+      StringSet.union cond_vars (StringSet.union then_vars else_vars)
+  | H.HirBlock (stmts, result) ->
+      let stmt_vars = collect_used_vars_stmts stmts in
+      let result_vars = match result with Some e -> collect_used_vars_expr e | None -> StringSet.empty in
+      StringSet.union stmt_vars result_vars
+  | H.HirArrayInit elems -> List.fold_left (fun acc e -> StringSet.union acc (collect_used_vars_expr e)) StringSet.empty elems
+  | H.HirStructInit (_, fields) -> List.fold_left (fun acc (_, e) -> StringSet.union acc (collect_used_vars_expr e)) StringSet.empty fields
+  | H.HirBuiltin (_, args) -> List.fold_left (fun acc e -> StringSet.union acc (collect_used_vars_expr e)) StringSet.empty args
+  | H.HirTypeExpr _ -> StringSet.empty
+
+(** Collect all variable names used in HIR statements *)
+and collect_used_vars_stmt (stmt : H.hir_stmt) : StringSet.t =
+  match stmt with
+  | H.HirVarDecl { init; _ } -> (match init with Some e -> collect_used_vars_expr e | None -> StringSet.empty)
+  | H.HirAssign (lhs, rhs) -> StringSet.union (collect_used_vars_expr lhs) (collect_used_vars_expr rhs)
+  | H.HirReturn (Some e) -> collect_used_vars_expr e
+  | H.HirReturn None | H.HirBreak None | H.HirContinue -> StringSet.empty
+  | H.HirBreak (Some e) -> collect_used_vars_expr e
+  | H.HirExprStmt e -> collect_used_vars_expr e
+  | H.HirIfStmt (c, then_stmts, else_stmts) ->
+      let cond_vars = collect_used_vars_expr c in
+      let then_vars = collect_used_vars_stmts then_stmts in
+      let else_vars = match else_stmts with Some s -> collect_used_vars_stmts s | None -> StringSet.empty in
+      StringSet.union cond_vars (StringSet.union then_vars else_vars)
+  | H.HirWhile (cond, body) -> StringSet.union (collect_used_vars_expr cond) (collect_used_vars_stmts body)
+  | H.HirFor (_, iter, body) -> StringSet.union (collect_used_vars_expr iter) (collect_used_vars_stmts body)
+  | H.HirDefer e -> collect_used_vars_expr e
+  | H.HirContractCheck { condition; _ } -> collect_used_vars_expr condition
+
+and collect_used_vars_stmts stmts =
+  List.fold_left (fun acc s -> StringSet.union acc (collect_used_vars_stmt s)) StringSet.empty stmts
+
+(** Get all declared variable names from statements *)
+let collect_declared_vars stmts =
+  List.filter_map (function
+    | H.HirVarDecl { name; _ } -> Some name
+    | _ -> None
+  ) stmts
+
+(** Translate statements and add discards only for truly unused variables *)
+let translate_stmts_with_discards stmts =
+  (* First, collect all used variables across all statements *)
+  let used_vars = collect_used_vars_stmts stmts in
+  (* Get all declared variable names *)
+  let declared_vars = collect_declared_vars stmts in
+  (* Find unused variables: declared but never used *)
+  let unused_vars = List.filter (fun name -> not (StringSet.mem name used_vars)) declared_vars in
+  let unused_set = StringSet.of_list unused_vars in
+  (* Translate statements, adding discards only for unused variables *)
+  List.concat_map (fun stmt ->
+    match stmt with
+    | H.HirVarDecl { name; _ } when StringSet.mem name unused_set ->
+        let decl = translate_stmt stmt in
+        let discard = Z.ZigAssign (Z.ZigIdent "_", Z.ZigIdent name) in
+        [decl; discard]
+    | _ -> [translate_stmt stmt]
+  ) stmts
 
 (* --------------------------------------------------------------------------- *)
 (* Visibility Translation                                                      *)
@@ -266,7 +352,7 @@ let translate_module (hir_mod : H.hir_module) : Z.zig_module =
   
   (* Generate main() if there are executable statements *)
   let main_decl = if hir_mod.has_main && hir_mod.main_body <> [] then
-    let main_body = List.map translate_stmt hir_mod.main_body in
+    let main_body = translate_stmts_with_discards hir_mod.main_body in
     Some (Z.ZigFnDecl {
       Z.fn_name = "main";
       Z.fn_visibility = Z.ZigPub;
