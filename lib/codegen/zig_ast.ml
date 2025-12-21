@@ -94,6 +94,8 @@ and zig_stmt =
   | ZigExpr of zig_expr
   | ZigDefer of zig_expr
   | ZigErrdefer of zig_expr
+  | ZigWhile of zig_expr * zig_stmt list  (** while (cond) { body } *)
+  | ZigFor of string * zig_expr * zig_expr * zig_stmt list  (** for (start..end) |i| { body } *)
 
 and var_decl = {
   var_name: string;

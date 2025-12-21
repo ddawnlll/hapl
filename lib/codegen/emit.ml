@@ -138,6 +138,16 @@ and emit_stmt indent = function
   | ZigExpr e -> Printf.sprintf "%s%s;\n" (indent_str indent) (emit_expr e)
   | ZigDefer e -> Printf.sprintf "%sdefer %s;\n" (indent_str indent) (emit_expr e)
   | ZigErrdefer e -> Printf.sprintf "%serrdefer %s;\n" (indent_str indent) (emit_expr e)
+  | ZigWhile (cond, body) ->
+      let body_str = emit_stmts (indent + 1) body in
+      Printf.sprintf "%swhile (%s) {\n%s%s}\n" (indent_str indent) (emit_expr cond) body_str (indent_str indent)
+  | ZigFor (var, start_e, end_e, body) ->
+      (* Emit as: var i: usize = start; while (i < end) : (i += 1) { body } *)
+      let body_str = emit_stmts (indent + 1) body in
+      Printf.sprintf "%svar %s: usize = %s;\n%swhile (%s < %s) : (%s += 1) {\n%s%s}\n"
+        (indent_str indent) var (emit_expr start_e)
+        (indent_str indent) var (emit_expr end_e) var
+        body_str (indent_str indent)
 
 and emit_var_decl indent decl =
   let const_or_var = if decl.var_is_const then "const" else "var" in
