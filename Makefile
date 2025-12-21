@@ -23,6 +23,7 @@ TEST_PREPROCESSOR_DIR := test/preprocessor
 TEST_LEXER_DIR := test/lexer
 TEST_PARSER_DIR := test/parser
 TEST_HAPLC_DIR := test/haplc
+TEST_CODEGEN_DIR := test/codegen
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Container configuration
@@ -46,9 +47,9 @@ CTR_MOUNT_SUFFIX ?= :Z
 # ─────────────────────────────────────────────────────────────────────────────
 .PHONY: help print-runtime \
         local-deps local-build local-test local-test-verbose local-run local-install local-clean \
-        test-preprocessor test-lexer test-parser test-haplc debug-preprocessor debug-lexer debug-parser \
+        test-preprocessor test-lexer test-parser test-haplc test-codegen debug-preprocessor debug-lexer debug-parser \
         ctr-build ctr-test ctr-test-verbose ctr-run ctr-shell ctr-clean \
-        ctr-test-preprocessor ctr-test-lexer ctr-test-parser ctr-test-haplc ctr-test-debug ctr-debug-lexer ctr-debug-parser \
+        ctr-test-preprocessor ctr-test-lexer ctr-test-parser ctr-test-haplc ctr-test-codegen ctr-test-debug ctr-debug-lexer ctr-debug-parser \
         build test clean
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -73,6 +74,7 @@ help:
 	@echo "  make test-lexer           Run lexer unit tests"
 	@echo "  make test-parser          Run parser unit tests"
 	@echo "  make test-haplc           Run haplc core unit tests"
+	@echo "  make test-codegen         Run codegen tests with Zig validation"
 	@echo "  make debug-preprocessor   Run preprocessor debug tool"
 	@echo "  make debug-lexer          Run lexer debug tool"
 	@echo "  make debug-parser         Run parser debug tool"
@@ -90,6 +92,7 @@ help:
 	@echo "  make ctr-test-lexer         Run lexer unit tests in container"
 	@echo "  make ctr-test-parser        Run parser unit tests in container"
 	@echo "  make ctr-test-haplc         Run haplc core unit tests in container"
+	@echo "  make ctr-test-codegen       Run codegen tests with Zig in container"
 	@echo "  make ctr-test-debug         Run preprocessor debug tool in container"
 	@echo "  make ctr-debug-lexer        Run lexer debug tool in container"
 	@echo "  make ctr-debug-parser       Run parser debug tool in container"
@@ -174,6 +177,10 @@ debug-parser:
 	@echo "Building and running parser debug tool..."
 	dune build $(DEBUG_PARSER)
 	dune exec $(DEBUG_PARSER)
+
+test-codegen:
+	@echo "Running codegen unit tests with Zig validation..."
+	dune runtest $(TEST_CODEGEN_DIR)
 
 # ═══════════════════════════════════════════════════════════════════════════
 #                             CONTAINER WORKFLOW
@@ -286,6 +293,15 @@ ctr-debug-parser: print-runtime ctr-build
 	  -w /home/opam/app \
 	  $(IMAGE) \
 	  sh -lc 'opam exec -- dune build $(DEBUG_PARSER) && opam exec -- dune exec $(DEBUG_PARSER)'
+
+ctr-test-codegen: print-runtime ctr-build
+	@echo "Running codegen tests with Zig validation in container..."
+	$(CTR) run --rm -t \
+	  -e VERBOSE=$(VERBOSE) \
+	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
+	  -w /home/opam/app \
+	  $(IMAGE) \
+	  sh -lc 'opam exec -- dune runtest $(TEST_CODEGEN_DIR)'
 
 # ═══════════════════════════════════════════════════════════════════════════
 #                             CONVENIENCE ALIASES
