@@ -216,25 +216,25 @@ field_init:
 lambda_abstraction:
   (* lambda(x, y): body - multiple params with parentheses *)
   | LAMBDA params = param_list ret = option(preceded(ARROW, type_expr)) 
-    COLON body = expr contracts = list(contract)
+    COLON newlines body = expr contracts = list(contract)
     { { la_params = params; la_return_type = ret; la_body = body; la_contracts = contracts; la_hints = [] } }
   (* lambda x of Int -> RetType: body - typed single param with return type *)
   | LAMBDA name = IDENT OF ty = type_expr ret = option(preceded(ARROW, type_expr))
-    COLON body = expr contracts = list(contract)
+    COLON newlines body = expr contracts = list(contract)
     { { la_params = [{ param_name = name; param_type = Some ty; param_default = None }]; 
         la_return_type = ret; la_body = body; la_contracts = contracts; la_hints = [] } }
   (* lambda x: body - single param without type *)
-  | LAMBDA name = IDENT COLON body = expr contracts = list(contract)
+  | LAMBDA name = IDENT COLON newlines body = expr contracts = list(contract)
     { { la_params = [{ param_name = name; param_type = None; param_default = None }]; 
         la_return_type = None; la_body = body; la_contracts = contracts; la_hints = [] } }
   ;
 
 function_abstraction:
   | FUNCTION params = function_params ret = option(preceded(ARROW, type_expr))
-    contracts = list(contract) COLON body = block
+    contracts = list(contract) COLON newlines body = block
     { { fa_params = params; fa_return_type = ret; fa_contracts = contracts; fa_hints = []; fa_body = body } }
   | FUNCTION params = function_params ret = option(preceded(ARROW, type_expr))
-    contracts = list(contract) body = block
+    contracts = list(contract) newlines body = block
     { { fa_params = params; fa_return_type = ret; fa_contracts = contracts; fa_hints = []; fa_body = body } }
   ;
 
@@ -367,7 +367,8 @@ stmt:
   ;
 
 block:
-  | items = list(block_item) { items }
+  | items = nonempty_list(block_item) newlines { items }
+  | { [] }
   ;
 
 block_item:

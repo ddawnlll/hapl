@@ -62,7 +62,7 @@
   rule token = parse
     (* Whitespace *)
     | whitespace    { token lexbuf }
-    | newline       { newline lexbuf; token lexbuf }  (* Skip newlines in lexer *)
+    | newline       { newline lexbuf; NEWLINE }  (* Return NEWLINE token *)
 
     (* Comments *)
     | '#'           { line_comment lexbuf }
@@ -203,7 +203,7 @@
   (* ─────────────────────────────────────────────────────────────────────────── *)
 
   and line_comment = parse
-    | newline       { newline lexbuf; token lexbuf }
+    | newline       { newline lexbuf; NEWLINE }
     | eof           { EOF }
     | _             { line_comment lexbuf }
 
