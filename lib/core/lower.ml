@@ -154,99 +154,107 @@ let lower_unop = function
 (* Expression Lowering                                                         *)
 (* --------------------------------------------------------------------------- *)
 
-let rec lower_expr (expr : Core.expr) : H.hir_expr =
+(* Parameter renaming to avoid Zig shadowing issues *)
+type rename_env = (string * string) list
+
+let lookup_rename env name =
+  match List.assoc_opt name env with
+  | Some new_name -> new_name
+  | None -> name
+
+let rec lower_expr ?(renames=[]) (expr : Core.expr) : H.hir_expr =
   match expr with
   | Core.Literal lit -> H.HirLit (lower_literal lit.Parsed.value)
-  | Core.AbsValue { value = { repr; _ }; _ } -> lower_repr repr
+  | Core.AbsValue { value = { repr; _ }; _ } -> lower_repr ~renames repr
 
-and lower_repr = function
-  | Core.RIdent name -> H.HirVar name
-  | Core.RTypeIdent name -> H.HirVar name
-  | Core.RGrouped inner -> lower_expr inner
-  | Core.RArray elems -> H.HirArrayInit (List.map lower_expr elems)
+and lower_repr ?(renames=[]) = function
+  | Core.RIdent name -> H.HirVar (lookup_rename renames name)
+  | Core.RTypeIdent name -> H.HirVar (lookup_rename renames name)
+  | Core.RGrouped inner -> lower_expr ~renames inner
+  | Core.RArray elems -> H.HirArrayInit (List.map (lower_expr ~renames) elems)
   | Core.RTuple elems -> 
       (* Lower tuple as anonymous struct init *)
       let fields = List.mapi (fun i e -> 
-        (Printf.sprintf "_%d" i, lower_expr e)
+        (Printf.sprintf "_%d" i, lower_expr ~renames e)
       ) elems in
       H.HirStructInit ("", fields)
   | Core.RRange (start, stop, _inclusive) ->
       (* Lower as range builtin call *)
-      H.HirBuiltin ("range", [lower_expr start; lower_expr stop])
+      H.HirBuiltin ("range", [lower_expr ~renames start; lower_expr ~renames stop])
   | Core.RLambda (_params, _ret, body) ->
-      (* For now, just lower the body *)
-      lower_expr body
+      (* For now, just lower the body with current renames *)
+      lower_expr ~renames body
   | Core.RIf (cond, then_e, else_e) ->
-      H.HirIf (lower_expr cond, lower_expr then_e, Some (lower_expr else_e))
+      H.HirIf (lower_expr ~renames cond, lower_expr ~renames then_e, Some (lower_expr ~renames else_e))
   | Core.RMatch (scrutinee, arms) ->
       (* Lower match as chained if-else for now *)
-      lower_match scrutinee arms
+      lower_match ~renames scrutinee arms
   | Core.RUnop (op, operand) ->
-      H.HirUnop (lower_unop op, lower_expr operand)
+      H.HirUnop (lower_unop op, lower_expr ~renames operand)
   | Core.RBinop (lhs, op, rhs) ->
-      lower_binop_expr lhs op rhs
+      lower_binop_expr ~renames lhs op rhs
   | Core.RAssign (lhs, _op, rhs) ->
       (* Assignment as expression returns the rhs value *)
-      H.HirBlock ([H.HirAssign (lower_expr lhs, lower_expr rhs)], Some (lower_expr rhs))
+      H.HirBlock ([H.HirAssign (lower_expr ~renames lhs, lower_expr ~renames rhs)], Some (lower_expr ~renames rhs))
   | Core.RCall (fn, args) ->
-      H.HirCall (lower_expr fn, List.map lower_expr args)
+      H.HirCall (lower_expr ~renames fn, List.map (lower_expr ~renames) args)
   | Core.RMemberAccess (obj, field) ->
-      H.HirFieldAccess (lower_expr obj, field)
+      H.HirFieldAccess (lower_expr ~renames obj, field)
   | Core.RSubscript (arr, idx) ->
-      H.HirIndex (lower_expr arr, lower_expr idx)
+      H.HirIndex (lower_expr ~renames arr, lower_expr ~renames idx)
   | Core.RUnitLiteral (expr, unit_name) ->
       (* unit literal: 5.meters -> handle as builtin call *)
-      H.HirBuiltin ("unit_" ^ unit_name, [lower_expr expr])
+      H.HirBuiltin ("unit_" ^ unit_name, [lower_expr ~renames expr])
   | Core.RStringInterpolation parts ->
       (* Lower string interpolation as concat *)
-      lower_interpolation_parts parts
+      lower_interpolation_parts ~renames parts
   | Core.RCast (expr, ty) ->
-      H.HirCast (lower_type_expr ty, lower_expr expr)
+      H.HirCast (lower_type_expr ty, lower_expr ~renames expr)
 
-and lower_binop_expr lhs op rhs =
+and lower_binop_expr ?(renames=[]) lhs op rhs =
   (* Handle pipe operators specially *)
   match op with
   | Parsed.OpPipeRight ->
       (* x |> f becomes f(x) *)
-      H.HirCall (lower_expr rhs, [lower_expr lhs])
+      H.HirCall (lower_expr ~renames rhs, [lower_expr ~renames lhs])
   | Parsed.OpPipeLeft ->
       (* f <| x becomes f(x) *)
-      H.HirCall (lower_expr lhs, [lower_expr rhs])
+      H.HirCall (lower_expr ~renames lhs, [lower_expr ~renames rhs])
   | Parsed.OpPipePreserve | Parsed.OpPipePreserveLeft ->
       (* Preserve pipe: extract value, apply function, rewrap *)
       (* For now, just translate as regular call *)
-      H.HirCall (lower_expr rhs, [lower_expr lhs])
+      H.HirCall (lower_expr ~renames rhs, [lower_expr ~renames lhs])
   | Parsed.OpPipeEnhance | Parsed.OpPipeEnhanceLeft
   | Parsed.OpPipeConvert | Parsed.OpPipeConvertLeft ->
       (* Enhancement/conversion pipes - just translate as call for now *)
-      H.HirCall (lower_expr rhs, [lower_expr lhs])
+      H.HirCall (lower_expr ~renames rhs, [lower_expr ~renames lhs])
   | Parsed.OpPipeMutate | Parsed.OpPipeMutateLeft ->
       (* Mutate pipe: x |>= f becomes x = f(x) *)
-      let lhs_lowered = lower_expr lhs in
+      let lhs_lowered = lower_expr ~renames lhs in
       H.HirBlock ([
-        H.HirAssign (lhs_lowered, H.HirCall (lower_expr rhs, [lhs_lowered]))
+        H.HirAssign (lhs_lowered, H.HirCall (lower_expr ~renames rhs, [lhs_lowered]))
       ], Some lhs_lowered)
   | Parsed.OpPow ->
       (* Power: a ** b becomes std.math.pow(base, exp) *)
       H.HirCall (
         H.HirFieldAccess (H.HirFieldAccess (H.HirVar "std", "math"), "pow"),
-        [H.HirTypeExpr H.HirI32; lower_expr lhs; lower_expr rhs]
+        [H.HirTypeExpr H.HirI32; lower_expr ~renames lhs; lower_expr ~renames rhs]
       )
   | _ ->
-      H.HirBinop (lower_expr lhs, lower_binop op, lower_expr rhs)
+      H.HirBinop (lower_expr ~renames lhs, lower_binop op, lower_expr ~renames rhs)
 
-and lower_match scrutinee arms =
+and lower_match ?(renames=[]) scrutinee arms =
   (* Simple translation: match as chained if-else *)
-  let scrutinee_expr = lower_expr scrutinee in
+  let scrutinee_expr = lower_expr ~renames scrutinee in
   match arms with
   | [] -> H.HirLit H.HirLitUndefined
-  | [arm] -> lower_expr arm.Core.arm_expr
+  | [arm] -> lower_expr ~renames arm.Core.arm_expr
   | arm :: rest ->
       (* condition = (scrutinee == pattern) *)
       let cond = H.HirBinop (scrutinee_expr, H.HirEq, 
         lower_pattern arm.Core.arm_pattern) in
-      let then_e = lower_expr arm.Core.arm_expr in
-      let else_e = lower_match scrutinee rest in
+      let then_e = lower_expr ~renames arm.Core.arm_expr in
+      let else_e = lower_match ~renames scrutinee rest in
       H.HirIf (cond, then_e, Some else_e)
 
 and lower_pattern (pat : Core.pattern) : H.hir_expr =
@@ -260,48 +268,48 @@ and lower_single_pattern pat =
   | Core.PatConstructor (name, _, _) -> H.HirVar name
   | _ -> H.HirLit H.HirLitUndefined
 
-and lower_interpolation_parts parts =
+and lower_interpolation_parts ?(renames=[]) parts =
   let exprs = List.map (function
     | Core.SPLiteral s -> H.HirLit (H.HirLitString s)
-    | Core.SPExpr e -> lower_expr e
+    | Core.SPExpr e -> lower_expr ~renames e
   ) parts in
   (* Concat using builtin *)
   H.HirBuiltin ("concat", exprs)
 
-and lower_block_line = function
-  | Core.LineStmt stmt -> Some (lower_stmt stmt)
+and lower_block_line ?(renames=[]) = function
+  | Core.LineStmt stmt -> Some (lower_stmt ~renames stmt)
   | Core.LineAbstraction _ad -> None  (* Nested abstractions handled separately *)
 
 (* --------------------------------------------------------------------------- *)
 (* Statement Lowering                                                          *)
 (* --------------------------------------------------------------------------- *)
 
-and lower_stmt (stmt : Core.stmt) : H.hir_stmt =
+and lower_stmt ?(renames=[]) (stmt : Core.stmt) : H.hir_stmt =
   match stmt.Parsed.value with
   | Core.SBind binding ->
-      lower_binding binding
+      lower_binding ~renames binding
   | Core.SReturn expr_opt ->
-      H.HirReturn (Option.map lower_expr expr_opt)
+      H.HirReturn (Option.map (lower_expr ~renames) expr_opt)
   | Core.SBreak -> H.HirBreak None
   | Core.SContinue -> H.HirContinue
-  | Core.SExpr e -> H.HirExprStmt (lower_expr e)
+  | Core.SExpr e -> H.HirExprStmt (lower_expr ~renames e)
   | Core.SLoop { condition; body = _ } ->
       (* While loop *)
-      H.HirWhile (lower_expr condition, [])
+      H.HirWhile (lower_expr ~renames condition, [])
   | Core.SWhile (cond, body) ->
-      let body_stmts = List.filter_map lower_block_line body in
-      H.HirWhile (lower_expr cond, body_stmts)
+      let body_stmts = List.filter_map (lower_block_line ~renames) body in
+      H.HirWhile (lower_expr ~renames cond, body_stmts)
   | Core.SFor (_pat, iter, body) ->
       (* For loop - simplified *)
-      let body_stmts = List.filter_map lower_block_line body in
-      H.HirFor ("_", lower_expr iter, body_stmts)
+      let body_stmts = List.filter_map (lower_block_line ~renames) body in
+      H.HirFor ("_", lower_expr ~renames iter, body_stmts)
 
-and lower_binding_with_ctx ctx binding : H.hir_stmt =
+and lower_binding_with_ctx ?(renames=[]) ctx binding : H.hir_stmt =
   let name = match binding.Core.bind_pattern.Parsed.value with
     | Core.PatIdent n -> n
     | _ -> "_"
   in
-  let init = lower_expr binding.Core.bind_rhs in
+  let init = lower_expr ~renames binding.Core.bind_rhs in
   (* Check if this variable was already bound - if so, emit assignment instead *)
   if is_var_bound ctx name then
     (* Rebinding: emit assignment *)
@@ -322,7 +330,7 @@ and lower_binding_with_ctx ctx binding : H.hir_stmt =
     H.HirVarDecl { name; typ; init = Some init; is_const = not should_be_var; is_comptime = false }
   end
 
-and lower_binding binding : H.hir_stmt =
+and lower_binding ?(renames=[]) binding : H.hir_stmt =
   let name = match binding.Core.bind_pattern.Parsed.value with
     | Core.PatIdent n -> n
     | _ -> "_"
@@ -330,15 +338,20 @@ and lower_binding binding : H.hir_stmt =
   (* Check if binding is marked mutable; if not, generate const *)
   let is_mutable = List.mem Parsed.Mutable binding.Core.bind_modifiers in
   let typ = Option.map lower_type_expr binding.Core.bind_declared_type in
-  let init = lower_expr binding.Core.bind_rhs in
+  let init = lower_expr ~renames binding.Core.bind_rhs in
   H.HirVarDecl { name; typ; init = Some init; is_const = not is_mutable; is_comptime = false }
 
 (* --------------------------------------------------------------------------- *)
 (* Parameter Lowering                                                          *)
 (* --------------------------------------------------------------------------- *)
 
+(** Build rename environment for function parameters *)
+let build_param_renames (params : Core.param list) : rename_env =
+  List.map (fun p -> (p.Core.param_name, "arg_" ^ p.Core.param_name)) params
+
 let lower_param (p : Core.param) : H.hir_fn_param = {
-  H.param_name = p.param_name;
+  (* Prefix parameter names to avoid shadowing top-level declarations in Zig *)
+  H.param_name = "arg_" ^ p.param_name;
   H.param_type = lower_type_opt p.param_type;
   H.is_comptime = false;
 }
@@ -398,8 +411,9 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
     | Core.CAbstLambda la ->
         (* Lambda → inline function *)
         let params = List.map lower_param la.params in
+        let renames = build_param_renames la.params in
         let ret_type = lower_type_opt la.ret_ty in
-        let body_expr = lower_expr la.body in
+        let body_expr = lower_expr ~renames la.body in
         ctx.decls <- H.HirFnDecl {
           name;
           visibility = H.HirPub;
@@ -412,8 +426,9 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
     | Core.CAbstFunction fa ->
         (* Function → regular function *)
         let params = List.map lower_param fa.params in
+        let renames = build_param_renames fa.params in
         let ret_type = lower_type_opt fa.ret_ty in
-        let body_stmts = List.filter_map lower_block_line fa.body in
+        let body_stmts = List.filter_map (lower_block_line ~renames) fa.body in
         ctx.decls <- H.HirFnDecl {
           name;
           visibility = H.HirPub;

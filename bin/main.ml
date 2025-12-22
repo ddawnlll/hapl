@@ -9,6 +9,7 @@ module Core = Haplc_core.Core
 module Analyze = Haplc_core.Analyze
 module Optimize = Haplc_core.Optimize
 module Errors = Haplc_core.Errors
+module Warnings = Haplc_core.Warnings
 module Lower = Haplc_core.Lower
 module Hir = Haplc_core.Hir
 module Translate = Haplc_codegen.Translate
@@ -105,18 +106,27 @@ let yellow = "\027[33m"
 let reset = "\027[0m"
 let bold = "\027[1m"
 
+let format_time dt =
+  if dt < 1.0 then
+    Printf.sprintf "%.2fms" (dt *. 1000.0)
+  else
+    Printf.sprintf "%.2fs" dt
+
 let step_done ~quiet name =
   if not quiet then begin
     let dt = elapsed_step () in
-    Printf.printf "%s✓%s %-20s %sdone%s (%.2fs)\n%!" green reset name cyan reset dt
+    Printf.printf "%s✓%s %-20s %sdone%s (%s)\n%!" green reset name cyan reset (format_time dt)
   end
 
-let step_start_msg ~quiet name =
-  if not quiet then
-    Printf.printf "%s⟳%s %-20s %srunning...%s\n%!" yellow reset name cyan reset
+let step_start_msg ~quiet:_ _name =
+  step_start := Unix.gettimeofday ()
 
 let step_error name msg =
   Printf.eprintf "%s✗%s %-20s %serror%s: %s\n%!" "\027[31m" reset name "\027[31m" reset msg
+
+let step_warning ~quiet msg =
+  if not quiet then
+    Printf.eprintf "%s⚠%s  %s\n%!" yellow reset msg
 
 let print_header ~quiet filename =
   if not quiet then begin
@@ -127,7 +137,7 @@ let print_header ~quiet filename =
 let print_summary ~quiet =
   if not quiet then begin
     let total = total_elapsed () in
-    Printf.printf "\n%s✓ Compilation complete%s in %.2fs\n\n" green reset total
+    Printf.printf "\n%s✓ Compilation complete%s in %s\n\n" green reset (format_time total)
   end
 
 (* --------------------------------------------------------------------------- *)
@@ -382,6 +392,7 @@ let compile config filename source =
   let quiet = config.quiet || config.emit_zig in
   
   (* Step 1: Parse *)
+  step_start_msg ~quiet "Parse";
   if config.debug then Printf.eprintf "[DEBUG] Parsing...\n%!";
   let parsed_ast = parse_source filename source in
   step_done ~quiet "Parse";
@@ -393,6 +404,7 @@ let compile config filename source =
   end;
 
   (* Step 2: Elaborate to Core IR *)
+  step_start_msg ~quiet "Elaborate";
   if config.debug then Printf.eprintf "[DEBUG] Elaborating to Core IR...\n%!";
   let core_ast = Elaborate.elaborate_program parsed_ast in
   step_done ~quiet "Elaborate";
@@ -404,6 +416,7 @@ let compile config filename source =
   end;
 
   (* Step 3: Semantic Analysis *)
+  step_start_msg ~quiet "Analyze";
   if config.debug then Printf.eprintf "[DEBUG] Running semantic analysis...\n%!";
   let analysis = Analyze.analyze core_ast in
   step_done ~quiet "Analyze";
@@ -419,10 +432,16 @@ let compile config filename source =
       Printf.eprintf "[DEBUG] Semantic analysis found %d error(s)\n%!" 
         (Analyze.error_count analysis)
   end;
+  
+  (* Report warnings using step_warning *)
+  if Analyze.warning_count analysis > 0 then begin
+    List.iter (fun w -> step_warning ~quiet w) analysis.validation_warnings
+  end;
 
   (* Step 4: Optimization (if enabled) *)
   let optimized_ast = 
     if config.optimize then begin
+      step_start_msg ~quiet "Optimize";
       if config.debug then Printf.eprintf "[DEBUG] Running optimizer...\n%!";
       let opt_result = Optimize.optimize core_ast in
       step_done ~quiet "Optimize";
@@ -440,6 +459,7 @@ let compile config filename source =
 
   (* Step 5: Code Generation (if --emit-zig or --dump-hir) *)
   if config.emit_zig || config.dump_zig || config.dump_hir then begin
+    step_start_msg ~quiet "Lower to HIR";
     if config.debug then Printf.eprintf "[DEBUG] Lowering to HIR...\n%!";
     let hir_module = Lower.lower_program optimized_ast in
     step_done ~quiet "Lower to HIR";
@@ -501,6 +521,7 @@ let compile config filename source =
       Printf.printf "\n"
     end;
     
+    step_start_msg ~quiet "Generate Zig";
     if config.debug then Printf.eprintf "[DEBUG] Generating Zig code...\n%!";
     let zig_module = Translate.translate_module hir_module in
     let zig_code = Emit.emit_module zig_module in
