@@ -97,20 +97,23 @@ let levenshtein s1 s2 =
     d.(len1).(len2)
   end
 
-(** Find similar keywords to a given word *)
+(** Find similar keywords to a given word - only flag true typos (same length, 1 char diff) *)
 let find_similar_keyword word =
   let word_lower = String.lowercase_ascii word in
+  let word_len = String.length word in
   let candidates = List.filter_map (fun kw ->
+    let kw_len = String.length kw in
     let dist = levenshtein word_lower kw in
-    (* Accept if edit distance <= 2 and word is similar length *)
-    let len_diff = abs (String.length word - String.length kw) in
-    if dist <= 2 && len_diff <= 2 then
+    (* Only accept if:
+       - Edit distance is exactly 1 AND same length (single char substitution typo)
+       - This prevents "min" matching "in", "max" matching "match", etc. *)
+    if dist = 1 && word_len = kw_len then
       Some (kw, dist)
     else
       None
   ) keywords in
-  (* Sort by distance and return best match *)
-  match List.sort (fun (_, d1) (_, d2) -> compare d1 d2) candidates with
+  (* Return best match if any *)
+  match candidates with
   | (kw, _) :: _ -> Some kw
   | [] -> None
 
