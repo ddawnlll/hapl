@@ -144,7 +144,7 @@ let write_temp_zig zig_code =
 let compile_with_zig ~quiet zig_source output_path =
   let temp_zig = write_temp_zig zig_source in
   step_start_msg ~quiet "Compile Zig";
-  let cmd = Printf.sprintf "zig build-exe %s -o %s 2>&1" temp_zig output_path in
+  let cmd = Printf.sprintf "zig build-exe %s -femit-bin=%s 2>&1" temp_zig output_path in
   let ic = Unix.open_process_in cmd in
   let output = Buffer.create 256 in
   begin try
