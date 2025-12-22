@@ -502,5 +502,5 @@ let lower_program (prog : Core.program) : H.hir_module =
     H.imports = ["std"];
     H.decls = List.rev ctx.decls;
     H.main_body = List.rev ctx.main_stmts;
-    H.has_main = ctx.main_stmts <> [];
+    H.has_main = true;  (* Always generate main for executable compilation *)
   }
