@@ -173,6 +173,13 @@ type hir_decl =
     }
   | HirImport of string
   | HirComment of string
+  | HirExternFnDecl of {
+      name: string;
+      visibility: hir_visibility;
+      params: hir_fn_param list;
+      return_type: hir_type;
+      zig_path: string;  (** e.g., "std.mem.copy" *)
+    }
 
 (* --------------------------------------------------------------------------- *)
 (* HIR Module                                                                  *)

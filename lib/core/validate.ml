@@ -344,6 +344,7 @@ and validate_abstraction ctx types ad =
   | Core.CAbstTypeDef _ -> empty_result
   | Core.CAbstBidirectional (_, _, bt) ->
       merge_results (validate_expr ctx types bt.bt_forward) (validate_expr ctx types bt.bt_backward)
+  | Core.CAbstExternalFn _ -> empty_result  (* External functions have no body to validate *)
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Top-Level Validation                                                         *)

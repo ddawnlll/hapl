@@ -34,6 +34,7 @@ let token_to_string = function
   | Parser.REQUIRES -> "REQUIRES"
   | Parser.STATIC -> "STATIC"
   | Parser.CONST -> "CONST"
+  | Parser.EXTERNAL -> "EXTERNAL"
   | Parser.TRUE -> "TRUE"
   | Parser.FALSE -> "FALSE"
   | Parser.NULL -> "NULL"

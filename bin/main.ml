@@ -162,6 +162,7 @@ let pp_abstraction_rhs = function
   | Core.CAbstFunction _ -> "function: ..."
   | Core.CAbstTypeDef _ -> "type which ..."
   | Core.CAbstBidirectional _ -> "<-> ..."
+  | Core.CAbstExternalFn _ -> "external function(...)"
 
 let pp_top_level = function
   | Core.TopAbstraction (_, ad) ->
@@ -365,6 +366,12 @@ let compile config filename source =
             Printf.printf "import \"%s\"\n" path
         | Hir.HirComment c ->
             Printf.printf "// %s\n" c
+        | Hir.HirExternFnDecl { name; zig_path; params; return_type; _ } ->
+            let params_str = String.concat ", " (List.map (fun p -> 
+              Printf.sprintf "%s: %s" p.Hir.param_name (Hir.type_to_string p.Hir.param_type)
+            ) params) in
+            Printf.printf "extern fn %s(%s) -> %s = %s\n"
+              name params_str (Hir.type_to_string return_type) zig_path
       ) hir_module.Hir.decls;
       Printf.printf "\n--- Main Body ---\n";
       List.iter (fun stmt ->

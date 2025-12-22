@@ -367,6 +367,11 @@ and elaborate_abstraction_rhs (rhs : Parsed.abstraction_rhs) : Core.abstraction_
         elaborate_type_expr ty2,
         elaborate_bidir bt
       )
+  | Parsed.AbstExternalFn ext ->
+      Core.CAbstExternalFn {
+        params = List.map elaborate_param ext.ext_params;
+        ret_ty = Option.map elaborate_type_expr ext.ext_return_type;
+      }
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Abstraction Declaration Elaboration                                         *)
@@ -382,6 +387,8 @@ and elaborate_abstraction_decl (a : Parsed.abstraction_decl) : Core.abstraction_
     Core.abst_doc = ad.abst_doc;
     Core.abst_attributes = List.map elaborate_attribute ad.abst_attributes;
     Core.abst_rhs = elaborate_abstraction_rhs ad.abst_rhs;
+    Core.abst_is_external = ad.abst_is_external;
+    Core.abst_external_path = ad.abst_external_path;
     Core.abst_loc = a.loc }
 
 (* ─────────────────────────────────────────────────────────────────────────── *)

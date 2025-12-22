@@ -117,6 +117,13 @@ type zig_decl =
   | ZigEnumDecl of enum_decl
   | ZigConstDecl of const_decl
   | ZigComment of string
+  | ZigExternImport of extern_import  (** External binding: const name = @import("std").path *)
+
+and extern_import = {
+  ext_name: string;              (** HAPL function name *)
+  ext_visibility: zig_visibility;
+  ext_zig_path: string;          (** e.g., "std.mem.copy" *)
+}
 
 and fn_decl = {
   fn_name: string;

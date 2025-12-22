@@ -16,7 +16,7 @@
     (* Keyword lookup table - returns keyword token or IDENT *)
     let keywords = Hashtbl.create 32
     let () = List.iter (fun (k, v) -> Hashtbl.add keywords k v) [
-      ("abstraction", ABSTRACTION); ("abstracts", ABSTRACTS);
+      ("abstraction", ABSTRACTION); ("abstracts", ABSTRACTS); ("external", EXTERNAL);
       ("of", OF); ("which", WHICH); ("with", WITH); ("bind", BIND);
       ("lambda", LAMBDA); ("function", FUNCTION); ("type", TYPE);
       ("match", MATCH); ("when", WHEN); ("if", IF); ("then", THEN);

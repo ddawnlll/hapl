@@ -349,71 +349,98 @@ let lower_param (p : Core.param) : H.hir_fn_param = {
 
 let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : unit =
   let name = ad.abst_name in
-  (* Check for static const modifier - these become comptime constants *)
-  let is_static = List.mem Parsed.Static ad.abst_modifiers in
-  let is_const = List.mem Parsed.Const ad.abst_modifiers in
-  let is_comptime = is_static && is_const in
-  match ad.abst_rhs with
-  | Core.CAbstType ta ->
-      let typ = lower_type_expr ta.ty in
-      begin match ta.value with
-      | Some value ->
-          (* abstraction X of Y = value → emit const *)
-          let value_expr = lower_expr value in
-          ctx.decls <- H.HirConstDecl {
-            name; 
-            visibility = H.HirPub;
-            typ = Some typ;
-            value = value_expr;
-            is_comptime;
-          } :: ctx.decls
-      | None ->
-          (* abstraction X of Y (uninitialized) → just track the type, no emit *)
-          (* The type will be used when we encounter `bind X = ...` *)
-          declare_var ctx name typ
-      end
-  | Core.CAbstLambda la ->
-      (* Lambda → inline function *)
-      let params = List.map lower_param la.params in
-      let ret_type = lower_type_opt la.ret_ty in
-      let body_expr = lower_expr la.body in
-      ctx.decls <- H.HirFnDecl {
-        name;
-        visibility = H.HirPub;
-        params;
-        return_type = ret_type;
-        body = [H.HirReturn (Some body_expr)];
-        is_inline = true;
-        is_extern = false;
-      } :: ctx.decls
-  | Core.CAbstFunction fa ->
-      (* Function → regular function *)
-      let params = List.map lower_param fa.params in
-      let ret_type = lower_type_opt fa.ret_ty in
-      let body_stmts = List.filter_map lower_block_line fa.body in
-      ctx.decls <- H.HirFnDecl {
-        name;
-        visibility = H.HirPub;
-        params;
-        return_type = ret_type;
-        body = body_stmts;
-        is_inline = false;
-        is_extern = false;
-      } :: ctx.decls
-  | Core.CAbstTypeDef struct_body ->
-      (* Type definition → struct *)
-      let fields = List.map (fun (fd : Core.field_decl) ->
-        (fd.fd_name, lower_type_expr fd.fd_type, None)
-      ) struct_body in
-      ctx.decls <- H.HirStructDecl {
-        name;
-        visibility = H.HirPub;
-        fields;
-        methods = [];
-      } :: ctx.decls
-  | Core.CAbstBidirectional (_t1, _t2, _bt) ->
-      (* Bidirectional → TODO: generate two conversion functions *)
-      ctx.decls <- H.HirComment (Printf.sprintf "TODO: bidirectional %s" name) :: ctx.decls
+  (* Handle external abstractions specially *)
+  if ad.abst_is_external then begin
+    match ad.abst_rhs with
+    | Core.CAbstExternalFn ef ->
+        let params = List.map lower_param ef.params in
+        let ret_type = lower_type_opt ef.ret_ty in
+        (* Compute zig_path: use explicit path or default to function name *)
+        let zig_path = match ad.abst_external_path with
+          | Some p -> p
+          | None -> name  (* Will be used directly as Zig identifier *)
+        in
+        ctx.decls <- H.HirExternFnDecl {
+          name;
+          visibility = H.HirPub;
+          params;
+          return_type = ret_type;
+          zig_path;
+        } :: ctx.decls
+    | _ ->
+        (* External with non-external RHS - treat as regular for now *)
+        ctx.decls <- H.HirComment (Printf.sprintf "TODO: external %s" name) :: ctx.decls
+  end else begin
+    (* Regular (non-external) abstraction handling *)
+    (* Check for static const modifier - these become comptime constants *)
+    let is_static = List.mem Parsed.Static ad.abst_modifiers in
+    let is_const = List.mem Parsed.Const ad.abst_modifiers in
+    let is_comptime = is_static && is_const in
+    match ad.abst_rhs with
+    | Core.CAbstType ta ->
+        let typ = lower_type_expr ta.ty in
+        begin match ta.value with
+        | Some value ->
+            (* abstraction X of Y = value → emit const *)
+            let value_expr = lower_expr value in
+            ctx.decls <- H.HirConstDecl {
+              name; 
+              visibility = H.HirPub;
+              typ = Some typ;
+              value = value_expr;
+              is_comptime;
+            } :: ctx.decls
+        | None ->
+            (* abstraction X of Y (uninitialized) → just track the type, no emit *)
+            (* The type will be used when we encounter `bind X = ...` *)
+            declare_var ctx name typ
+        end
+    | Core.CAbstLambda la ->
+        (* Lambda → inline function *)
+        let params = List.map lower_param la.params in
+        let ret_type = lower_type_opt la.ret_ty in
+        let body_expr = lower_expr la.body in
+        ctx.decls <- H.HirFnDecl {
+          name;
+          visibility = H.HirPub;
+          params;
+          return_type = ret_type;
+          body = [H.HirReturn (Some body_expr)];
+          is_inline = true;
+          is_extern = false;
+        } :: ctx.decls
+    | Core.CAbstFunction fa ->
+        (* Function → regular function *)
+        let params = List.map lower_param fa.params in
+        let ret_type = lower_type_opt fa.ret_ty in
+        let body_stmts = List.filter_map lower_block_line fa.body in
+        ctx.decls <- H.HirFnDecl {
+          name;
+          visibility = H.HirPub;
+          params;
+          return_type = ret_type;
+          body = body_stmts;
+          is_inline = false;
+          is_extern = false;
+        } :: ctx.decls
+    | Core.CAbstTypeDef struct_body ->
+        (* Type definition → struct *)
+        let fields = List.map (fun (fd : Core.field_decl) ->
+          (fd.fd_name, lower_type_expr fd.fd_type, None)
+        ) struct_body in
+        ctx.decls <- H.HirStructDecl {
+          name;
+          visibility = H.HirPub;
+          fields;
+          methods = [];
+        } :: ctx.decls
+    | Core.CAbstBidirectional (_t1, _t2, _bt) ->
+        (* Bidirectional → TODO: generate two conversion functions *)
+        ctx.decls <- H.HirComment (Printf.sprintf "TODO: bidirectional %s" name) :: ctx.decls
+    | Core.CAbstExternalFn _ ->
+        (* External function without is_external flag - shouldn't happen but handle gracefully *)
+        ctx.decls <- H.HirComment (Printf.sprintf "WARNING: external fn %s without external flag" name) :: ctx.decls
+  end
 
 (* --------------------------------------------------------------------------- *)
 (* Top-Level Item Lowering                                                     *)

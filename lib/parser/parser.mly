@@ -23,7 +23,7 @@
 (* ═══════════════════════════════════════════════════════════════════════════ *)
 
 (* Keywords *)
-%token ABSTRACTION ABSTRACTS OF WHICH WITH BIND LAMBDA FUNCTION TYPE
+%token ABSTRACTION ABSTRACTS OF WHICH WITH BIND LAMBDA FUNCTION TYPE EXTERNAL
 %token MATCH WHEN IF THEN ELSE FORALL
 %token LOOP WHILE FOR IN BREAK CONTINUE RETURN
 %token ENSURES REQUIRES STATIC CONST
@@ -147,11 +147,26 @@ any_ident:
   | name = TYPE_IDENT { name }
   ;
 
-abstraction_decl:
-  | ABSTRACTION name = any_ident OF mods = list(modifier) rhs = abstraction_rhs
-    { loc $startpos $endpos { abst_name = name; abst_rhs = rhs; abst_visibility = Public; abst_modifiers = mods; abst_implements = []; abst_doc = None; abst_attributes = [] } }
+(* Optional path for external declarations: external "std.mem" abstraction ... *)
+external_path:
+  | s = STRING { Some s }
+  | (* empty *) { None }
   ;
 
+abstraction_decl:
+  (* Regular abstraction *)
+  | ABSTRACTION name = any_ident OF mods = list(modifier) rhs = abstraction_rhs
+    { loc $startpos $endpos { abst_name = name; abst_rhs = rhs; abst_visibility = Public; 
+      abst_modifiers = mods; abst_implements = []; abst_doc = None; abst_attributes = [];
+      abst_is_external = false; abst_external_path = None } }
+  (* External abstraction with optional path - uses external_abstraction_rhs *)
+  | EXTERNAL path = external_path ABSTRACTION name = any_ident OF mods = list(modifier) rhs = external_abstraction_rhs
+    { loc $startpos $endpos { abst_name = name; abst_rhs = rhs; abst_visibility = Public;
+      abst_modifiers = mods; abst_implements = []; abst_doc = None; abst_attributes = [];
+      abst_is_external = true; abst_external_path = path } }
+  ;
+
+(* Regular abstraction RHS - requires implementation/body *)
 abstraction_rhs:
   | ta = type_abstraction { AbstType ta }
   | la = lambda_abstraction { AbstLambda la }
@@ -161,6 +176,14 @@ abstraction_rhs:
   | COLON ty1 = type_expr BIDIRECTIONAL ty2 = type_expr EQ LBRACE newlines 
     fwd = bidir_arm newlines bwd = bidir_arm newlines RBRACE
     { AbstBidirectional (ty1, ty2, { bt_forward = fwd; bt_backward = bwd }) }
+  ;
+
+(* External abstraction RHS - signature only, no body *)
+external_abstraction_rhs:
+  | FUNCTION params = function_params ret = option(preceded(ARROW, type_expr))
+    { AbstExternalFn { ext_params = params; ext_return_type = ret } }
+  | TYPE WHICH _impls = option(implements_clause) body = struct_body
+    { AbstTypeDef body }  (* External type definition *)
   ;
 
 bidir_arm:

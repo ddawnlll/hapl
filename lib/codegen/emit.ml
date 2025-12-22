@@ -220,6 +220,33 @@ let emit_enum_decl e =
   Printf.sprintf "%sconst %s = enum {\n%s};\n" vis e.enum_name variants_str
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
+(* External Import Emission                                                    *)
+(* ─────────────────────────────────────────────────────────────────────────── *)
+
+let emit_extern_import ei =
+  (* Generate: pub const name = @import("std").path.to.fn; 
+     or if path is just a name: pub const name = std.name; *)
+  let vis = emit_visibility ei.ext_visibility in
+  let path = ei.ext_zig_path in
+  let name = ei.ext_name in
+  (* If path equals name, it means no explicit path was given - this is a declaration
+     that the function should exist externally. We emit a comment instead. *)
+  if path = name then
+    Printf.sprintf "// extern: %s (no explicit path)\n" name
+  else
+    let import_expr = 
+      (* Check if path starts with "std." *)
+      if String.length path >= 4 && String.sub path 0 4 = "std." then
+        (* Extract the part after "std." *)
+        let rest = String.sub path 4 (String.length path - 4) in
+        Printf.sprintf "std.%s" rest
+      else
+        (* Use as direct identifier reference *)
+        path
+    in
+    Printf.sprintf "%sconst %s = %s;\n" vis name import_expr
+
+(* ─────────────────────────────────────────────────────────────────────────── *)
 (* Declaration Emission                                                        *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
@@ -229,6 +256,7 @@ let emit_decl = function
   | ZigEnumDecl e -> emit_enum_decl e
   | ZigConstDecl c -> emit_const_decl c
   | ZigComment text -> Printf.sprintf "// %s\n" text
+  | ZigExternImport ei -> emit_extern_import ei
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Module Emission                                                             *)

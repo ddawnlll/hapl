@@ -247,6 +247,8 @@ and abstraction_decl_desc = {
   abst_doc : string option;                     (** #d# documentation #d# *)
   abst_attributes : attribute list;             (** @pure, @inline, etc. *)
   abst_rhs : abstraction_rhs;
+  abst_is_external : bool;                      (** external abstraction *)
+  abst_external_path : string option;           (** "std.mem" path override *)
 }
 
 and abstraction_rhs =
@@ -255,6 +257,12 @@ and abstraction_rhs =
   | AbstFunction of function_abstraction
   | AbstTypeDef of struct_body
   | AbstBidirectional of type_expr * type_expr * bidirectional_transform
+  | AbstExternalFn of external_fn_signature     (** External function signature *)
+
+and external_fn_signature = {
+  ext_params : param list;
+  ext_return_type : type_expr option;
+}
 
 and type_abstraction = {
   ta_type : type_expr;
@@ -413,6 +421,8 @@ let mk_abstraction
     ?(implements = [])
     ?(doc = None)
     ?(attributes = [])
+    ?(is_external = false)
+    ?(external_path = None)
     name rhs =
   {
     abst_name = name;
@@ -422,6 +432,8 @@ let mk_abstraction
     abst_doc = doc;
     abst_attributes = attributes;
     abst_rhs = rhs;
+    abst_is_external = is_external;
+    abst_external_path = external_path;
   }
 
 (** Create a type declaration *)

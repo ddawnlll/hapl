@@ -341,6 +341,13 @@ let translate_decl = function
       }
   | H.HirComment text ->
       Z.ZigComment text
+  | H.HirExternFnDecl { name; visibility; zig_path; params = _; return_type = _ } ->
+      (* External function binding: const name = @import("std").path.to.fn *)
+      Z.ZigExternImport {
+        Z.ext_name = name;
+        Z.ext_visibility = translate_visibility visibility;
+        Z.ext_zig_path = zig_path;
+      }
 
 (* --------------------------------------------------------------------------- *)
 (* Module Translation                                                          *)

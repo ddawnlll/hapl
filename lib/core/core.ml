@@ -268,6 +268,10 @@ and abstraction_rhs =
     }
   | CAbstTypeDef of struct_body
   | CAbstBidirectional of type_expr * type_expr * bidir_transform
+  | CAbstExternalFn of {
+      params : param list;
+      ret_ty : type_expr option;
+    }
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Abstraction Declaration (binder for top-level abstractions)                 *)
@@ -282,6 +286,8 @@ and abstraction_decl = {
   abst_doc : string option;
   abst_attributes : attribute list;
   abst_rhs : abstraction_rhs;
+  abst_is_external : bool;                      (** external abstraction *)
+  abst_external_path : string option;           (** "std.mem" path override *)
   abst_loc : loc;
 }
 

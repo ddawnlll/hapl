@@ -582,6 +582,13 @@ and infer_abstraction_decl (ctx : Ctx.t) (ad : Core.abstraction_decl) : Ctx.t =
       (* Register bidirectional transform *)
       let _ = bt in  (* TODO: analyze transform functions *)
       ctx
+  
+  | Core.CAbstExternalFn { params; ret_ty = _; _ } ->
+      (* External function - infer type from signature *)
+      let param_tys = List.map (fun _ -> Ty.fresh_tvar ()) params in
+      let ret_ty = Ty.fresh_tvar () in  (* TODO: convert ret_ty type_expr *)
+      let fn_ty = List.fold_right (fun p r -> Ty.TArrow (p, r)) param_tys ret_ty in
+      Ctx.bind ad.abst_name fn_ty ctx
 
 (** Infer types for a top-level item *)
 let infer_top_level (ctx : Ctx.t) (item : Core.top_level_item) : Ctx.t =
