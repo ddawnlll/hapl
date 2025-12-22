@@ -80,6 +80,10 @@ let rec translate_expr = function
   | H.HirVar name -> Z.ZigIdent name
   | H.HirBinop (l, op, r) ->
       Z.ZigBinOp (translate_expr l, translate_binop op, translate_expr r)
+  | H.HirUnop (H.HirAddrOf, e) ->
+      Z.ZigAddressOf (translate_expr e)
+  | H.HirUnop (H.HirDeref, e) ->
+      Z.ZigDeref (translate_expr e)
   | H.HirUnop (op, e) ->
       Z.ZigUnOp (translate_unop op, translate_expr e)
   | H.HirCall (fn, args) ->

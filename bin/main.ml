@@ -15,6 +15,13 @@ module Translate = Haplc_codegen.Translate
 module Emit = Haplc_codegen.Emit
 
 (* --------------------------------------------------------------------------- *)
+(* Version                                                                     *)
+(* --------------------------------------------------------------------------- *)
+
+let version = "0.1.0"
+let version_string = Printf.sprintf "haplc %s" version
+
+(* --------------------------------------------------------------------------- *)
 (* CLI Configuration                                                           *)
 (* --------------------------------------------------------------------------- *)
 
@@ -41,6 +48,8 @@ type config = {
   list_targets : bool;
   optimize : bool;
   dump_optimized : bool;
+  run_after_compile : bool;
+  quiet : bool;
 }
 
 let default_config = {
@@ -65,7 +74,104 @@ let default_config = {
   list_targets = false;
   optimize = false;
   dump_optimized = false;
+  run_after_compile = false;
+  quiet = false;
 }
+
+(* --------------------------------------------------------------------------- *)
+(* Progress Display                                                            *)
+(* --------------------------------------------------------------------------- *)
+
+let start_time = ref (Unix.gettimeofday ())
+let step_start = ref (Unix.gettimeofday ())
+
+let reset_timer () = 
+  start_time := Unix.gettimeofday ();
+  step_start := Unix.gettimeofday ()
+
+let elapsed_step () =
+  let now = Unix.gettimeofday () in
+  let dt = now -. !step_start in
+  step_start := now;
+  dt
+
+let total_elapsed () =
+  Unix.gettimeofday () -. !start_time
+
+(* ANSI colors *)
+let green = "\027[32m"
+let cyan = "\027[36m"
+let yellow = "\027[33m"
+let reset = "\027[0m"
+let bold = "\027[1m"
+
+let step_done ~quiet name =
+  if not quiet then begin
+    let dt = elapsed_step () in
+    Printf.printf "%s✓%s %-20s %sdone%s (%.2fs)\n%!" green reset name cyan reset dt
+  end
+
+let step_start_msg ~quiet name =
+  if not quiet then
+    Printf.printf "%s⟳%s %-20s %srunning...%s\n%!" yellow reset name cyan reset
+
+let step_error name msg =
+  Printf.eprintf "%s✗%s %-20s %serror%s: %s\n%!" "\027[31m" reset name "\027[31m" reset msg
+
+let print_header ~quiet filename =
+  if not quiet then begin
+    Printf.printf "\n%s%shaplc %s%s - HAPL Compiler\n" bold cyan version reset;
+    Printf.printf "Compiling: %s\n\n" filename
+  end
+
+let print_summary ~quiet =
+  if not quiet then begin
+    let total = total_elapsed () in
+    Printf.printf "\n%s✓ Compilation complete%s in %.2fs\n\n" green reset total
+  end
+
+(* --------------------------------------------------------------------------- *)
+(* Zig Compilation                                                             *)
+(* --------------------------------------------------------------------------- *)
+
+let write_temp_zig zig_code =
+  let temp_file = Filename.temp_file "hapl_" ".zig" in
+  let oc = open_out temp_file in
+  output_string oc zig_code;
+  close_out oc;
+  temp_file
+
+let compile_with_zig ~quiet zig_source output_path =
+  let temp_zig = write_temp_zig zig_source in
+  step_start_msg ~quiet "Compile Zig";
+  let cmd = Printf.sprintf "zig build-exe %s -o %s 2>&1" temp_zig output_path in
+  let ic = Unix.open_process_in cmd in
+  let output = Buffer.create 256 in
+  begin try
+    while true do
+      Buffer.add_string output (input_line ic);
+      Buffer.add_char output '\n'
+    done
+  with End_of_file -> ()
+  end;
+  let status = Unix.close_process_in ic in
+  Sys.remove temp_zig;
+  match status with
+  | Unix.WEXITED 0 -> 
+      step_done ~quiet "Compile Zig";
+      Ok output_path
+  | _ -> 
+      step_error "Compile Zig" (Buffer.contents output);
+      Error (Buffer.contents output)
+
+let run_executable ~quiet path =
+  step_start_msg ~quiet "Execute";
+  let exit_code = Sys.command path in
+  if exit_code = 0 then
+    step_done ~quiet "Execute"
+  else
+    step_error "Execute" (Printf.sprintf "exit code %d" exit_code);
+  exit_code
 
 (* --------------------------------------------------------------------------- *)
 (* Pretty Printers                                                             *)
@@ -273,9 +379,12 @@ let parse_source filename source =
       exit 1
 
 let compile config filename source =
+  let quiet = config.quiet || config.emit_zig in
+  
   (* Step 1: Parse *)
   if config.debug then Printf.eprintf "[DEBUG] Parsing...\n%!";
   let parsed_ast = parse_source filename source in
+  step_done ~quiet "Parse";
   
   if config.dump_ast then begin
     Printf.printf "=== Parsed AST ===\n";
@@ -286,6 +395,7 @@ let compile config filename source =
   (* Step 2: Elaborate to Core IR *)
   if config.debug then Printf.eprintf "[DEBUG] Elaborating to Core IR...\n%!";
   let core_ast = Elaborate.elaborate_program parsed_ast in
+  step_done ~quiet "Elaborate";
   
   if config.dump_core then begin
     Printf.printf "=== Core IR ===\n";
@@ -296,6 +406,7 @@ let compile config filename source =
   (* Step 3: Semantic Analysis *)
   if config.debug then Printf.eprintf "[DEBUG] Running semantic analysis...\n%!";
   let analysis = Analyze.analyze core_ast in
+  step_done ~quiet "Analyze";
 
   if config.dump_types then begin
     Analyze.dump_types analysis core_ast
@@ -314,6 +425,7 @@ let compile config filename source =
     if config.optimize then begin
       if config.debug then Printf.eprintf "[DEBUG] Running optimizer...\n%!";
       let opt_result = Optimize.optimize core_ast in
+      step_done ~quiet "Optimize";
       if config.debug then Optimize.print_stats opt_result.stats;
       opt_result.program
     end else
@@ -330,6 +442,7 @@ let compile config filename source =
   if config.emit_zig || config.dump_zig || config.dump_hir then begin
     if config.debug then Printf.eprintf "[DEBUG] Lowering to HIR...\n%!";
     let hir_module = Lower.lower_program optimized_ast in
+    step_done ~quiet "Lower to HIR";
     
     (* Dump HIR if requested *)
     if config.dump_hir then begin
@@ -391,6 +504,8 @@ let compile config filename source =
     if config.debug then Printf.eprintf "[DEBUG] Generating Zig code...\n%!";
     let zig_module = Translate.translate_module hir_module in
     let zig_code = Emit.emit_module zig_module in
+    step_done ~quiet "Generate Zig";
+    
     if config.dump_zig then begin
       Printf.printf "=== Generated Zig ===\n";
       print_string zig_code
@@ -424,8 +539,11 @@ USAGE:
 
 OPTIONS:
     -h, --help              Show this help message
+    -v, --version           Show version
     -d, --debug             Enable debug output
+    -q, --quiet             Suppress progress output
     -O, --optimize          Enable optimizations
+    --run                   Compile and run immediately
     -da, --dump-ast         Dump the parsed AST
     -dc, --dump-core        Dump the Core IR
     -do, --dump-optimized   Dump the optimized Core IR
@@ -434,11 +552,12 @@ OPTIONS:
     -df, --dump-defines     Dump preprocessor defines
     -dp, --dump-preprocessed Dump preprocessed source
     -dz, --dump-zig         Dump generated Zig code
+    -dh, --dump-hir         Dump HIR
     -ds, --dump-symboltable Dump symbol table
     --target <TARGET>       Target triple (e.g., x86_64-linux-gnu)
     -S                      Compile only, do not assemble
     -c, --compile-only      Compile to object file, do not link
-    --emit-zig              Generate Zig source code
+    --emit-zig              Generate Zig source code only
     -o, --output <FILE>     Output file name
     -l <LIB>                Link against library
     -L <PATH>               Library search path
@@ -446,11 +565,12 @@ OPTIONS:
     --list-targets          List available targets
 
 EXAMPLES:
-    haplc main.hapl
-    haplc -da main.hapl           # Dump AST
-    haplc -dc main.hapl           # Dump Core IR
-    haplc -o out main.hapl        # Specify output
-    haplc --debug main.hapl       # Debug mode
+    haplc main.hapl                # Compile to executable
+    haplc main.hapl -o myapp       # Specify output name
+    haplc main.hapl --run          # Compile and run
+    haplc main.hapl --emit-zig     # Generate Zig code only
+    haplc -da main.hapl            # Dump AST
+    haplc --version                # Show version
 |}
 
 let parse_args () =
@@ -461,8 +581,14 @@ let parse_args () =
     | [] -> !config
     | "-h" :: _ | "--help" :: _ -> 
         print_string usage; exit 0
+    | "-v" :: _ | "--version" :: _ ->
+        print_endline version_string; exit 0
     | "-d" :: rest | "--debug" :: rest -> 
         config := { !config with debug = true }; parse rest
+    | "-q" :: rest | "--quiet" :: rest ->
+        config := { !config with quiet = true }; parse rest
+    | "--run" :: rest ->
+        config := { !config with run_after_compile = true }; parse rest
     | "-O" :: rest | "--optimize" :: rest -> 
         config := { !config with optimize = true }; parse rest
     | "-da" :: rest | "--dump-ast" :: rest -> 
@@ -527,6 +653,17 @@ let list_targets () =
   print_endline "  wasm32-freestanding";
   print_endline "  (more available via Zig backend)"
 
+let derive_output_name filename =
+  (* Remove .hapl extension and use as output name *)
+  let basename = Filename.basename filename in
+  let name = 
+    if Filename.check_suffix basename ".hapl" then
+      Filename.chop_suffix basename ".hapl"
+    else
+      basename
+  in
+  name
+
 let () =
   let config = parse_args () in
   
@@ -541,13 +678,18 @@ let () =
       Printf.eprintf "Run 'haplc --help' for usage.\n";
       exit 1
   | Some filename ->
+      reset_timer ();
+      let quiet = config.quiet || config.emit_zig in
+      
+      print_header ~quiet filename;
+      
       if config.debug then 
         Printf.eprintf "[DEBUG] Compiling: %s\n%!" filename;
       
       let source = 
         try read_file filename 
         with Sys_error msg ->
-          Printf.eprintf "Error: %s\n" msg;
+          step_error "Read" msg;
           exit 1
       in
       
@@ -556,7 +698,45 @@ let () =
       (* Exit with error code if semantic analysis found errors *)
       if Analyze.error_count analysis > 0 then
         exit 1;
-
-      if config.debug then
-        Printf.eprintf "[DEBUG] Done.\n%!"
-
+      
+      (* If emit-zig is specified, we're done (Zig code already printed/written) *)
+      if config.emit_zig then begin
+        if config.debug then Printf.eprintf "[DEBUG] Zig source emitted.\n%!";
+        exit 0
+      end;
+      
+      (* Otherwise, compile the generated Zig to an executable *)
+      let output_name = match config.output with
+        | Some name -> name
+        | None -> derive_output_name filename
+      in
+      
+      (* Generate Zig code for compilation *)
+      let source = read_file filename in
+      let lexbuf = Lexing.from_string source in
+      lexbuf.lex_curr_p <- { lexbuf.lex_curr_p with pos_fname = filename };
+      let parsed = Parser.program Lexer.token lexbuf in
+      let core_ast = Elaborate.elaborate_program parsed in
+      let optimized = 
+        if config.optimize then (Optimize.optimize core_ast).Optimize.program
+        else core_ast
+      in
+      let hir = Lower.lower_program optimized in
+      let zig_ast = Translate.translate_module hir in
+      let zig_code = Emit.emit_module zig_ast in
+      
+      match compile_with_zig ~quiet zig_code output_name with
+      | Ok output_path ->
+          print_summary ~quiet;
+          if config.run_after_compile then begin
+            let abs_path = 
+              if Filename.is_relative output_path then
+                "./" ^ output_path
+              else
+                output_path
+            in
+            let exit_code = run_executable ~quiet abs_path in
+            exit exit_code
+          end
+      | Error _msg ->
+          exit 1
