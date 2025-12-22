@@ -525,6 +525,7 @@ primary_expr:
   | NULL { mk_expr (ELiteral LitNull) $startpos $endpos }
   | name = IDENT { mk_expr (EIdent name) $startpos $endpos }
   | name = TYPE_IDENT { mk_expr (ETypeIdent name) $startpos $endpos }
+  | LPAREN RPAREN { mk_expr (ELiteral LitUnit) $startpos $endpos }
   | LPAREN e = expr RPAREN { mk_expr (EGrouped e) $startpos $endpos }
   | LBRACKET es = separated_list(COMMA, expr) RBRACKET
     { mk_expr (EArray es) $startpos $endpos }
