@@ -4,6 +4,29 @@
 open Zig_ast
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
+(* Zig Keyword Escaping                                                        *)
+(* ─────────────────────────────────────────────────────────────────────────── *)
+
+(** Zig reserved keywords that cannot be used as identifiers *)
+let zig_keywords = [
+  (* Keywords *)
+  "addrspace"; "align"; "allowzero"; "and"; "anyframe"; "anytype"; "asm";
+  "async"; "await"; "break"; "catch"; "comptime"; "const"; "continue";
+  "defer"; "else"; "enum"; "errdefer"; "error"; "export"; "extern"; "fn";
+  "for"; "if"; "inline"; "linksection"; "noalias"; "nosuspend"; "null";
+  "opaque"; "or"; "orelse"; "packed"; "pub"; "resume"; "return"; "struct";
+  "suspend"; "switch"; "test"; "threadlocal"; "try"; "type"; "undefined";
+  "union"; "unreachable"; "usingnamespace"; "var"; "volatile"; "while";
+  (* std.testing uses these *)
+  "expect"; "expectEqual";
+]
+
+(** Escape an identifier if it conflicts with a Zig keyword *)
+let escape_ident name =
+  if List.mem name zig_keywords then name ^ "_"
+  else name
+
+(* ─────────────────────────────────────────────────────────────────────────── *)
 (* Indentation Helpers                                                         *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
@@ -77,13 +100,20 @@ let emit_unop = function
 (* Expression Emission                                                         *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
+(** Check if an expression represents the unit value () *)
+let is_unit_expr = function
+  | ZigIdent "()" -> true
+  | _ -> false
+
 let rec emit_expr = function
   | ZigLiteral lit -> emit_literal lit
-  | ZigIdent name -> name
+  | ZigIdent name -> escape_ident name
   | ZigFieldAccess (obj, field) -> Printf.sprintf "%s.%s" (emit_expr obj) field
   | ZigArrayAccess (arr, idx) -> Printf.sprintf "%s[%s]" (emit_expr arr) (emit_expr idx)
-  | ZigCall (func, args) -> 
-      Printf.sprintf "%s(%s)" (emit_expr func) (String.concat ", " (List.map emit_expr args))
+  | ZigCall (func, args) ->
+      (* Filter out unit () arguments *)
+      let non_unit_args = List.filter (fun arg -> not (is_unit_expr arg)) args in
+      Printf.sprintf "%s(%s)" (emit_expr func) (String.concat ", " (List.map emit_expr non_unit_args))
   | ZigBinOp (l, op, r) -> Printf.sprintf "(%s %s %s)" (emit_expr l) (emit_binop op) (emit_expr r)
   | ZigUnOp (op, e) -> Printf.sprintf "%s%s" (emit_unop op) (emit_expr e)
   | ZigCast (ty, e) -> Printf.sprintf "@as(%s, %s)" (emit_type ty) (emit_expr e)
@@ -126,6 +156,8 @@ and emit_stmt indent = function
   | ZigVarDecl decl -> emit_var_decl indent decl
   | ZigAssign (lhs, rhs) -> 
       Printf.sprintf "%s%s = %s;\n" (indent_str indent) (emit_expr lhs) (emit_expr rhs)
+  | ZigReturn (Some e) when is_unit_expr e -> 
+      Printf.sprintf "%sreturn;\n" (indent_str indent)
   | ZigReturn (Some e) -> Printf.sprintf "%sreturn %s;\n" (indent_str indent) (emit_expr e)
   | ZigReturn None -> Printf.sprintf "%sreturn;\n" (indent_str indent)
   | ZigBreak (label, value) ->
@@ -176,10 +208,11 @@ let emit_fn_decl fn =
   let vis = emit_visibility fn.fn_visibility in
   let inline_str = if fn.fn_is_inline then "inline " else "" in
   let extern_str = if fn.fn_is_extern then "extern " else "" in
+  let name = escape_ident fn.fn_name in
   let params_str = String.concat ", " (List.map emit_fn_param fn.fn_params) in
   let body_str = emit_stmts 1 fn.fn_body in
   Printf.sprintf "%s%s%sfn %s(%s) %s {\n%s}\n" 
-    vis extern_str inline_str fn.fn_name params_str (emit_type fn.fn_return) body_str
+    vis extern_str inline_str name params_str (emit_type fn.fn_return) body_str
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Struct Emission                                                             *)
