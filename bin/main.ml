@@ -683,7 +683,11 @@ let derive_output_name filename =
     else
       basename
   in
-  name
+  (* Check if a directory with this name exists - if so, append _bin *)
+  if Sys.file_exists name && Sys.is_directory name then
+    name ^ "_bin"
+  else
+    name
 
 let () =
   let config = parse_args () in

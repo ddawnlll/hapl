@@ -361,8 +361,15 @@ let translate_module (hir_mod : H.hir_module) : Z.zig_module =
   (* Translate all declarations *)
   let decls = List.map translate_decl hir_mod.decls in
   
-  (* Generate main() if compiling as executable (even if empty) *)
-  let main_decl = if hir_mod.has_main then
+  (* Check if main is already defined in the user's code *)
+  let has_user_main = List.exists (fun decl ->
+    match decl with
+    | H.HirFnDecl { name; _ } -> name = "main"
+    | _ -> false
+  ) hir_mod.decls in
+  
+  (* Generate main() only if not already defined and compiling as executable *)
+  let main_decl = if hir_mod.has_main && not has_user_main then
     let main_body = translate_stmts_with_discards hir_mod.main_body in
     Some (Z.ZigFnDecl {
       Z.fn_name = "main";

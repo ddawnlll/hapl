@@ -429,12 +429,18 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
         let renames = build_param_renames fa.params in
         let ret_type = lower_type_opt fa.ret_ty in
         let body_stmts = List.filter_map (lower_block_line ~renames) fa.body in
+        (* For void functions with empty body, add explicit return *)
+        let final_body = if body_stmts = [] && ret_type = H.HirVoid then
+          [H.HirReturn None]
+        else
+          body_stmts
+        in
         ctx.decls <- H.HirFnDecl {
           name;
           visibility = H.HirPub;
           params;
           return_type = ret_type;
-          body = body_stmts;
+          body = final_body;
           is_inline = false;
           is_extern = false;
         } :: ctx.decls
