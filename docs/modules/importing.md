@@ -8,7 +8,7 @@ Imported files can expose public abstractions (functions) or entire modules that
 
 ## Reference
 
-**Import Syntax**: `abstraction Name of module from "path"`
+**Import Syntax**: `Module Name of module from "path"`
 
 - **Name**: Local binding for the imported module
 - **path**: String literal specifying the relative path to the HAPL file (without `.hapl` extension)
@@ -32,7 +32,7 @@ Imported files can expose public abstractions (functions) or entire modules that
 ### Module Import Syntax
 
 ```hapl
-abstraction ModuleName of module from "path/to/file"
+Module ModuleName of module from "path/to/file"
 ```
 
 ### Simple Import Syntax (Direct Function Import)
@@ -97,7 +97,7 @@ pub module math_util
 
 ```hapl
 # main.hapl
-abstraction MathUtil of module from "lib/math_util"
+Module MathUtil of module from "lib/math_util"
 
 2 |> 3 |> MathUtil.add => (printf <| "Sum of 2+3 is %i")
 ```
@@ -121,7 +121,7 @@ pub module math_util
 
 ```hapl
 # main.hapl
-abstraction Math of module from "lib/math_util"
+Module Math of module from "lib/math_util"
 
 10 |> 5 |> Math.add => (printf <| "10 + 5 = %i")
 10 |> 5 |> Math.subtract => (printf <| "10 - 5 = %i")
@@ -142,7 +142,7 @@ pub module string_util
 
 ```hapl
 # main.hapl
-abstraction StrUtil of module from "lib/utils/string_util"
+Module StrUtil of module from "lib/utils/string_util"
 
 "Hello" |> " World" |> StrUtil.concat => (printf <| "%s")
 "Hello" |> StrUtil.length => (printf <| "Length: %i")
@@ -164,7 +164,7 @@ pub module calculator
 
 ```hapl
 # main.hapl
-abstraction Calc of module from "lib/calculator"
+Module Calc of module from "lib/calculator"
 
 # This works
 10 |> 2 |> Calc.safe_divide => (printf <| "Result: %i")
@@ -178,8 +178,8 @@ abstraction Calc of module from "lib/calculator"
 ```hapl
 # main.hapl
 # Import entire modules
-abstraction Math of module from "lib/math_util"
-abstraction Strings of module from "lib/string_util"
+Module Math of module from "lib/math_util"
+Module Strings of module from "lib/string_util"
 
 # Import specific functions directly
 from "lib/validators" use validate_email
@@ -210,7 +210,7 @@ pub module math_util
 
 ```hapl
 # main.hapl
-abstraction Math of module from "lib/math_util"
+Module Math of module from "lib/math_util"
 
 abstraction result of Result[Int, String] = 10 |> 2 |> Math.divide
 
@@ -248,7 +248,7 @@ HAPL's import system reflects its core principle that **everything is an abstrac
 - **Type Constructors**: Variants like `Ok` and `Err` are regular type constructors, not special compiler constructs
 - **Explicit and Clear**: The syntax makes it immediately obvious what you're importing and how you'll access it
 - **Two Import Styles**: 
-  - `abstraction Name of module from "path"` for organized module imports
+  - `Module Name of module from "path"` for organized module imports
   - `from "path" use function` for direct function imports (like Python's `from...import`)
 
 This design ensures that HAPL's import system is both powerful and semantically transparent - there's no "magic" happening behind the scenes.
@@ -257,7 +257,7 @@ This design ensures that HAPL's import system is both powerful and semantically 
 
 HAPL's import system provides a clean and type-safe way to organize code across multiple files. Key features include:
 
-- **Semantic imports** using `abstraction Name of module from "path"` syntax
+- **Semantic imports** using `Module Name of module from "path"` syntax
 - **Simple imports** using `from "path" use function_name` for direct access
 - **Module-based organization** for collections of related functions
 - **Public/private control** through the `pub` keyword
