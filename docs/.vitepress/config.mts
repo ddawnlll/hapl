@@ -196,6 +196,7 @@ export default defineConfig({
           { text: 'Keyword Reference', link: '/reference/keywords' },
           { text: 'Operator Reference', link: '/reference/operators' },
           { text: 'Types Reference', link: '/reference/types' },
+          { text: 'Contracts Reference', link: '/types/contracts' },
           { text: 'Operator Precedence Table', link: '/reference/precedence-table' },
           { text: 'Standard Library', link: '/reference/stdlib' },
           { text: 'Built-in Abstractions', link: '/reference/built-ins' }
