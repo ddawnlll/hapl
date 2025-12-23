@@ -2,17 +2,24 @@
 
 ## Overview
 
-The `@include` directive allows you to import code from other HAPL files into your current module. This enables code reuse, modular design, and better organization of larger programs. HAPL supports both simple function imports and module-based imports, giving you flexibility in how you structure your codebase.
+The module import construct allows you to bring code from other HAPL files into your current module. This enables code reuse, modular design, and better organization of larger programs. HAPL supports both simple function imports and module-based imports, giving you flexibility in how you structure your codebase.
 
 Imported files can expose public abstractions (functions) or entire modules that encapsulate multiple related functions. The `pub` keyword makes declarations visible to importing modules.
 
 ## Reference
 
-**Directive**: `@include(path)`
+**Import Syntax**: `abstraction Name of module from "path"`
 
-- **path**: String literal specifying the relative path to the HAPL file to import (without `.hapl` extension)
-- **Returns**: Either individual public abstractions or a complete module, depending on the source file structure
-- **Scope**: Imported content becomes available in the current file's scope
+- **Name**: Local binding for the imported module
+- **path**: String literal specifying the relative path to the HAPL file (without `.hapl` extension)
+- **Returns**: A module abstraction containing all public exports
+- **Scope**: Imported module becomes available in the current file's scope under the specified name
+
+**Alternative Simple Import**: `from "path" use function_name`
+
+- **path**: String literal specifying the relative path to the HAPL file
+- **function_name**: Specific function to import directly into namespace
+- **Scope**: Imported function becomes available directly without module prefix
 
 **Public Declaration**: `pub`
 
@@ -22,10 +29,16 @@ Imported files can expose public abstractions (functions) or entire modules that
 
 ## Syntax
 
-### Basic Import Syntax
+### Module Import Syntax
 
 ```hapl
-@include("path/to/file")
+abstraction ModuleName of module from "path/to/file"
+```
+
+### Simple Import Syntax (Direct Function Import)
+
+```hapl
+from "path/to/file" use function_name
 ```
 
 ### Public Declaration Syntax
@@ -47,11 +60,11 @@ pub module module_name
 # Direct usage (simple import)
 value |> imported_function
 
-# Module access
+# Module access with dot notation
 ModuleName.function_name
 
-# Assigning to local binding
-abstraction LocalName of module = @include("path")
+# Pipeline usage
+value |> ModuleName.function_name
 ```
 
 ## Examples
@@ -66,7 +79,7 @@ pub abstraction add of lambda a of Int, b of Int:
 
 ```hapl
 # main.hapl
-@include("lib/math_util")
+from "lib/math_util" use add
 
 2 |> 3 |> add => (printf <| "Sum of 2+3 is %i")
 ```
@@ -84,7 +97,7 @@ pub module math_util
 
 ```hapl
 # main.hapl
-abstraction MathUtil of module = @include("lib/math_util")
+abstraction MathUtil of module from "lib/math_util"
 
 2 |> 3 |> MathUtil.add => (printf <| "Sum of 2+3 is %i")
 ```
@@ -108,7 +121,7 @@ pub module math_util
 
 ```hapl
 # main.hapl
-abstraction Math of module = @include("lib/math_util")
+abstraction Math of module from "lib/math_util"
 
 10 |> 5 |> Math.add => (printf <| "10 + 5 = %i")
 10 |> 5 |> Math.subtract => (printf <| "10 - 5 = %i")
@@ -129,7 +142,7 @@ pub module string_util
 
 ```hapl
 # main.hapl
-abstraction StrUtil of module = @include("lib/utils/string_util")
+abstraction StrUtil of module from "lib/utils/string_util"
 
 "Hello" |> " World" |> StrUtil.concat => (printf <| "%s")
 "Hello" |> StrUtil.length => (printf <| "Length: %i")
@@ -146,12 +159,12 @@ abstraction internal_validate of lambda n of Int:
 # Public interface
 pub module calculator
     | abstraction safe_divide of lambda a of Int, b of Int:
-        internal_validate(b) ? (a / b) : 0
+        if internal_validate(b) then (a / b) else 0
 ```
 
 ```hapl
 # main.hapl
-abstraction Calc of module = @include("lib/calculator")
+abstraction Calc of module from "lib/calculator"
 
 # This works
 10 |> 2 |> Calc.safe_divide => (printf <| "Result: %i")
@@ -160,13 +173,61 @@ abstraction Calc of module = @include("lib/calculator")
 # 5 |> internal_validate
 ```
 
+### Multiple Imports
+
+```hapl
+# main.hapl
+# Import entire modules
+abstraction Math of module from "lib/math_util"
+abstraction Strings of module from "lib/string_util"
+
+# Import specific functions directly
+from "lib/validators" use validate_email
+from "lib/formatters" use format_currency
+
+# Use them together
+"user@example.com" 
+    |> validate_email 
+    |> (printf <| "Valid: %b")
+
+1234.56 
+    |> format_currency 
+    |> (printf <| "Price: %s")
+
+10 |> 5 |> Math.add => (printf <| "Sum: %i")
+```
+
+### Result Types with Imported Modules
+
+```hapl
+# lib/math_util.hapl
+pub module math_util
+    | abstraction divide of lambda a of Int, b of Int -> Result[Int, String]:
+        if b == 0 
+            then Err("Division by zero")
+            else Ok(a / b)
+```
+
+```hapl
+# main.hapl
+abstraction Math of module from "lib/math_util"
+
+abstraction result of Result[Int, String] = 10 |> 2 |> Math.divide
+
+match result:
+    | Ok(value) -> value |> (printf <| "Result: %i")
+    | Err(msg) -> msg |> (printf <| "Error: %s")
+```
+
+**Explanation**: `Ok` and `Err` are type constructors for the `Result` sum type. They follow PascalCase naming convention (like type constructors in Rust and Haskell) to distinguish them from regular functions. No special symbols needed.
+
 ## Compiler Guarantees
 
 1. **Compile-time Resolution**: All imports are resolved at compile time. Missing files or circular dependencies result in compilation errors, not runtime failures.
 
 2. **Type Safety**: Imported functions maintain full type information. The compiler verifies type compatibility across module boundaries.
 
-3. **No Runtime Overhead**: The `@include` directive is a compile-time construct. There is no runtime cost for importing or accessing module functions.
+3. **No Runtime Overhead**: Module imports are compile-time constructs. There is no runtime cost for importing or accessing module functions.
 
 4. **Namespace Isolation**: Private abstractions (those without `pub`) are not accessible to importing modules, ensuring proper encapsulation.
 
@@ -176,14 +237,32 @@ abstraction Calc of module = @include("lib/calculator")
 
 7. **Single Definition Rule**: Each imported module is guaranteed to be included exactly once, even if multiple files import it.
 
+8. **Semantic Consistency**: Imported modules are proper abstractions - they follow the same rules as all other HAPL abstractions, with no special compiler directives.
+
+## Design Philosophy
+
+HAPL's import system reflects its core principle that **everything is an abstraction**:
+
+- **No Magic Symbols**: Instead of special directives like `@include`, HAPL uses natural language constructs (`module from` and `from...use`)
+- **Consistent Syntax**: Module imports follow the same pattern as all other abstraction declarations
+- **Type Constructors**: Variants like `Ok` and `Err` are regular type constructors, not special compiler constructs
+- **Explicit and Clear**: The syntax makes it immediately obvious what you're importing and how you'll access it
+- **Two Import Styles**: 
+  - `abstraction Name of module from "path"` for organized module imports
+  - `from "path" use function` for direct function imports (like Python's `from...import`)
+
+This design ensures that HAPL's import system is both powerful and semantically transparent - there's no "magic" happening behind the scenes.
+
 ## Summary
 
 HAPL's import system provides a clean and type-safe way to organize code across multiple files. Key features include:
 
-- **Simple imports** for directly accessing individual functions
-- **Module imports** for organized collections of related functions
+- **Semantic imports** using `abstraction Name of module from "path"` syntax
+- **Simple imports** using `from "path" use function_name` for direct access
+- **Module-based organization** for collections of related functions
 - **Public/private control** through the `pub` keyword
 - **Compile-time guarantees** for type safety and dependency resolution
 - **Zero runtime overhead** with full optimization across module boundaries
+- **No special symbols** - everything follows HAPL's abstraction-first philosophy
 
-The import system encourages modular design while maintaining HAPL's core principles of clarity, type safety, and performance.
+The import system encourages modular design while maintaining HAPL's core principles of semantic clarity, type safety, and performance.
