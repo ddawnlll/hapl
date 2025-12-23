@@ -222,3 +222,4 @@ bind abstraction withdraw : (Account, Amount) -> Account of
 - Runtime checks for dynamic constraints
 - Part of Design by Contract pattern
 
+
