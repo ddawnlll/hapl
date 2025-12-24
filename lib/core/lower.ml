@@ -69,6 +69,7 @@ let rec lower_type_expr (te : Core.type_expr) : H.hir_type =
   | Core.TyString -> H.HirSlice H.HirU8
   | Core.TyBool -> H.HirBool
   | Core.TyUnit -> H.HirVoid
+  | Core.TyAny -> H.HirStruct "anytype"  (* Maps to Zig's anytype *)
   | Core.TyIdent name -> lower_type_name name
   | Core.TyVar' name -> H.HirStruct name  (* Type variable as struct *)
   | Core.TyArrow (param, ret) ->

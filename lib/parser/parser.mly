@@ -356,6 +356,7 @@ type_primary:
          | "Float" -> TyFloat
          | "String" -> TyString 
          | "Bool" -> TyBool
+         | "Any" -> TyAny
          | _ -> TyIdent name) }
   | FORALL vars = separated_nonempty_list(COMMA, TYPE_IDENT) DOT t = type_expr
     { loc $startpos $endpos (TyForall (List.map (fun name -> { tp_name = name; tp_constraints = [] }) vars, t)) }

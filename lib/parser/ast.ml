@@ -96,6 +96,7 @@ and type_expr_desc =
   | TyString
   | TyBool
   | TyUnit
+  | TyAny                                       (** Any type: maps to Zig anytype *)
   | TyIdent of string                           (** User-defined type *)
   | TyVar of string                             (** Type variable: 'a *)
   | TyArrow of type_expr * type_expr            (** Function type: Int -> String *)

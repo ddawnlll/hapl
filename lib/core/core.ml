@@ -55,6 +55,7 @@ and type_expr_desc =
   | TyString
   | TyBool
   | TyUnit
+  | TyAny
   | TyIdent of string
   | TyVar' of string                             (* TyVar conflicts with sem_ty *)
   | TyArrow of type_expr * type_expr

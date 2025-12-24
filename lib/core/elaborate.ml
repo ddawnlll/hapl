@@ -30,6 +30,7 @@ let rec elaborate_type_expr (ty : Parsed.type_expr) : Core.type_expr =
     | Parsed.TyString -> Core.TyString
     | Parsed.TyBool -> Core.TyBool
     | Parsed.TyUnit -> Core.TyUnit
+    | Parsed.TyAny -> Core.TyAny
     | Parsed.TyIdent s -> Core.TyIdent s
     | Parsed.TyVar s -> Core.TyVar' s
     | Parsed.TyArrow (t1, t2) -> 
