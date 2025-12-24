@@ -122,7 +122,9 @@ type zig_decl =
 and extern_import = {
   ext_name: string;              (** HAPL function name *)
   ext_visibility: zig_visibility;
-  ext_zig_path: string;          (** e.g., "std.mem.copy" *)
+  ext_zig_path: string;          (** e.g., "std.mem.copy" or "@max" *)
+  ext_params: fn_param list;     (** Parameters for wrapper function generation *)
+  ext_return_type: zig_type;     (** Return type for wrapper function generation *)
 }
 
 and fn_decl = {

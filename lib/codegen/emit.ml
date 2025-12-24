@@ -257,16 +257,30 @@ let emit_enum_decl e =
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
 let emit_extern_import ei =
-  (* Generate: pub const name = @import("std").path.to.fn; 
-     or if path is just a name: pub const name = std.name; *)
   let vis = emit_visibility ei.ext_visibility in
   let path = ei.ext_zig_path in
   let name = ei.ext_name in
-  (* If path equals name, it means no explicit path was given - this is a declaration
-     that the function should exist externally. We emit a comment instead. *)
+  
+  (* If path equals name, it means no explicit path was given *)
   if path = name then
     Printf.sprintf "// extern: %s (no explicit path)\n" name
+  (* Check if path starts with "@" - these are Zig builtins that need wrapper functions *)
+  else if String.length path > 0 && path.[0] = '@' then begin
+    (* Generate wrapper function for builtin *)
+    (* e.g., @max -> pub inline fn max(a: i64, b: i64) i64 { return @max(a, b); } *)
+    let builtin_name = String.sub path 1 (String.length path - 1) in
+    let inline_str = "inline " in
+    let escaped_name = escape_ident name in
+    let params_str = String.concat ", " (List.map emit_fn_param ei.ext_params) in
+    let arg_names = List.map (fun p -> p.param_name) ei.ext_params in
+    let args_str = String.concat ", " arg_names in
+    let ret_type = emit_type ei.ext_return_type in
+    let body = Printf.sprintf "return @%s(%s);" builtin_name args_str in
+    Printf.sprintf "%s%sfn %s(%s) %s {\n    %s\n}\n" 
+      vis inline_str escaped_name params_str ret_type body
+  end
   else
+    (* Standard library or other imports - generate const alias *)
     let import_expr = 
       (* Check if path starts with "std." *)
       if String.length path >= 4 && String.sub path 0 4 = "std." then
