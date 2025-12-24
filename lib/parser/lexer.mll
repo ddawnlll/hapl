@@ -38,6 +38,7 @@
     let type_keywords = Hashtbl.create 8
     let () = List.iter (fun (k, v) -> Hashtbl.add type_keywords k v) [
       ("Module", MODULE);
+      ("Any", TYPE_IDENT "Any");  (* Any type for Zig anytype interop *)
     ]
 
     let lookup_type_ident s =
