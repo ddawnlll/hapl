@@ -117,6 +117,23 @@ let lower_type_opt = function
   | Some te -> lower_type_expr te
   | None -> H.HirAnytype
 
+(* Infer return type from parameters - for lambdas without explicit return type *)
+let infer_return_type_from_params (params : H.hir_fn_param list) (ret_ty : Core.type_expr option) : H.hir_type =
+  match ret_ty with
+  | Some te -> lower_type_expr te
+  | None ->
+      (* If all params have the same type, use that as return type 
+         This is a simple heuristic for arithmetic operations *)
+      match params with
+      | [] -> H.HirVoid
+      | first :: rest ->
+          let first_type = first.H.param_type in
+          if List.for_all (fun p -> p.H.param_type = first_type) rest then
+            first_type
+          else 
+            (* Different types - default to first param type for now *)
+            first_type
+
 (* --------------------------------------------------------------------------- *)
 (* Literal Lowering                                                            *)
 (* --------------------------------------------------------------------------- *)
@@ -412,7 +429,7 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
         (* Lambda → inline function *)
         let params = List.map lower_param la.params in
         let renames = build_param_renames la.params in
-        let ret_type = lower_type_opt la.ret_ty in
+        let ret_type = infer_return_type_from_params params la.ret_ty in
         let body_expr = lower_expr ~renames la.body in
         ctx.decls <- H.HirFnDecl {
           name;
@@ -427,7 +444,7 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
         (* Function → regular function *)
         let params = List.map lower_param fa.params in
         let renames = build_param_renames fa.params in
-        let ret_type = lower_type_opt fa.ret_ty in
+        let ret_type = infer_return_type_from_params params fa.ret_ty in
         let body_stmts = List.filter_map (lower_block_line ~renames) fa.body in
         (* For void functions with empty body, add explicit return *)
         let final_body = if body_stmts = [] && ret_type = H.HirVoid then
