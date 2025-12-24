@@ -326,6 +326,7 @@ let pp_abstraction_rhs = function
   | Core.CAbstBidirectional _ -> "<-> ..."
   | Core.CAbstExternalFn _ -> "external function(...)"
   | Core.CAbstModule path -> Printf.sprintf "Module from \"%s\"" path
+  | Core.CAbstExpr e -> Printf.sprintf "expr: %s" (pp_core_expr e)
 
 let pp_top_level = function
   | Core.TopAbstraction (_, ad) ->
