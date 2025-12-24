@@ -481,6 +481,16 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
     | Core.CAbstModule path ->
         (* Module import: abstraction Math of Module from "module" *)
         ctx.decls <- H.HirImport { name; path } :: ctx.decls
+    | Core.CAbstExpr e ->
+        (* Expression abstraction: abstraction result of Math.add(10, 5) *)
+        let value_expr = lower_expr e in
+        ctx.decls <- H.HirConstDecl {
+          name; 
+          visibility = H.HirPub;
+          typ = None;  (* Type inferred from expression *)
+          value = value_expr;
+          is_comptime = false;
+        } :: ctx.decls
   end
 
 (* --------------------------------------------------------------------------- *)

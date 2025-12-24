@@ -593,6 +593,11 @@ and infer_abstraction_decl (ctx : Ctx.t) (ad : Core.abstraction_decl) : Ctx.t =
   | Core.CAbstModule path ->
       (* Module import - bind the name to a module type *)
       Ctx.bind ad.abst_name (Ty.TNamed ("Module:" ^ path)) ctx
+  | Core.CAbstExpr e ->
+      (* Expression abstraction - infer type from expression *)
+      match infer_expr ctx e with
+      | Ok (ty, _) -> Ctx.bind ad.abst_name ty ctx
+      | Error _ -> Ctx.bind ad.abst_name Ty.TUnknown ctx
 
 (** Infer types for a top-level item *)
 let infer_top_level (ctx : Ctx.t) (item : Core.top_level_item) : Ctx.t =

@@ -273,6 +273,7 @@ and abstraction_rhs =
       ret_ty : type_expr option;
     }
   | CAbstModule of string                       (** Module import path *)
+  | CAbstExpr of expr                           (** Expression abstraction *)
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Abstraction Declaration (binder for top-level abstractions)                 *)

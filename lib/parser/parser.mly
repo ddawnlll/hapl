@@ -175,6 +175,17 @@ abstraction_decl:
 
 (* Regular abstraction RHS - requires implementation/body *)
 abstraction_rhs:
+  (* Expression-based abstraction: Math.add(10, 5) or Mod.func(...) *)
+  | obj = TYPE_IDENT DOT member = any_ident LPAREN args = separated_list(COMMA, expr) RPAREN
+    { let obj_expr = mk_expr (ETypeIdent obj) $startpos(obj) $endpos(obj) in
+      let access_expr = mk_expr (EMemberAccess (obj_expr, member)) $startpos(obj) $endpos(member) in
+      let call_expr = mk_expr (ECall (access_expr, args)) $startpos $endpos in
+      AbstExpr call_expr }
+  (* Expression-based abstraction: Math.value (just member access, no call) *)
+  | obj = TYPE_IDENT DOT member = any_ident
+    { let obj_expr = mk_expr (ETypeIdent obj) $startpos(obj) $endpos(obj) in
+      let access_expr = mk_expr (EMemberAccess (obj_expr, member)) $startpos $endpos in
+      AbstExpr access_expr }
   | ta = type_abstraction { AbstType ta }
   | la = lambda_abstraction { AbstLambda la }
   | fa = function_abstraction { AbstFunction fa }
@@ -517,9 +528,9 @@ unary_expr:
 postfix_expr:
   | e = postfix_expr LPAREN args = separated_list(COMMA, expr) RPAREN
     { mk_expr (ECall (e, args)) $startpos $endpos }
-  | e = postfix_expr ARROW name = IDENT
+  | e = postfix_expr ARROW name = any_ident
     { mk_expr (EMemberAccess (e, name)) $startpos $endpos }
-  | e = postfix_expr DOT name = IDENT
+  | e = postfix_expr DOT name = any_ident
     { mk_expr (EMemberAccess (e, name)) $startpos $endpos }
   | e = postfix_expr LBRACKET idx = expr RBRACKET
     { mk_expr (ESubscript (e, idx)) $startpos $endpos }
