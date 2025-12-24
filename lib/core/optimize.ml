@@ -352,6 +352,7 @@ and fold_abstraction stats env (ad : Core.abstraction_decl) : Core.abstraction_d
           bt_backward = fold_expr stats env bt.bt_backward;
         })
     | Core.CAbstExternalFn _ as ext -> ext  (* External functions have no body to optimize *)
+    | Core.CAbstModule _ as mod_ -> mod_    (* Module imports have no body to optimize *)
   in
   { ad with abst_rhs = rhs }
 

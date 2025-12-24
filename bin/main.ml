@@ -144,17 +144,64 @@ let print_summary ~quiet =
 (* Zig Compilation                                                             *)
 (* --------------------------------------------------------------------------- *)
 
-let write_temp_zig zig_code =
-  let temp_file = Filename.temp_file "hapl_" ".zig" in
-  let oc = open_out temp_file in
+(* _haplbuild folder management *)
+let ensure_build_dir source_file =
+  let source_dir = Filename.dirname source_file in
+  let build_dir = Filename.concat source_dir "_haplbuild" in
+  if not (Sys.file_exists build_dir) then
+    Unix.mkdir build_dir 0o755;
+  build_dir
+
+let write_zig_to_build ~build_dir ~name zig_code =
+  let zig_path = Filename.concat build_dir (name ^ ".zig") in
+  let oc = open_out zig_path in
   output_string oc zig_code;
   close_out oc;
-  temp_file
+  zig_path
 
-let compile_with_zig ~quiet zig_source output_path =
-  let temp_zig = write_temp_zig zig_source in
+(* Collect module imports from Core AST *)
+let collect_module_imports (program : Core.top_level_item list) : (string * string) list =
+  List.filter_map (function
+    | Core.TopAbstraction (_, { abst_name; abst_rhs = Core.CAbstModule path; _ }) ->
+        Some (abst_name, path)
+    | _ -> None
+  ) program
+
+(* Compile a single module and write to build folder *)
+let compile_module ~quiet ~build_dir ~source_dir module_path =
+  let hapl_path = Filename.concat source_dir (module_path ^ ".hapl") in
+  if not (Sys.file_exists hapl_path) then begin
+    Printf.eprintf "error: module '%s' not found at %s\n" module_path hapl_path;
+    exit 1
+  end;
+  if not quiet then Printf.printf "  → Compiling module: %s\n%!" module_path;
+  let ic = open_in hapl_path in
+  let source = really_input_string ic (in_channel_length ic) in
+  close_in ic;
+  let lexbuf = Lexing.from_string source in
+  lexbuf.lex_curr_p <- { lexbuf.lex_curr_p with pos_fname = hapl_path };
+  (* Parse with error handling *)
+  let parsed = 
+    try Parser.program Lexer.token lexbuf 
+    with Parser.Error ->
+      let pos = lexbuf.Lexing.lex_curr_p in
+      let line = pos.Lexing.pos_lnum in
+      let col = pos.Lexing.pos_cnum - pos.Lexing.pos_bol in
+      let token = Lexing.lexeme lexbuf in
+      Printf.eprintf "error: parse error in module '%s'\n" module_path;
+      Printf.eprintf "  --> %s:%d:%d\n" hapl_path line col;
+      Printf.eprintf "  unexpected token: %s\n" token;
+      exit 1
+  in
+  let core_ast = Elaborate.elaborate_program parsed in
+  let hir = Lower.lower_program core_ast in
+  let zig_ast = Translate.translate_module hir in
+  let zig_code = Emit.emit_module zig_ast in
+  ignore (write_zig_to_build ~build_dir ~name:module_path zig_code)
+
+let compile_with_zig ~quiet zig_path output_path =
   step_start_msg ~quiet "Compile Zig";
-  let cmd = Printf.sprintf "zig build-exe %s -femit-bin=%s 2>&1" temp_zig output_path in
+  let cmd = Printf.sprintf "zig build-exe %s -femit-bin=%s 2>&1" zig_path output_path in
   let ic = Unix.open_process_in cmd in
   let output = Buffer.create 256 in
   begin try
@@ -165,7 +212,6 @@ let compile_with_zig ~quiet zig_source output_path =
   with End_of_file -> ()
   end;
   let status = Unix.close_process_in ic in
-  Sys.remove temp_zig;
   match status with
   | Unix.WEXITED 0 -> 
       step_done ~quiet "Compile Zig";
@@ -279,6 +325,7 @@ let pp_abstraction_rhs = function
   | Core.CAbstTypeDef _ -> "type which ..."
   | Core.CAbstBidirectional _ -> "<-> ..."
   | Core.CAbstExternalFn _ -> "external function(...)"
+  | Core.CAbstModule path -> Printf.sprintf "Module from \"%s\"" path
 
 let pp_top_level = function
   | Core.TopAbstraction (_, ad) ->
@@ -309,8 +356,12 @@ let pp_top_level = function
       Printf.printf "bind %s = %s\n"
         (pp_pattern b.bind_pattern)
         (pp_core_expr b.bind_rhs)
-  | Core.TopImport { imp_module; _ } -> 
-      Printf.printf "import %s\n" imp_module
+  | Core.TopImport { imp_kind; _ } -> 
+      let desc = match imp_kind with
+        | Core.ImpModule (name, path) -> Printf.sprintf "Module %s from \"%s\"" name path
+        | Core.ImpFrom (path, fn) -> Printf.sprintf "from \"%s\" use %s" path fn
+      in
+      Printf.printf "import %s\n" desc
   | Core.TopExport names -> 
       Printf.printf "export %s\n" (String.concat ", " names)
 
@@ -390,6 +441,129 @@ let parse_source filename source =
 
 let compile config filename source =
   let quiet = config.quiet || config.emit_zig in
+  
+  (* Dump tokens if requested *)
+  if config.dump_tokens then begin
+    Printf.printf "=== Tokens for %s ===\n" filename;
+    let lexbuf = Lexing.from_string source in
+    lexbuf.lex_curr_p <- { lexbuf.lex_curr_p with pos_fname = filename };
+    let rec dump_all () =
+      let tok = Lexer.token lexbuf in
+      let pos = lexbuf.lex_curr_p in
+      Printf.printf "%d:%d %s\n" pos.pos_lnum (pos.pos_cnum - pos.pos_bol) (
+        match tok with
+        | Parser.ABSTRACTION -> "ABSTRACTION"
+        | Parser.ABSTRACTS -> "ABSTRACTS"
+        | Parser.OF -> "OF"
+        | Parser.WHICH -> "WHICH"
+        | Parser.WITH -> "WITH"
+        | Parser.BIND -> "BIND"
+        | Parser.LAMBDA -> "LAMBDA"
+        | Parser.FUNCTION -> "FUNCTION"
+        | Parser.TYPE -> "TYPE"
+        | Parser.EXTERNAL -> "EXTERNAL"
+        | Parser.MATCH -> "MATCH"
+        | Parser.WHEN -> "WHEN"
+        | Parser.IF -> "IF"
+        | Parser.THEN -> "THEN"
+        | Parser.ELSE -> "ELSE"
+        | Parser.FORALL -> "FORALL"
+        | Parser.LOOP -> "LOOP"
+        | Parser.WHILE -> "WHILE"
+        | Parser.FOR -> "FOR"
+        | Parser.IN -> "IN"
+        | Parser.BREAK -> "BREAK"
+        | Parser.CONTINUE -> "CONTINUE"
+        | Parser.RETURN -> "RETURN"
+        | Parser.ENSURES -> "ENSURES"
+        | Parser.REQUIRES -> "REQUIRES"
+        | Parser.STATIC -> "STATIC"
+        | Parser.CONST -> "CONST"
+        | Parser.MODULE -> "MODULE"
+        | Parser.FROM -> "FROM"
+        | Parser.USE -> "USE"
+        | Parser.PUB -> "PUB"
+        | Parser.TRUE -> "TRUE"
+        | Parser.FALSE -> "FALSE"
+        | Parser.NULL -> "NULL"
+        | Parser.INT n -> Printf.sprintf "INT(%d)" n
+        | Parser.FLOAT f -> Printf.sprintf "FLOAT(%g)" f
+        | Parser.STRING s -> Printf.sprintf "STRING(%S)" s
+        | Parser.DOC_COMMENT s -> Printf.sprintf "DOC_COMMENT(%S)" s
+        | Parser.IDENT s -> Printf.sprintf "IDENT(%s)" s
+        | Parser.TYPE_IDENT s -> Printf.sprintf "TYPE_IDENT(%s)" s
+        | Parser.PLUS -> "PLUS"
+        | Parser.MINUS -> "MINUS"
+        | Parser.STAR -> "STAR"
+        | Parser.SLASH -> "SLASH"
+        | Parser.PERCENT -> "PERCENT"
+        | Parser.STARSTAR -> "STARSTAR"
+        | Parser.EQEQ -> "EQEQ"
+        | Parser.NE -> "NE"
+        | Parser.LT -> "LT"
+        | Parser.LE -> "LE"
+        | Parser.GT -> "GT"
+        | Parser.GE -> "GE"
+        | Parser.AND -> "AND"
+        | Parser.OR -> "OR"
+        | Parser.NOT -> "NOT"
+        | Parser.AMPERSAND -> "AMPERSAND"
+        | Parser.CARET -> "CARET"
+        | Parser.TILDE -> "TILDE"
+        | Parser.LSHIFT -> "LSHIFT"
+        | Parser.RSHIFT -> "RSHIFT"
+        | Parser.PIPE_RIGHT -> "PIPE_RIGHT"
+        | Parser.PIPE_LEFT -> "PIPE_LEFT"
+        | Parser.PIPE_PRESERVE -> "PIPE_PRESERVE"
+        | Parser.PIPE_PRESERVE_LEFT -> "PIPE_PRESERVE_LEFT"
+        | Parser.PIPE_ENHANCE -> "PIPE_ENHANCE"
+        | Parser.PIPE_ENHANCE_LEFT -> "PIPE_ENHANCE_LEFT"
+        | Parser.PIPE_CONVERT -> "PIPE_CONVERT"
+        | Parser.PIPE_CONVERT_LEFT -> "PIPE_CONVERT_LEFT"
+        | Parser.PIPE_MUTATE -> "PIPE_MUTATE"
+        | Parser.PIPE_MUTATE_LEFT -> "PIPE_MUTATE_LEFT"
+        | Parser.BIDIRECTIONAL -> "BIDIRECTIONAL"
+        | Parser.EQ -> "EQ"
+        | Parser.PLUS_EQ -> "PLUS_EQ"
+        | Parser.MINUS_EQ -> "MINUS_EQ"
+        | Parser.STAR_EQ -> "STAR_EQ"
+        | Parser.SLASH_EQ -> "SLASH_EQ"
+        | Parser.PERCENT_EQ -> "PERCENT_EQ"
+        | Parser.EQ_PLUS -> "EQ_PLUS"
+        | Parser.EQ_MINUS -> "EQ_MINUS"
+        | Parser.EQ_STAR -> "EQ_STAR"
+        | Parser.EQ_SLASH -> "EQ_SLASH"
+        | Parser.EQ_PERCENT -> "EQ_PERCENT"
+        | Parser.AMPERSAND_EQ -> "AMPERSAND_EQ"
+        | Parser.CARET_EQ -> "CARET_EQ"
+        | Parser.TILDE_EQ -> "TILDE_EQ"
+        | Parser.LSHIFT_EQ -> "LSHIFT_EQ"
+        | Parser.RSHIFT_EQ -> "RSHIFT_EQ"
+        | Parser.PIPE_EQ -> "PIPE_EQ"
+        | Parser.LPAREN -> "LPAREN"
+        | Parser.RPAREN -> "RPAREN"
+        | Parser.LBRACKET -> "LBRACKET"
+        | Parser.RBRACKET -> "RBRACKET"
+        | Parser.LBRACE -> "LBRACE"
+        | Parser.RBRACE -> "RBRACE"
+        | Parser.COMMA -> "COMMA"
+        | Parser.SEMICOLON -> "SEMICOLON"
+        | Parser.COLON -> "COLON"
+        | Parser.PIPE -> "PIPE"
+        | Parser.DOT -> "DOT"
+        | Parser.AT -> "AT"
+        | Parser.ARROW -> "ARROW"
+        | Parser.ARROW_LEFT -> "ARROW_LEFT"
+        | Parser.FAT_ARROW -> "FAT_ARROW"
+        | Parser.UNDERSCORE -> "UNDERSCORE"
+        | Parser.NEWLINE -> "NEWLINE"
+        | Parser.EOF -> "EOF"
+      );
+      if tok <> Parser.EOF then dump_all ()
+    in
+    dump_all ();
+    Printf.printf "=== End Tokens ===\n\n"
+  end;
   
   (* Step 1: Parse *)
   step_start_msg ~quiet "Parse";
@@ -495,8 +669,8 @@ let compile config filename source =
             Printf.printf "enum %s { %d variants }\n" name (List.length variants)
         | Hir.HirGlobalVar { name; typ; _ } ->
             Printf.printf "var %s: %s\n" name (Hir.type_to_string typ)
-        | Hir.HirImport path ->
-            Printf.printf "import \"%s\"\n" path
+        | Hir.HirImport { name; path } ->
+            Printf.printf "import %s from \"%s\"\n" name path
         | Hir.HirComment c ->
             Printf.printf "// %s\n" c
         | Hir.HirExternFnDecl { name; zig_path; params; return_type; _ } ->
@@ -736,6 +910,11 @@ let () =
         | None -> derive_output_name filename
       in
       
+      (* Create _haplbuild folder and write Zig code there *)
+      let build_dir = ensure_build_dir filename in
+      let source_dir = Filename.dirname filename in
+      let base_name = Filename.remove_extension (Filename.basename filename) in
+      
       (* Generate Zig code for compilation *)
       let source = read_file filename in
       let lexbuf = Lexing.from_string source in
@@ -746,11 +925,25 @@ let () =
         if config.optimize then (Optimize.optimize core_ast).Optimize.program
         else core_ast
       in
+      
+      (* Compile imported modules first *)
+      let module_imports = collect_module_imports optimized in
+      if List.length module_imports > 0 && not quiet then
+        Printf.printf "  Compiling %d module(s)...\n%!" (List.length module_imports);
+      List.iter (fun (_name, path) ->
+        compile_module ~quiet ~build_dir ~source_dir path
+      ) module_imports;
+      
       let hir = Lower.lower_program optimized in
       let zig_ast = Translate.translate_module hir in
       let zig_code = Emit.emit_module zig_ast in
       
-      match compile_with_zig ~quiet zig_code output_name with
+      (* Write Zig to _haplbuild folder *)
+      let zig_path = write_zig_to_build ~build_dir ~name:base_name zig_code in
+      if config.debug then Printf.eprintf "[DEBUG] Wrote Zig to %s\n%!" zig_path;
+      
+      (* Compile with Zig from build folder *)
+      match compile_with_zig ~quiet zig_path output_name with
       | Ok output_path ->
           print_summary ~quiet;
           if config.run_after_compile then begin

@@ -334,10 +334,10 @@ let translate_decl = function
   | H.HirGlobalVar { name; visibility = _; typ = _; init = _ } ->
       (* Global mutable vars should go in main() - emit comment *)
       Z.ZigComment (Printf.sprintf "TODO: global var %s should be in main()" name)
-  | H.HirImport path ->
-      (* Import as const std = @import("std"); *)
+  | H.HirImport { name; path } ->
+      (* Module import: const Name = @import("path.zig"); *)
       Z.ZigConstDecl {
-        Z.const_name = path;
+        Z.const_name = name;
         Z.const_visibility = Z.ZigPrivate;
         Z.const_type = None;
         Z.const_value = Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit (path ^ ".zig"))]);

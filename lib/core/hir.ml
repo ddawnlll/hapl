@@ -171,7 +171,7 @@ type hir_decl =
       typ: hir_type;
       init: hir_expr option;
     }
-  | HirImport of string
+  | HirImport of { name: string; path: string }  (** Module import: name = @import(path) *)
   | HirComment of string
   | HirExternFnDecl of {
       name: string;

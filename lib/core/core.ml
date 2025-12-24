@@ -272,6 +272,7 @@ and abstraction_rhs =
       params : param list;
       ret_ty : type_expr option;
     }
+  | CAbstModule of string                       (** Module import path *)
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Abstraction Declaration (binder for top-level abstractions)                 *)
@@ -317,15 +318,21 @@ and type_decl = {
 }
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
+(* ─────────────────────────────────────────────────────────────────────────── *)
 (* Module System                                                               *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
+
+(** Import kind - matches AST.import_kind *)
+type import_kind =
+  | ImpModule of string * string          (** local_name, path *)
+  | ImpFrom of string * string            (** path, function_name *)
 
 type import_item =
   | ImportName of string
   | ImportAlias of string * string
 
 type import_decl = {
-  imp_module : string;
+  imp_kind : import_kind;
   imp_items : import_item list option;
 }
 

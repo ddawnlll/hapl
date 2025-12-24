@@ -372,6 +372,8 @@ and elaborate_abstraction_rhs (rhs : Parsed.abstraction_rhs) : Core.abstraction_
         params = List.map elaborate_param ext.ext_params;
         ret_ty = Option.map elaborate_type_expr ext.ext_return_type;
       }
+  | Parsed.AbstModule path ->
+      Core.CAbstModule path
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Abstraction Declaration Elaboration                                         *)
@@ -414,8 +416,13 @@ let elaborate_import_item (ii : Parsed.import_item) : Core.import_item =
   | Parsed.ImportName n -> Core.ImportName n
   | Parsed.ImportAlias (a, b) -> Core.ImportAlias (a, b)
 
+let elaborate_import_kind (ik : Parsed.import_kind) : Core.import_kind =
+  match ik with
+  | Parsed.ImpModule (name, path) -> Core.ImpModule (name, path)
+  | Parsed.ImpFrom (path, fn) -> Core.ImpFrom (path, fn)
+
 let elaborate_import_decl (id : Parsed.import_decl) : Core.import_decl =
-  { Core.imp_module = id.imp_module;
+  { Core.imp_kind = elaborate_import_kind id.imp_kind;
     Core.imp_items = Option.map (List.map elaborate_import_item) id.imp_items }
 
 (* ─────────────────────────────────────────────────────────────────────────── *)

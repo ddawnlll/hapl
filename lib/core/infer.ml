@@ -589,6 +589,10 @@ and infer_abstraction_decl (ctx : Ctx.t) (ad : Core.abstraction_decl) : Ctx.t =
       let ret_ty = Ty.fresh_tvar () in  (* TODO: convert ret_ty type_expr *)
       let fn_ty = List.fold_right (fun p r -> Ty.TArrow (p, r)) param_tys ret_ty in
       Ctx.bind ad.abst_name fn_ty ctx
+  
+  | Core.CAbstModule path ->
+      (* Module import - bind the name to a module type *)
+      Ctx.bind ad.abst_name (Ty.TNamed ("Module:" ^ path)) ctx
 
 (** Infer types for a top-level item *)
 let infer_top_level (ctx : Ctx.t) (item : Core.top_level_item) : Ctx.t =

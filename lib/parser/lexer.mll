@@ -25,12 +25,25 @@
       ("return", RETURN); ("ensures", ENSURES); ("requires", REQUIRES);
       ("static", STATIC); ("const", CONST);
       ("true", TRUE); ("false", FALSE); ("null", NULL);
+      (* Module system keywords *)
+      ("module", MODULE); ("from", FROM); ("use", USE); ("pub", PUB);
     ]
 
     let lookup_ident s =
       match Hashtbl.find_opt keywords s with
       | Some tok -> tok
       | None -> IDENT s
+
+    (* Type-level keywords (uppercase) *)
+    let type_keywords = Hashtbl.create 8
+    let () = List.iter (fun (k, v) -> Hashtbl.add type_keywords k v) [
+      ("Module", MODULE);
+    ]
+
+    let lookup_type_ident s =
+      match Hashtbl.find_opt type_keywords s with
+      | Some tok -> tok
+      | None -> TYPE_IDENT s
   }
 
   (* ─────────────────────────────────────────────────────────────────────────── *)
@@ -187,7 +200,7 @@
     (* ───────────────────────────────────────────────────────────────────────── *)
     (* Identifiers and keywords                                                  *)
     (* ───────────────────────────────────────────────────────────────────────── *)
-    | type_ident as id  { TYPE_IDENT id }  (* Uppercase identifiers *)
+    | type_ident as id  { lookup_type_ident id }  (* Uppercase identifiers + type keywords *)
     | ident as id       { lookup_ident id }  (* Lowercase + keywords *)
     
     (* ───────────────────────────────────────────────────────────────────────── *)

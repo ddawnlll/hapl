@@ -107,6 +107,11 @@ let token_to_string = function
   | Parser.FAT_ARROW -> "FAT_ARROW"
   | Parser.UNDERSCORE -> "UNDERSCORE"
   | Parser.NEWLINE -> "NEWLINE"
+  (* Module system *)
+  | Parser.MODULE -> "MODULE"
+  | Parser.FROM -> "FROM"
+  | Parser.USE -> "USE"
+  | Parser.PUB -> "PUB"
   | Parser.EOF -> "EOF"
 
 (** Tokenize string and print all tokens *)

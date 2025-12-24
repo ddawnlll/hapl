@@ -461,6 +461,9 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
     | Core.CAbstExternalFn _ ->
         (* External function without is_external flag - shouldn't happen but handle gracefully *)
         ctx.decls <- H.HirComment (Printf.sprintf "WARNING: external fn %s without external flag" name) :: ctx.decls
+    | Core.CAbstModule path ->
+        (* Module import: abstraction Math of Module from "module" *)
+        ctx.decls <- H.HirImport { name; path } :: ctx.decls
   end
 
 (* --------------------------------------------------------------------------- *)

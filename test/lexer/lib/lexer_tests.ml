@@ -120,6 +120,11 @@ let token_to_string = function
   (* Special *)
   | Parser.UNDERSCORE -> "UNDERSCORE"
   | Parser.NEWLINE -> "NEWLINE"
+  (* Module system *)
+  | Parser.MODULE -> "MODULE"
+  | Parser.FROM -> "FROM"
+  | Parser.USE -> "USE"
+  | Parser.PUB -> "PUB"
   | Parser.EOF -> "EOF"
 
 (** Helper to tokenize a string and return list of tokens *)

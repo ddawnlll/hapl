@@ -27,6 +27,7 @@
 %token MATCH WHEN IF THEN ELSE FORALL
 %token LOOP WHILE FOR IN BREAK CONTINUE RETURN
 %token ENSURES REQUIRES STATIC CONST
+%token MODULE FROM USE PUB
 
 (* Literals *)
 %token <int> INT
@@ -119,12 +120,18 @@ top_level_item:
     { TopAbstraction (Some (unloc a).abst_name, a) }  (* Note: simplified - just passing name not doc *)
   | newlines a = abstraction_decl newlines 
     { TopAbstraction (None, a) }
+  (* Public abstraction: pub abstraction ... - already has Public visibility by default *)
+  | newlines PUB a = abstraction_decl newlines
+    { TopAbstraction (None, a) }
   | DOC_COMMENT newlines t = type_decl newlines 
     { TopType (Some (unloc t).td_name, t) }  (* Note: simplified *)
   | newlines t = type_decl newlines 
     { TopType (None, t) }
   | newlines s = stmt newlines 
     { TopStmt s }
+  (* Simple import: from "lib/math_util" use add *)
+  | newlines FROM path = STRING USE fn = IDENT newlines
+    { TopImport { imp_kind = ImpFrom (path, fn); imp_items = None } }
   ;
 
 newlines:
@@ -176,6 +183,9 @@ abstraction_rhs:
   | COLON ty1 = type_expr BIDIRECTIONAL ty2 = type_expr EQ LBRACE newlines 
     fwd = bidir_arm newlines bwd = bidir_arm newlines RBRACE
     { AbstBidirectional (ty1, ty2, { bt_forward = fwd; bt_backward = bwd }) }
+  (* Module import: abstraction Math of Module from "module.hapl" *)
+  | MODULE FROM path = STRING
+    { AbstModule path }
   ;
 
 (* External abstraction RHS - signature only, no body *)
@@ -508,6 +518,8 @@ postfix_expr:
   | e = postfix_expr LPAREN args = separated_list(COMMA, expr) RPAREN
     { mk_expr (ECall (e, args)) $startpos $endpos }
   | e = postfix_expr ARROW name = IDENT
+    { mk_expr (EMemberAccess (e, name)) $startpos $endpos }
+  | e = postfix_expr DOT name = IDENT
     { mk_expr (EMemberAccess (e, name)) $startpos $endpos }
   | e = postfix_expr LBRACKET idx = expr RBRACKET
     { mk_expr (ESubscript (e, idx)) $startpos $endpos }

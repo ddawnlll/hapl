@@ -258,6 +258,7 @@ and abstraction_rhs =
   | AbstTypeDef of struct_body
   | AbstBidirectional of type_expr * type_expr * bidirectional_transform
   | AbstExternalFn of external_fn_signature     (** External function signature *)
+  | AbstModule of string                        (** Module import: abstraction X of Module from "path" *)
 
 and external_fn_signature = {
   ext_params : param list;
@@ -341,14 +342,21 @@ and variant = {
 (* Module System                                                               *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
+(** Import kind discriminates between the two import syntaxes:
+    - ImpModule: `Module MathUtil of module from "lib/math_util"`
+    - ImpFrom:   `from "lib/math_util" use add` *)
+type import_kind =
+  | ImpModule of string * string          (** local_name, path *)
+  | ImpFrom of string * string            (** path, function_name *)
+
 type import_decl = {
-  imp_module : string;
-  imp_items : import_item list option;          (** None = import all *)
+  imp_kind : import_kind;
+  imp_items : import_item list option;    (** For future: `use {a, b, c}` *)
 }
 
 and import_item = 
   | ImportName of string
-  | ImportAlias of string * string              (** original * alias *)
+  | ImportAlias of string * string        (** original * alias *)
 
 type export_decl = string list
 
