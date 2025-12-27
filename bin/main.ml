@@ -153,7 +153,9 @@ let ensure_build_dir source_file =
   build_dir
 
 let write_zig_to_build ~build_dir ~name zig_code =
-  let zig_path = Filename.concat build_dir (name ^ ".zig") in
+  (* Flatten module paths: std/math -> std_math to avoid subdirectory issues *)
+  let flat_name = String.map (fun c -> if c = '/' || c = '\\' then '_' else c) name in
+  let zig_path = Filename.concat build_dir (flat_name ^ ".zig") in
   let oc = open_out zig_path in
   output_string oc zig_code;
   close_out oc;
@@ -169,11 +171,19 @@ let collect_module_imports (program : Core.top_level_item list) : (string * stri
 
 (* Compile a single module and write to build folder *)
 let compile_module ~quiet ~build_dir ~source_dir module_path =
-  let hapl_path = Filename.concat source_dir (module_path ^ ".hapl") in
-  if not (Sys.file_exists hapl_path) then begin
-    Printf.eprintf "error: module '%s' not found at %s\n" module_path hapl_path;
-    exit 1
-  end;
+  (* Try to find module: first relative to source_dir, then relative to project root (cwd) *)
+  let hapl_path_source = Filename.concat source_dir (module_path ^ ".hapl") in
+  let hapl_path_root = module_path ^ ".hapl" in
+  let hapl_path = 
+    if Sys.file_exists hapl_path_source then hapl_path_source
+    else if Sys.file_exists hapl_path_root then hapl_path_root
+    else begin
+      Printf.eprintf "error: module '%s' not found\n" module_path;
+      Printf.eprintf "  searched: %s\n" hapl_path_source;
+      Printf.eprintf "  searched: %s\n" hapl_path_root;
+      exit 1
+    end
+  in
   if not quiet then Printf.printf "  → Compiling module: %s\n%!" module_path;
   let ic = open_in hapl_path in
   let source = really_input_string ic (in_channel_length ic) in
@@ -654,12 +664,15 @@ let compile config filename source =
             Printf.printf "%sfn %s(%s) %s { ... }\n" 
               (if is_inline then "inline " else "")
               name params_str (Hir.type_to_string return_type)
-        | Hir.HirConstDecl { name; typ; value; _ } ->
+        | Hir.HirConstDecl { name; typ; value; extern_path; _ } ->
             let ty_str = match typ with Some t -> ": " ^ Hir.type_to_string t | None -> "" in
-            let val_str = match value with
-              | Hir.HirLit Hir.HirLitUndefined -> "undefined"
-              | Hir.HirLit (Hir.HirLitInt n) -> string_of_int n
-              | _ -> "..."
+            let val_str = match extern_path with
+              | Some path -> path
+              | None -> match value with
+                  | Some (Hir.HirLit Hir.HirLitUndefined) -> "undefined"
+                  | Some (Hir.HirLit (Hir.HirLitInt n)) -> string_of_int n
+                  | Some _ -> "..."
+                  | None -> "undefined"
             in
             Printf.printf "const %s%s = %s\n" name ty_str val_str
         | Hir.HirTypeAlias { name; aliased_type; _ } ->
