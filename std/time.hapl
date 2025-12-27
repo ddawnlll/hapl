@@ -1,0 +1,55 @@
+pub external "std.time.ns_per_us" abstraction ns_per_us of static const UInt
+
+pub external "std.time.ns_per_ms" abstraction ns_per_ms of static const UInt
+
+pub external "std.time.ns_per_s" abstraction ns_per_s of static const UInt
+
+pub external "std.time.ns_per_min" abstraction ns_per_min of static const UInt
+
+pub external "std.time.ns_per_hour" abstraction ns_per_hour of static const UInt
+
+pub external "std.time.ns_per_day" abstraction ns_per_day of static const UInt
+
+pub external "std.time.ns_per_week" abstraction ns_per_week of static const UInt
+
+pub external "std.time.us_per_ms" abstraction us_per_ms of static const UInt
+
+pub external "std.time.us_per_s" abstraction us_per_s of static const UInt
+
+pub external "std.time.us_per_min" abstraction us_per_min of static const UInt
+
+pub external "std.time.us_per_hour" abstraction us_per_hour of static const UInt
+
+pub external "std.time.us_per_day" abstraction us_per_day of static const UInt
+
+pub external "std.time.us_per_week" abstraction us_per_week of static const UInt
+
+pub external "std.time.ms_per_s" abstraction ms_per_s of static const UInt
+
+pub external "std.time.ms_per_min" abstraction ms_per_min of static const UInt
+
+pub external "std.time.ms_per_hour" abstraction ms_per_hour of static const UInt
+
+pub external "std.time.ms_per_day" abstraction ms_per_day of static const UInt
+
+pub external "std.time.ms_per_week" abstraction ms_per_week of static const UInt
+
+pub external "std.time.s_per_min" abstraction s_per_min of static const UInt
+
+pub external "std.time.s_per_hour" abstraction s_per_hour of static const UInt
+
+pub external "std.time.s_per_day" abstraction s_per_day of static const UInt
+
+pub external "std.time.s_per_week" abstraction s_per_week of static const UInt
+
+pub external "std.time.Instant.now" abstraction instant_now of function() -> Any
+
+pub external "std.time.Timer.start" abstraction timer_start of function() -> Any
+
+pub external "std.time.milliTimestamp" abstraction milli_timestamp of function() -> Int
+
+pub external "std.time.microTimestamp" abstraction micro_timestamp of function() -> Int
+
+pub external "std.time.nanoTimestamp" abstraction nano_timestamp of function() -> Int
+
+pub external "std.time.sleep" abstraction sleep of function(nanoseconds of UInt)

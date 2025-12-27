@@ -1,68 +1,47 @@
-#d# Zig standard library math bindings for HAPL
-# 
-# This module provides bindings to Zig's std.math functions.
-# All functions operate on Float (f64) by default.
-#
-# Usage:
-#   import std.math
-#   bind x of Float = sqrt(16.0)  # x = 4.0
-#d#
+pub external "std.math.sqrt" abstraction sqrt of function x of Float -> Float
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Square root and power functions
-# ─────────────────────────────────────────────────────────────────────────────
+pub external "std.math.pow" abstraction pow of function base of Float, exp of Float -> Float
 
-external "std.math.sqrt" abstraction sqrt of function x of Float -> Float
-external "std.math.pow" abstraction pow of function base of Float, exp of Float -> Float
+pub external "std.math.floor" abstraction floor of function x of Float -> Float
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Rounding functions
-# ─────────────────────────────────────────────────────────────────────────────
+pub external "std.math.ceil" abstraction ceil of function x of Float -> Float
 
-external "std.math.floor" abstraction floor of function x of Float -> Float
-external "std.math.ceil" abstraction ceil of function x of Float -> Float
-external "std.math.round" abstraction round of function x of Float -> Float
-external "std.math.trunc" abstraction trunc of function x of Float -> Float
+pub external "std.math.round" abstraction round of function x of Float -> Float
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Absolute value
-# ─────────────────────────────────────────────────────────────────────────────
+pub external "std.math.trunc" abstraction trunc of function x of Float -> Float
 
-external "std.math.fabs" abstraction abs of function x of Float -> Float
+pub external "std.math.fabs" abstraction abs of function x of Float -> Float
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Trigonometric functions
-# ─────────────────────────────────────────────────────────────────────────────
+pub external "std.math.sin" abstraction sin of function x of Float -> Float
 
-external "std.math.sin" abstraction sin of function x of Float -> Float
-external "std.math.cos" abstraction cos of function x of Float -> Float
-external "std.math.tan" abstraction tan of function x of Float -> Float
-external "std.math.asin" abstraction asin of function x of Float -> Float
-external "std.math.acos" abstraction acos of function x of Float -> Float
-external "std.math.atan" abstraction atan of function x of Float -> Float
-external "std.math.atan2" abstraction atan2 of function y of Float, x of Float -> Float
+pub external "std.math.cos" abstraction cos of function x of Float -> Float
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Exponential and logarithmic functions
-# ─────────────────────────────────────────────────────────────────────────────
+pub external "std.math.tan" abstraction tan of function x of Float -> Float
 
-external "std.math.exp" abstraction exp of function x of Float -> Float
-external "std.math.exp2" abstraction exp2 of function x of Float -> Float
-external "std.math.log" abstraction log of function x of Float -> Float
-external "std.math.log2" abstraction log2 of function x of Float -> Float
-external "std.math.log10" abstraction log10 of function x of Float -> Float
+pub external "std.math.asin" abstraction asin of function x of Float -> Float
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Min/Max functions
-# ─────────────────────────────────────────────────────────────────────────────
+pub external "std.math.acos" abstraction acos of function x of Float -> Float
 
-external "std.math.min" abstraction min of function a of Float, b of Float -> Float
-external "std.math.max" abstraction max of function a of Float, b of Float -> Float
+pub external "std.math.atan" abstraction atan of function x of Float -> Float
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Constants (as comptime values)
-# ─────────────────────────────────────────────────────────────────────────────
+pub external "std.math.atan2" abstraction atan2 of function y of Float, x of Float -> Float
 
-external "std.math.pi" abstraction PI of static const Float
-external "std.math.e" abstraction E of static const Float
-external "std.math.tau" abstraction TAU of static const Float
+pub external "std.math.exp" abstraction exp of function x of Float -> Float
+
+pub external "std.math.exp2" abstraction exp2 of function x of Float -> Float
+
+pub external "std.math.log" abstraction log of function x of Float -> Float
+
+pub external "std.math.log2" abstraction log2 of function x of Float -> Float
+
+pub external "std.math.log10" abstraction log10 of function x of Float -> Float
+
+pub external "std.math.min" abstraction min of function a of Float, b of Float -> Float
+
+pub external "std.math.max" abstraction max of function a of Float, b of Float -> Float
+
+pub external "std.math.pi" abstraction PI of static const Float
+
+pub external "std.math.e" abstraction E of static const Float
+
+pub external "std.math.tau" abstraction TAU of static const Float

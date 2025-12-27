@@ -1,0 +1,73 @@
+#d# Test suite for std.time module
+#
+# Tests time constants and functions from the standard library.
+#d#
+
+# Import the time module
+abstraction Time of module from "std/time"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Test time constants - nanoseconds
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction test_ns_constants of function() -> Void:
+    | std.debug.assert(Time.ns_per_us == 1000)
+    | std.debug.assert(Time.ns_per_ms == 1000000)
+    | std.debug.assert(Time.ns_per_s == 1000000000)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Test time constants - microseconds
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction test_us_constants of function() -> Void:
+    | std.debug.assert(Time.us_per_ms == 1000)
+    | std.debug.assert(Time.us_per_s == 1000000)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Test time constants - milliseconds
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction test_ms_constants of function() -> Void:
+    | std.debug.assert(Time.ms_per_s == 1000)
+    | std.debug.assert(Time.ms_per_min == 60000)
+    | std.debug.assert(Time.ms_per_hour == 3600000)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Test time constants - seconds
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction test_s_constants of function() -> Void:
+    | std.debug.assert(Time.s_per_min == 60)
+    | std.debug.assert(Time.s_per_hour == 3600)
+    | std.debug.assert(Time.s_per_day == 86400)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Test timestamps - verify they return sensible values
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction test_timestamps of function() -> Void:
+    | bind ms = Time.milli_timestamp()
+    # Timestamp should be positive (we're after 1970)
+    | std.debug.assert(ms > 0)
+    | bind us = Time.micro_timestamp()
+    | std.debug.assert(us > 0)
+    # Microseconds should be >= milliseconds * 1000
+    | std.debug.assert(us >= ms * 1000)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Main test runner
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction main of function() -> Void:
+    | std.debug.print("=== Testing std.time module ===\n", [])
+    | test_ns_constants()
+    | std.debug.print("  [OK] nanosecond constants\n", [])
+    | test_us_constants()
+    | std.debug.print("  [OK] microsecond constants\n", [])
+    | test_ms_constants()
+    | std.debug.print("  [OK] millisecond constants\n", [])
+    | test_s_constants()
+    | std.debug.print("  [OK] second constants\n", [])
+    | test_timestamps()
+    | std.debug.print("  [OK] timestamps\n", [])
+    | std.debug.print("=== All time tests passed! ===\n", [])
