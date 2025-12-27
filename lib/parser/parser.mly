@@ -205,7 +205,12 @@ external_abstraction_rhs:
     { AbstExternalFn { ext_params = params; ext_return_type = ret } }
   | TYPE WHICH _impls = option(implements_clause) body = struct_body
     { AbstTypeDef body }  (* External type definition *)
+  | STATIC CONST ty = type_expr
+    { AbstType { ta_type = ty; ta_init = None; ta_contracts = []; ta_value = None } }
+  | ty = type_expr
+    { AbstType { ta_type = ty; ta_init = None; ta_contracts = []; ta_value = None } }
   ;
+
 
 bidir_arm:
   | ARROW EQ e = primary_expr { e }
