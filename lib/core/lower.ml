@@ -325,8 +325,10 @@ and lower_stmt ?(renames=[]) (stmt : Core.stmt) : H.hir_stmt =
 and lower_binding_with_ctx ?(renames=[]) ctx binding : H.hir_stmt =
   let name = match binding.Core.bind_pattern.Parsed.value with
     | Core.PatIdent n -> n
+    | Core.PatConstructor (n, [], _) -> n  (* Uppercase identifier without args is a variable name *)
     | _ -> "_"
   in
+
   let init = lower_expr ~renames binding.Core.bind_rhs in
   (* Check if this variable was already bound - if so, emit assignment instead *)
   if is_var_bound ctx name then
@@ -351,8 +353,10 @@ and lower_binding_with_ctx ?(renames=[]) ctx binding : H.hir_stmt =
 and lower_binding ?(renames=[]) binding : H.hir_stmt =
   let name = match binding.Core.bind_pattern.Parsed.value with
     | Core.PatIdent n -> n
+    | Core.PatConstructor (n, [], _) -> n  (* Uppercase identifier without args is a variable name *)
     | _ -> "_"
   in
+
   (* Check if binding is marked mutable; if not, generate const *)
   let is_mutable = List.mem Parsed.Mutable binding.Core.bind_modifiers in
   let typ = Option.map lower_type_expr binding.Core.bind_declared_type in
@@ -398,8 +402,23 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
           return_type = ret_type;
           zig_path;
         } :: ctx.decls
+    | Core.CAbstType ta ->
+        (* External constant/value: external "std.time.ns_per_s" abstraction ns_per_s of static const UInt *)
+        let typ = lower_type_expr ta.ty in
+        let extern_path = match ad.abst_external_path with
+          | Some p -> p
+          | None -> name
+        in
+        ctx.decls <- H.HirConstDecl {
+          name;
+          visibility = H.HirPub;
+          typ = Some typ;
+          value = None;  (* External constant - value comes from extern_path *)
+          is_comptime = false;
+          extern_path = Some extern_path;
+        } :: ctx.decls
     | _ ->
-        (* External with non-external RHS - treat as regular for now *)
+        (* External with non-external RHS that we don't know how to handle *)
         ctx.decls <- H.HirComment (Printf.sprintf "TODO: external %s" name) :: ctx.decls
   end else begin
     (* Regular (non-external) abstraction handling *)
@@ -418,8 +437,9 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
               name; 
               visibility = H.HirPub;
               typ = Some typ;
-              value = value_expr;
+              value = Some value_expr;
               is_comptime;
+              extern_path = None;
             } :: ctx.decls
         | None ->
             (* abstraction X of Y (uninitialized) → just track the type, no emit *)
@@ -489,8 +509,9 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
           name; 
           visibility = H.HirPub;
           typ = None;  (* Type inferred from expression *)
-          value = value_expr;
+          value = Some value_expr;
           is_comptime = false;
+          extern_path = None;
         } :: ctx.decls
   end
 

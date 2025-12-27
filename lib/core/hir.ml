@@ -162,8 +162,9 @@ type hir_decl =
       name: string;
       visibility: hir_visibility;
       typ: hir_type option;
-      value: hir_expr;
+      value: hir_expr option;        (* None for external constants that get value from extern_path *)
       is_comptime: bool;
+      extern_path: string option;       (* Some "std.time.ns_per_s" for external constants *)
     }
   | HirGlobalVar of {
       name: string;
@@ -180,6 +181,7 @@ type hir_decl =
       return_type: hir_type;
       zig_path: string;  (** e.g., "std.mem.copy" *)
     }
+
 
 (* --------------------------------------------------------------------------- *)
 (* HIR Module                                                                  *)
@@ -231,8 +233,8 @@ let type_alias ?(visibility=HirPub) name aliased_type =
 let struct_decl ?(visibility=HirPub) ?(methods=[]) name fields =
   HirStructDecl { name; visibility; fields; methods }
 
-let const_global ?(visibility=HirPub) ?(is_comptime=false) ?typ name value =
-  HirConstDecl { name; visibility; typ; value; is_comptime }
+let const_global ?(visibility=HirPub) ?(is_comptime=false) ?typ ?extern_path name value =
+  HirConstDecl { name; visibility; typ; value = Some value; is_comptime; extern_path }
 
 let global_var ?(visibility=HirPrivate) ?init name typ =
   HirGlobalVar { name; visibility; typ; init }

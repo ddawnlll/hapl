@@ -323,12 +323,19 @@ let translate_decl = function
         Z.enum_visibility = translate_visibility visibility;
         Z.enum_variants = variants;
       }
-  | H.HirConstDecl { name; visibility; typ; value; is_comptime } ->
+  | H.HirConstDecl { name; visibility; typ; value; is_comptime; extern_path } ->
+      (* Check if this is an external constant (has extern_path) or regular constant (has value) *)
+      let const_value = match extern_path with
+        | Some path -> Z.ZigIdent path  (* External: const name = std.time.ns_per_s *)
+        | None -> match value with
+            | Some v -> translate_expr v
+            | None -> Z.ZigLiteral Z.ZigUndefinedLit  (* Shouldn't happen *)
+      in
       Z.ZigConstDecl {
         Z.const_name = name;
         Z.const_visibility = translate_visibility visibility;
         Z.const_type = translate_type_opt typ;
-        Z.const_value = translate_expr value;
+        Z.const_value = const_value;
         Z.const_is_comptime = is_comptime;
       }
   | H.HirGlobalVar { name; visibility = _; typ = _; init = _ } ->
@@ -336,11 +343,13 @@ let translate_decl = function
       Z.ZigComment (Printf.sprintf "TODO: global var %s should be in main()" name)
   | H.HirImport { name; path } ->
       (* Module import: const Name = @import("path.zig"); *)
+      (* Flatten path: std/math -> std_math.zig to match _haplbuild file naming *)
+      let flat_path = String.map (fun c -> if c = '/' || c = '\\' then '_' else c) path in
       Z.ZigConstDecl {
         Z.const_name = name;
         Z.const_visibility = Z.ZigPrivate;
         Z.const_type = None;
-        Z.const_value = Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit (path ^ ".zig"))]);
+        Z.const_value = Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit (flat_path ^ ".zig"))]);
         Z.const_is_comptime = false;
       }
   | H.HirComment text ->
