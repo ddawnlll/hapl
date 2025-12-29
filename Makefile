@@ -309,3 +309,62 @@ ctr-test-codegen: print-runtime ctr-build
 build: local-build
 test: local-test
 clean: local-clean
+
+# ═══════════════════════════════════════════════════════════════════════════
+#                             ZIG STDLIB SCRAPING
+# ═══════════════════════════════════════════════════════════════════════════
+SCRIPTS_DIR := scripts
+BINDINGS_JSON_DIR := scripts/output
+
+.PHONY: scrape-all scrape-list scrape-clean
+
+# Scrape a specific module (e.g., make scrape-time, make scrape-math)
+scrape-%:
+	@echo "Scraping std.$*..."
+	$(MAKE) -C $(SCRIPTS_DIR) scrape-$*
+
+# Scrape all stdlib
+scrape-all:
+	@echo "Scraping entire stdlib..."
+	$(MAKE) -C $(SCRIPTS_DIR) scrape
+
+# List scraped output files
+scrape-list:
+	@ls -la $(BINDINGS_JSON_DIR)/bindings_*.json 2>/dev/null || echo "No output files"
+
+# Clean scraped files
+scrape-clean:
+	$(MAKE) -C $(SCRIPTS_DIR) clean
+
+# ═══════════════════════════════════════════════════════════════════════════
+#                             BINDING GENERATION
+# ═══════════════════════════════════════════════════════════════════════════
+GEN_BINDINGS := ./lib/gen_bindings/gen_bindings_cli.exe
+GEN_OUTPUT_DIR := lib/bindings/gen
+LATEST_JSON := $(shell ls -t $(BINDINGS_JSON_DIR)/bindings_*.json 2>/dev/null | head -1)
+
+.PHONY: gen-bindings gen-bindings-time gen-bindings-build
+
+# Build the generator
+gen-bindings-build:
+	@echo "Building binding generator..."
+	dune build $(GEN_BINDINGS)
+
+# Generate bindings for a specific module (e.g., make gen-bindings-time)
+gen-bindings-%: gen-bindings-build
+	@if [ -z "$(LATEST_JSON)" ]; then \
+	  echo "No JSON files found. Run 'make scrape-$*' first."; exit 1; \
+	fi
+	@echo "Generating bindings for std.$* from $(LATEST_JSON)..."
+	dune exec $(GEN_BINDINGS) -- $(LATEST_JSON) $* $(GEN_OUTPUT_DIR)
+
+# Generate all bindings from latest JSON
+gen-bindings: gen-bindings-build
+	@if [ -z "$(LATEST_JSON)" ]; then \
+	  echo "No JSON files found. Run 'make scrape-all' first."; exit 1; \
+	fi
+	@echo "Generating all bindings from $(LATEST_JSON)..."
+	@for mod in $$(cat $(LATEST_JSON) | grep -o '"[a-z_]*":' | tr -d '":'); do \
+	  echo "  Generating std.$$mod..."; \
+	  dune exec $(GEN_BINDINGS) -- $(LATEST_JSON) $$mod $(GEN_OUTPUT_DIR) || true; \
+	done
