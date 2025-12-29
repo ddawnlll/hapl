@@ -15,6 +15,7 @@ depends: [
   "uutf"
   "uunf"
   "menhir"
+  "yojson"
   "alcotest" {with-test}
   "odoc" {with-doc}
 ]

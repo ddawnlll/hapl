@@ -29,6 +29,7 @@ COPY --chown=opam:opam test/parser/lib/dune test/parser/lib/
 COPY --chown=opam:opam test/parser/bin/dune test/parser/bin/
 COPY --chown=opam:opam test/codegen/lib/dune test/codegen/lib/
 COPY --chown=opam:opam lib/parser/dune lib/parser/
+COPY --chown=opam:opam lib/gen_bindings/dune lib/gen_bindings/
 # If you later add *.opam.locked, copy it here too.
 
 # Cache opam downloads + dune cache between builds. [web:401]

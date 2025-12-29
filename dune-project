@@ -26,6 +26,7 @@
    uutf
    uunf
    menhir
+   yojson
    (alcotest :with-test))
 
  (tags
