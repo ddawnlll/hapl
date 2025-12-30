@@ -74,8 +74,13 @@ let rec lower_type_expr (te : Core.type_expr) : H.hir_type =
   | Core.TyVar' name -> H.HirStruct name  (* Type variable as struct *)
   | Core.TyArrow (param, ret) ->
       H.HirFn ([lower_type_expr param], lower_type_expr ret)
-  | Core.TyArray (elem, _size) ->
-      H.HirSlice (lower_type_expr elem)
+  | Core.TyArray (elem, size) ->
+      (* Try to extract compile-time size from the expression *)
+      let size_val = match size with
+        | Core.Literal { value = Core.LitInt n; _ } -> n
+        | _ -> 0  (* 0 signals inferred size [_] in Zig *)
+      in
+      H.HirArray (lower_type_expr elem, size_val)
   | Core.TyList elem ->
       H.HirSlice (lower_type_expr elem)
   | Core.TyVector (elem, Some n) ->
@@ -215,7 +220,20 @@ and lower_repr ?(renames=[]) = function
       (* Assignment as expression returns the rhs value *)
       H.HirBlock ([H.HirAssign (lower_expr ~renames lhs, lower_expr ~renames rhs)], Some (lower_expr ~renames rhs))
   | Core.RCall (fn, args) ->
-      H.HirCall (lower_expr ~renames fn, List.map (lower_expr ~renames) args)
+      (* Check for built-in functions *)
+      begin match fn with
+      | Core.AbsValue { value = { repr = Core.RIdent "print"; _ }; _ } ->
+          (* print(x) -> std.debug.print("{}\n", .{x}) *)
+          let zig_args = List.map (lower_expr ~renames) args in
+          let format_str = H.HirLit (H.HirLitString "{any}\\n") in
+          let args_tuple = H.HirArrayInit zig_args in
+          H.HirCall (
+            H.HirFieldAccess (H.HirFieldAccess (H.HirVar "std", "debug"), "print"),
+            [format_str; args_tuple]
+          )
+      | _ ->
+          H.HirCall (lower_expr ~renames fn, List.map (lower_expr ~renames) args)
+      end
   | Core.RMemberAccess (obj, field) ->
       H.HirFieldAccess (lower_expr ~renames obj, field)
   | Core.RSubscript (arr, idx) ->
@@ -230,11 +248,29 @@ and lower_repr ?(renames=[]) = function
       H.HirCast (lower_type_expr ty, lower_expr ~renames expr)
 
 and lower_binop_expr ?(renames=[]) lhs op rhs =
+  (* Helper to check if an expression is a call to a built-in function *)
+  let is_print_call fn =
+    match fn with
+    | H.HirVar "print" -> true
+    | _ -> false
+  in
+  (* Transform print calls to std.debug.print *)
+  let transform_print_call fn args =
+    if is_print_call fn then
+      let format_str = H.HirLit (H.HirLitString "{any}\\n") in
+      let args_tuple = H.HirArrayInit args in
+      H.HirCall (
+        H.HirFieldAccess (H.HirFieldAccess (H.HirVar "std", "debug"), "print"),
+        [format_str; args_tuple]
+      )
+    else
+      H.HirCall (fn, args)
+  in
   (* Helper to flatten function calls for Zig compatibility *)
   let mk_call fn args =
     match fn with
-    | H.HirCall (inner_fn, inner_args) -> H.HirCall (inner_fn, inner_args @ args)
-    | _ -> H.HirCall (fn, args)
+    | H.HirCall (inner_fn, inner_args) -> transform_print_call inner_fn (inner_args @ args)
+    | _ -> transform_print_call fn args
   in
   (* Handle pipe operators specially *)
   match op with

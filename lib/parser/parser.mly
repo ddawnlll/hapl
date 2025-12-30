@@ -549,6 +549,9 @@ postfix_expr:
   ;
 
 primary_expr:
+  (* Array index access: (@0 arr) -> arr[0] *)
+  | LPAREN AT idx = expr arr = expr RPAREN
+    { mk_expr (ESubscript (arr, idx)) $startpos $endpos }
   | n = INT { mk_expr (ELiteral (LitInt n)) $startpos $endpos }
   | f = FLOAT { mk_expr (ELiteral (LitFloat f)) $startpos $endpos }
   | s = STRING { mk_expr (ELiteral (LitString s)) $startpos $endpos }

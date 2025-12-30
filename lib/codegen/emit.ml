@@ -45,6 +45,7 @@ let rec emit_type = function
   | ZigUsize -> "usize" | ZigIsize -> "isize"
   | ZigComptime t -> "comptime " ^ emit_type t
   | ZigPointer (t, kind) -> emit_pointer_kind kind ^ emit_type t
+  | ZigArray (t, Some 0) -> Printf.sprintf "[_]%s" (emit_type t)  (* Inferred length *)
   | ZigArray (t, Some n) -> Printf.sprintf "[%d]%s" n (emit_type t)
   | ZigArray (t, None) -> Printf.sprintf "[]%s" (emit_type t)
   | ZigSlice t -> Printf.sprintf "[]const %s" (emit_type t)
