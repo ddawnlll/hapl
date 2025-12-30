@@ -1,4 +1,4 @@
 (library
  (name haplc_codegen)
  (public_name haplc.codegen)
- (libraries haplc.core haplc.parser))
+ (libraries zig_parser haplc_parser haplc_core))
