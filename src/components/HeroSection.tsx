@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import AnimatedBackground from './AnimatedBackground';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -67,24 +68,26 @@ export default function HeroSection() {
       ref={sectionRef}
       className="relative min-h-screen flex flex-col items-center justify-center px-6 overflow-hidden"
     >
-      {/* Animated Grid Background */}
-      <div className="absolute inset-0 opacity-20">
+      {/* Dynamic Animated Background */}
+      <AnimatedBackground />
+
+      {/* Subtle Grid Overlay */}
+      <div className="absolute inset-0 opacity-10 pointer-events-none">
         <div
           className="absolute inset-0"
           style={{
             backgroundImage: `
-              linear-gradient(rgba(0, 217, 255, 0.15) 1px, transparent 1px),
-              linear-gradient(90deg, rgba(0, 217, 255, 0.15) 1px, transparent 1px)
+              linear-gradient(rgba(0, 217, 255, 0.1) 1px, transparent 1px),
+              linear-gradient(90deg, rgba(0, 217, 255, 0.1) 1px, transparent 1px)
             `,
             backgroundSize: '80px 80px',
-            animation: 'gridMove 25s linear infinite',
           }}
         />
       </div>
 
-      {/* Glow orbs */}
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-accent/10 rounded-full blur-3xl animate-pulse" />
-      <div className="absolute bottom-1/4 right-1/4 w-64 h-64 bg-primary-light/30 rounded-full blur-3xl" />
+      {/* Ambient Glow Orbs */}
+      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-accent/5 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute bottom-1/4 right-1/4 w-64 h-64 bg-primary-light/20 rounded-full blur-3xl pointer-events-none" />
 
       {/* Corner decorations */}
       <div className="absolute top-24 left-10 w-24 h-[1px] bg-gradient-to-r from-accent/50 to-transparent" />
@@ -153,14 +156,6 @@ export default function HeroSection() {
           </svg>
         </div>
       </div>
-
-      {/* Grid animation keyframes */}
-      <style>{`
-        @keyframes gridMove {
-          0% { transform: translate(0, 0); }
-          100% { transform: translate(80px, 80px); }
-        }
-      `}</style>
     </section>
   );
 }
