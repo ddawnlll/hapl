@@ -1,0 +1,21 @@
+#d# Test direct Zig module imports #d#
+
+# Import Zig std modules directly using the new module Zig syntax
+abstraction Time of module Zig from "std/time"
+abstraction Debug of module Zig from "std/debug"
+abstraction Math of module Zig from "std/math"
+
+# Test function that uses constants from the Zig module
+abstraction test_ns_constants of function() -> Void:
+    # Access Zig module constants directly
+    | 4.0 |> Math.sqrt |> Debug.print <| [Time.ns_per_us]
+    | "ns_per_us: {}\n" |> Debug.print <| [Time.ns_per_us]
+    | "ns_per_ms: {}\n" |> Debug.print <| [Time.ns_per_ms]
+    | "ns_per_s: {}\n" |> Debug.print <| [Time.ns_per_s]
+    | Time.ns_per_us == 10000 |> Debug.assert
+    | Time.ns_per_ms == 1000000 |> Debug.assert
+    | Time.ns_per_s == 1000000000 |> Debug.assert
+
+# Main function to run the tests
+abstraction main of function() -> Void:
+    | test_ns_constants()

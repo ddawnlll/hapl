@@ -230,27 +230,33 @@ and lower_repr ?(renames=[]) = function
       H.HirCast (lower_type_expr ty, lower_expr ~renames expr)
 
 and lower_binop_expr ?(renames=[]) lhs op rhs =
+  (* Helper to flatten function calls for Zig compatibility *)
+  let mk_call fn args =
+    match fn with
+    | H.HirCall (inner_fn, inner_args) -> H.HirCall (inner_fn, inner_args @ args)
+    | _ -> H.HirCall (fn, args)
+  in
   (* Handle pipe operators specially *)
   match op with
   | Parsed.OpPipeRight ->
       (* x |> f becomes f(x) *)
-      H.HirCall (lower_expr ~renames rhs, [lower_expr ~renames lhs])
+      mk_call (lower_expr ~renames rhs) [lower_expr ~renames lhs]
   | Parsed.OpPipeLeft ->
       (* f <| x becomes f(x) *)
-      H.HirCall (lower_expr ~renames lhs, [lower_expr ~renames rhs])
+      mk_call (lower_expr ~renames lhs) [lower_expr ~renames rhs]
   | Parsed.OpPipePreserve | Parsed.OpPipePreserveLeft ->
       (* Preserve pipe: extract value, apply function, rewrap *)
       (* For now, just translate as regular call *)
-      H.HirCall (lower_expr ~renames rhs, [lower_expr ~renames lhs])
+      mk_call (lower_expr ~renames rhs) [lower_expr ~renames lhs]
   | Parsed.OpPipeEnhance | Parsed.OpPipeEnhanceLeft
   | Parsed.OpPipeConvert | Parsed.OpPipeConvertLeft ->
       (* Enhancement/conversion pipes - just translate as call for now *)
-      H.HirCall (lower_expr ~renames rhs, [lower_expr ~renames lhs])
+      mk_call (lower_expr ~renames rhs) [lower_expr ~renames lhs]
   | Parsed.OpPipeMutate | Parsed.OpPipeMutateLeft ->
       (* Mutate pipe: x |>= f becomes x = f(x) *)
       let lhs_lowered = lower_expr ~renames lhs in
       H.HirBlock ([
-        H.HirAssign (lhs_lowered, H.HirCall (lower_expr ~renames rhs, [lhs_lowered]))
+        H.HirAssign (lhs_lowered, mk_call (lower_expr ~renames rhs) [lhs_lowered])
       ], Some lhs_lowered)
   | Parsed.OpPow ->
       (* Power: a ** b becomes std.math.pow(base, exp) *)
