@@ -59,30 +59,29 @@ export default function EnsureSection() {
   return (
     <section
       ref={sectionRef}
-      className="min-h-screen flex items-center px-6 py-24 relative"
+      className="min-h-screen flex items-center px-4 sm:px-6 py-16 sm:py-24 relative"
     >
       {/* Background elements */}
       <div className="absolute left-0 top-1/2 -translate-y-1/2 w-64 h-64 bg-accent/5 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute right-0 top-1/3 w-48 h-48 bg-primary-light/20 rounded-full blur-3xl pointer-events-none" />
 
-      <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-center relative z-10">
+      <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-20 items-center relative z-10">
         {/* Left: Headline */}
         <div ref={headlineRef}>
           <h2
-            className="font-bold text-white mb-6 leading-tight"
-            style={{ fontSize: 'var(--text-section)' }}
+            className="font-bold text-white mb-4 sm:mb-6 leading-tight text-2xl sm:text-3xl md:text-4xl lg:text-5xl"
           >
             Catch errors{' '}
             <span className="text-accent text-glow">before they happen</span>
           </h2>
-          <p className="text-text-light/70 text-lg mb-8">
+          <p className="text-text-light/70 text-base sm:text-lg mb-6 sm:mb-8">
             Contracts define expectations. HAPL enforces them.
           </p>
-          <div className="flex gap-4">
-            <div className="glass-card px-4 py-2 rounded-lg text-sm text-text-light/80">
+          <div className="flex flex-wrap gap-3 sm:gap-4">
+            <div className="glass-card px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm text-text-light/80">
               <span className="text-accent font-semibold">requires</span> — preconditions
             </div>
-            <div className="glass-card px-4 py-2 rounded-lg text-sm text-text-light/80">
+            <div className="glass-card px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm text-text-light/80">
               <span className="text-accent font-semibold">ensures</span> — postconditions
             </div>
           </div>
@@ -91,17 +90,17 @@ export default function EnsureSection() {
         {/* Right: Code Block */}
         <div
           ref={codeBlockRef}
-          className="relative glass-card rounded-2xl overflow-hidden group hover:shadow-[0_0_50px_rgba(0,217,255,0.15)] transition-shadow duration-500"
+          className="relative glass-card rounded-xl sm:rounded-2xl overflow-hidden group hover:shadow-[0_0_50px_rgba(0,217,255,0.15)] transition-shadow duration-500"
         >
           {/* Code header */}
-          <div className="flex items-center gap-2 px-6 py-4 border-b border-white/10">
-            <div className="w-3 h-3 rounded-full bg-red-500/80" />
-            <div className="w-3 h-3 rounded-full bg-yellow-500/80" />
-            <div className="w-3 h-3 rounded-full bg-green-500/80" />
-            <span className="ml-4 text-text-light/40 text-sm font-mono">divide.hapl</span>
+          <div className="flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 border-b border-white/10">
+            <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-red-500/80" />
+            <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-yellow-500/80" />
+            <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-green-500/80" />
+            <span className="ml-2 sm:ml-4 text-text-light/40 text-xs sm:text-sm font-mono">divide.hapl</span>
           </div>
           
-          <pre className="p-6 overflow-x-auto text-sm md:text-base font-mono">
+          <pre className="p-4 sm:p-6 overflow-x-auto text-xs sm:text-sm md:text-base font-mono">
             {codeLines.map((line, i) => (
               <div
                 key={i}

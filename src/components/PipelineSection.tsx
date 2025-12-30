@@ -130,7 +130,7 @@ export default function PipelineSection() {
   return (
     <section
       ref={sectionRef}
-      className="min-h-screen flex flex-col items-center justify-center px-6 py-24 relative overflow-hidden"
+      className="min-h-screen flex flex-col items-center justify-center px-4 sm:px-6 py-16 sm:py-24 relative overflow-hidden"
     >
       {/* Background */}
       <div className="absolute inset-0 pointer-events-none">
@@ -143,19 +143,18 @@ export default function PipelineSection() {
         {/* Headline */}
         <h2
           ref={headlineRef}
-          className="font-bold text-white mb-4 leading-tight"
-          style={{ fontSize: 'var(--text-section)' }}
+          className="font-bold text-white mb-3 sm:mb-4 leading-tight text-2xl sm:text-3xl md:text-4xl lg:text-5xl"
         >
           Data flows you can <span className="text-accent text-glow">see</span>
         </h2>
-        <p className="text-text-light/70 text-lg mb-16 max-w-2xl mx-auto">
+        <p className="text-text-light/70 text-base sm:text-lg mb-10 sm:mb-16 max-w-2xl mx-auto px-2">
           Explicit operators make data transformation visible and intuitive.
         </p>
 
         {/* Pipeline Visualization Card */}
         <div
           ref={pipelineContainerRef}
-          className="glass-card rounded-3xl p-10 mx-auto max-w-4xl relative overflow-hidden"
+          className="glass-card rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-10 mx-auto max-w-4xl relative overflow-x-auto"
         >
           {/* Animated particle */}
           <div
@@ -167,17 +166,17 @@ export default function PipelineSection() {
             }}
           />
 
-          {/* Connection line */}
-          <div className="absolute top-1/2 left-16 right-16 h-0.5 -translate-y-1/2 bg-gradient-to-r from-accent/30 via-accent/20 to-accent/30 z-0" />
+          {/* Connection line - hidden on mobile */}
+          <div className="hidden sm:block absolute top-1/2 left-16 right-16 h-0.5 -translate-y-1/2 bg-gradient-to-r from-accent/30 via-accent/20 to-accent/30 z-0" />
 
           {/* Pipeline stages */}
-          <div className="flex items-center justify-between relative z-10">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 sm:gap-2 relative z-10 min-w-0">
             {stages.map((stage, i) => (
-              <div key={i} className="flex items-center">
+              <div key={i} className="flex flex-col sm:flex-row items-center gap-2 sm:gap-0">
                 {/* Operator */}
                 {stage.operator && (
-                  <div className={`mr-4 transition-all duration-300 ${activeStage >= i ? 'opacity-100' : 'opacity-40'}`}>
-                    <span className="font-mono text-xl font-bold text-accent">
+                  <div className={`sm:mr-4 transition-all duration-300 ${activeStage >= i ? 'opacity-100' : 'opacity-40'}`}>
+                    <span className="font-mono text-lg sm:text-xl font-bold text-accent">
                       {stage.operator}
                     </span>
                   </div>
@@ -185,7 +184,7 @@ export default function PipelineSection() {
 
                 {/* Stage */}
                 <div
-                  className={`glass-card px-6 py-4 rounded-xl transition-all duration-500 cursor-pointer ${
+                  className={`glass-card px-4 sm:px-6 py-3 sm:py-4 rounded-lg sm:rounded-xl transition-all duration-500 cursor-pointer ${
                     activeStage === i
                       ? 'ring-2 ring-accent shadow-[0_0_30px_rgba(0,217,255,0.3)] scale-105'
                       : 'hover:scale-102'
@@ -193,7 +192,7 @@ export default function PipelineSection() {
                 >
                   <span
                     ref={i === 0 ? valueTextRef : undefined}
-                    className={`font-mono text-lg font-semibold transition-colors duration-300 ${
+                    className={`font-mono text-sm sm:text-lg font-semibold transition-colors duration-300 ${
                       activeStage === i ? 'text-accent' : 'text-text-light'
                     }`}
                   >
@@ -216,16 +215,18 @@ export default function PipelineSection() {
         </div>
 
         {/* Code example below */}
-        <div className="mt-10 inline-block glass-card rounded-xl px-8 py-5">
-          <code className="font-mono text-lg">
-            <span className={`transition-colors duration-300 ${activeStage === 0 ? 'text-accent' : 'text-text-light'}`}>value</span>
-            <span className={`font-bold transition-colors duration-300 ${activeStage === 1 ? 'text-accent' : 'text-accent/60'}`}> |&gt;&gt; </span>
-            <span className={`transition-colors duration-300 ${activeStage === 1 ? 'text-accent' : 'text-text-light/80'}`}>enhance</span>
-            <span className={`font-bold transition-colors duration-300 ${activeStage === 2 ? 'text-accent' : 'text-accent/50'}`}> |-&gt; </span>
-            <span className={`transition-colors duration-300 ${activeStage === 2 ? 'text-accent' : 'text-text-light/80'}`}>preserve</span>
-            <span className={`font-bold transition-colors duration-300 ${activeStage === 3 ? 'text-accent' : 'text-accent/40'}`}> |=&gt; </span>
-            <span className={`transition-colors duration-300 ${activeStage === 3 ? 'text-accent' : 'text-text-light/80'}`}>execute</span>
-          </code>
+        <div className="mt-6 sm:mt-10 flex justify-center">
+          <div className="glass-card rounded-lg sm:rounded-xl px-4 sm:px-8 py-3 sm:py-5 overflow-x-auto max-w-full">
+            <code className="font-mono text-sm sm:text-base md:text-lg whitespace-nowrap block text-center">
+              <span className={`transition-colors duration-300 ${activeStage === 0 ? 'text-accent' : 'text-text-light'}`}>value</span>
+              <span className={`font-bold transition-colors duration-300 ${activeStage === 1 ? 'text-accent' : 'text-accent/60'}`}> |&gt;&gt; </span>
+              <span className={`transition-colors duration-300 ${activeStage === 1 ? 'text-accent' : 'text-text-light/80'}`}>enhance</span>
+              <span className={`font-bold transition-colors duration-300 ${activeStage === 2 ? 'text-accent' : 'text-accent/50'}`}> |-&gt; </span>
+              <span className={`transition-colors duration-300 ${activeStage === 2 ? 'text-accent' : 'text-text-light/80'}`}>preserve</span>
+              <span className={`font-bold transition-colors duration-300 ${activeStage === 3 ? 'text-accent' : 'text-accent/40'}`}> |=&gt; </span>
+              <span className={`transition-colors duration-300 ${activeStage === 3 ? 'text-accent' : 'text-text-light/80'}`}>execute</span>
+            </code>
+          </div>
         </div>
       </div>
     </section>

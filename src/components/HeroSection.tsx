@@ -66,7 +66,7 @@ export default function HeroSection() {
   return (
     <section
       ref={sectionRef}
-      className="relative min-h-screen flex flex-col items-center justify-center px-6 overflow-hidden"
+      className="relative min-h-screen flex flex-col items-center justify-center px-4 sm:px-6 overflow-hidden"
     >
       {/* Dynamic Animated Background */}
       <AnimatedBackground />
@@ -86,29 +86,27 @@ export default function HeroSection() {
       </div>
 
       {/* Ambient Glow Orbs */}
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-accent/5 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/4 w-64 h-64 bg-primary-light/20 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute top-1/4 left-1/4 w-48 sm:w-72 md:w-96 h-48 sm:h-72 md:h-96 bg-accent/5 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute bottom-1/4 right-1/4 w-32 sm:w-48 md:w-64 h-32 sm:h-48 md:h-64 bg-primary-light/20 rounded-full blur-3xl pointer-events-none" />
 
-      {/* Corner decorations */}
-      <div className="absolute top-24 left-10 w-24 h-[1px] bg-gradient-to-r from-accent/50 to-transparent" />
-      <div className="absolute top-24 left-10 w-[1px] h-24 bg-gradient-to-b from-accent/50 to-transparent" />
-      <div className="absolute bottom-24 right-10 w-24 h-[1px] bg-gradient-to-l from-accent/50 to-transparent" />
-      <div className="absolute bottom-24 right-10 w-[1px] h-24 bg-gradient-to-t from-accent/50 to-transparent" />
+      {/* Corner decorations - hidden on mobile */}
+      <div className="hidden sm:block absolute top-24 left-10 w-24 h-[1px] bg-gradient-to-r from-accent/50 to-transparent" />
+      <div className="hidden sm:block absolute top-24 left-10 w-[1px] h-24 bg-gradient-to-b from-accent/50 to-transparent" />
+      <div className="hidden sm:block absolute bottom-24 right-10 w-24 h-[1px] bg-gradient-to-l from-accent/50 to-transparent" />
+      <div className="hidden sm:block absolute bottom-24 right-10 w-[1px] h-24 bg-gradient-to-t from-accent/50 to-transparent" />
 
       {/* Content */}
-      <div className="relative z-10 text-center max-w-4xl mx-auto">
+      <div className="relative z-10 text-center max-w-4xl mx-auto px-2">
         <h1
           ref={titleRef}
-          className="font-bold text-white mb-6 leading-tight text-glow"
-          style={{ fontSize: 'var(--text-hero)' }}
+          className="font-bold text-white mb-4 sm:mb-6 leading-tight text-glow text-5xl sm:text-6xl md:text-7xl lg:text-8xl"
         >
           HAPL
         </h1>
 
         <p
           ref={subtitleRef}
-          className="text-text-light/80 mb-12 font-light tracking-widest uppercase"
-          style={{ fontSize: 'var(--text-body)' }}
+          className="text-text-light/80 mb-8 sm:mb-12 font-light tracking-widest uppercase text-sm sm:text-base md:text-lg"
         >
           Holy Abstractive Programming Language
         </p>
@@ -116,7 +114,7 @@ export default function HeroSection() {
         <a
           ref={ctaRef}
           href="#what-is-hapl"
-          className="btn-primary group inline-flex items-center gap-3 text-lg"
+          className="btn-primary group inline-flex items-center gap-2 sm:gap-3 text-base sm:text-lg"
         >
           Get Started
           <svg

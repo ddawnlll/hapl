@@ -49,7 +49,7 @@ export default function ParadigmsSection() {
   return (
     <section
       ref={sectionRef}
-      className="min-h-screen flex flex-col items-center justify-center px-6 py-24 relative"
+      className="min-h-screen flex flex-col items-center justify-center px-4 sm:px-6 py-16 sm:py-24 relative"
     >
       {/* Background */}
       <div className="absolute inset-0 pointer-events-none">
@@ -57,26 +57,25 @@ export default function ParadigmsSection() {
         <div className="absolute bottom-1/4 right-1/4 w-48 h-48 bg-primary-light/20 rounded-full blur-3xl" />
       </div>
 
-      <div className="max-w-5xl mx-auto relative z-10">
+      <div className="max-w-5xl mx-auto relative z-10 w-full">
         {/* Headline */}
-        <div ref={headlineRef} className="text-center mb-12">
+        <div ref={headlineRef} className="text-center mb-8 sm:mb-12">
           <h2
-            className="font-bold text-white mb-4 leading-tight"
-            style={{ fontSize: 'var(--text-section)' }}
+            className="font-bold text-white mb-3 sm:mb-4 leading-tight text-xl sm:text-2xl md:text-3xl lg:text-4xl"
           >
-            <span className="text-accent text-glow">Functional</span> ⟷ <span className="text-accent text-glow">Imperative</span>
+            <span className="text-accent text-glow">Functional</span> ⇋ <span className="text-accent text-glow">Imperative</span>
           </h2>
-          <p className="text-text-light/70 text-lg">
+          <p className="text-text-light/70 text-base sm:text-lg">
             Your choice. Every time.
           </p>
         </div>
 
         {/* Toggle */}
-        <div className="flex justify-center mb-10">
-          <div className="glass-card inline-flex rounded-xl p-1.5">
+        <div className="flex justify-center mb-6 sm:mb-10">
+          <div className="glass-card inline-flex rounded-lg sm:rounded-xl p-1 sm:p-1.5">
             <button
               onClick={() => setActiveParadigm('functional')}
-              className={`px-8 py-3 rounded-lg text-sm font-semibold transition-all duration-300 ${
+              className={`px-4 sm:px-8 py-2 sm:py-3 rounded-md sm:rounded-lg text-xs sm:text-sm font-semibold transition-all duration-300 ${
                 activeParadigm === 'functional'
                   ? 'bg-accent text-primary-dark shadow-lg shadow-accent/30'
                   : 'text-text-light/70 hover:text-white hover:bg-white/5'
@@ -86,7 +85,7 @@ export default function ParadigmsSection() {
             </button>
             <button
               onClick={() => setActiveParadigm('imperative')}
-              className={`px-8 py-3 rounded-lg text-sm font-semibold transition-all duration-300 ${
+              className={`px-4 sm:px-8 py-2 sm:py-3 rounded-md sm:rounded-lg text-xs sm:text-sm font-semibold transition-all duration-300 ${
                 activeParadigm === 'imperative'
                   ? 'bg-accent text-primary-dark shadow-lg shadow-accent/30'
                   : 'text-text-light/70 hover:text-white hover:bg-white/5'
@@ -98,50 +97,50 @@ export default function ParadigmsSection() {
         </div>
 
         {/* Code Comparison */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
           {/* Functional */}
           <div
             onClick={() => setActiveParadigm('functional')}
-            className={`relative glass-card rounded-2xl overflow-hidden cursor-pointer transition-all duration-500 ${
+            className={`relative glass-card rounded-xl sm:rounded-2xl overflow-hidden cursor-pointer transition-all duration-500 ${
               activeParadigm === 'functional'
                 ? 'ring-2 ring-accent shadow-[0_0_40px_rgba(0,217,255,0.2)]'
                 : 'opacity-60 hover:opacity-80'
             }`}
           >
-            <div className="flex items-center justify-between px-5 py-3 border-b border-white/10">
+            <div className="flex items-center justify-between px-4 sm:px-5 py-2 sm:py-3 border-b border-white/10">
               <div className="flex items-center gap-2">
-                <div className="w-2.5 h-2.5 rounded-full bg-accent/80" />
+                <div className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-accent/80" />
                 <span className="text-xs font-medium text-text-light/60 uppercase tracking-wider">Functional</span>
               </div>
               {activeParadigm === 'functional' && (
                 <span className="text-xs text-accent font-semibold">Active</span>
               )}
             </div>
-            <pre className="p-5 overflow-x-auto text-sm font-mono text-text-light leading-relaxed">
-              {functionalCode}
+            <pre className="p-4 sm:p-5 overflow-x-auto text-xs sm:text-sm font-mono text-text-light leading-relaxed text-left whitespace-pre-wrap">
+{functionalCode}
             </pre>
           </div>
 
           {/* Imperative */}
           <div
             onClick={() => setActiveParadigm('imperative')}
-            className={`relative glass-card rounded-2xl overflow-hidden cursor-pointer transition-all duration-500 ${
+            className={`relative glass-card rounded-xl sm:rounded-2xl overflow-hidden cursor-pointer transition-all duration-500 ${
               activeParadigm === 'imperative'
                 ? 'ring-2 ring-accent shadow-[0_0_40px_rgba(0,217,255,0.2)]'
                 : 'opacity-60 hover:opacity-80'
             }`}
           >
-            <div className="flex items-center justify-between px-5 py-3 border-b border-white/10">
+            <div className="flex items-center justify-between px-4 sm:px-5 py-2 sm:py-3 border-b border-white/10">
               <div className="flex items-center gap-2">
-                <div className="w-2.5 h-2.5 rounded-full bg-accent/80" />
+                <div className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-accent/80" />
                 <span className="text-xs font-medium text-text-light/60 uppercase tracking-wider">Imperative</span>
               </div>
               {activeParadigm === 'imperative' && (
                 <span className="text-xs text-accent font-semibold">Active</span>
               )}
             </div>
-            <pre className="p-5 overflow-x-auto text-sm font-mono text-text-light leading-relaxed">
-              {imperativeCode}
+            <pre className="p-4 sm:p-5 overflow-x-auto text-xs sm:text-sm font-mono text-text-light leading-relaxed text-left whitespace-pre-wrap">
+{imperativeCode}
             </pre>
           </div>
         </div>

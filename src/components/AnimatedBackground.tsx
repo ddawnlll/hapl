@@ -158,8 +158,9 @@ export default function AnimatedBackground() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Check for reduced motion preference
+    // Check for reduced motion preference or mobile/touch devices
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isMobile = window.innerWidth < 768 || 'ontouchstart' in window;
 
     const resizeCanvas = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2); // Cap DPR for performance
@@ -180,12 +181,14 @@ export default function AnimatedBackground() {
     };
     window.addEventListener('resize', handleResize);
 
-    if (prefersReducedMotion) {
-      // Draw static frame for reduced motion
+    if (prefersReducedMotion || isMobile) {
+      // Draw static frame for reduced motion or mobile
       const width = canvas.width / (window.devicePixelRatio || 1);
       const height = canvas.height / (window.devicePixelRatio || 1);
       ctx.clearRect(0, 0, width, height);
-      squaresRef.current.forEach(square => {
+      // Draw fewer squares on mobile for performance
+      const squaresToDraw = isMobile ? squaresRef.current.slice(0, 8) : squaresRef.current;
+      squaresToDraw.forEach(square => {
         drawSquare(ctx, square, 0, 0);
       });
       return () => {

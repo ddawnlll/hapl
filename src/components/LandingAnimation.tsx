@@ -131,9 +131,9 @@ export default function LandingAnimation({ onComplete }: LandingAnimationProps) 
             <span
               key={i}
               ref={(el) => { lettersRef.current[i] = el; }}
-              className="text-[70px] sm:text-[100px] md:text-[140px] font-bold text-white inline-block will-change-transform"
+              className="text-[50px] sm:text-[80px] md:text-[120px] lg:text-[140px] font-bold text-white inline-block will-change-transform"
               style={{ 
-                textShadow: '0 0 80px rgba(0, 217, 255, 0.6), 0 0 40px rgba(0, 217, 255, 0.3)',
+                textShadow: 'var(--landing-glow)',
               }}
             >
               {letter}

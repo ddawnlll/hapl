@@ -197,7 +197,7 @@ export default function AISection() {
   return (
     <section
       ref={sectionRef}
-      className="flex items-center justify-center px-6 py-24 relative overflow-hidden"
+      className="flex items-center justify-center px-4 sm:px-6 py-16 sm:py-24 relative overflow-hidden"
       style={{ minHeight: '100vh' }}
     >
       {/* Background elements */}
@@ -214,14 +214,13 @@ export default function AISection() {
 
       <div className="max-w-4xl mx-auto relative z-10 w-full">
         {/* Headline */}
-        <div ref={headlineRef} className="text-center mb-12">
+        <div ref={headlineRef} className="text-center mb-8 sm:mb-12">
           <h2
-            className="font-bold text-white mb-4 leading-tight"
-            style={{ fontSize: 'var(--text-section)' }}
+            className="font-bold text-white mb-3 sm:mb-4 leading-tight text-2xl sm:text-3xl md:text-4xl lg:text-5xl"
           >
             Write less, <span className="text-accent text-glow">think more</span>
           </h2>
-          <p className="text-text-light/70 text-lg max-w-2xl mx-auto">
+          <p className="text-text-light/70 text-base sm:text-lg max-w-2xl mx-auto px-2">
             Hapl comes with its own fine-tuned LLMs. Describe what you need, 
             and let AI generate elegant, type-safe code in seconds.
           </p>
@@ -231,14 +230,14 @@ export default function AISection() {
         <div ref={cardRef} className="relative">
           <div className="glass-card rounded-2xl overflow-hidden transition-all duration-500 hover:shadow-[0_0_50px_rgba(0,217,255,0.2)]">
             {/* Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
-              <div className="flex items-center gap-3">
-                <div className="flex gap-2">
-                  <div className="w-3 h-3 rounded-full bg-red-500/80" />
-                  <div className="w-3 h-3 rounded-full bg-yellow-500/80" />
-                  <div className="w-3 h-3 rounded-full bg-green-500/80" />
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-white/10">
+              <div className="flex items-center gap-2 sm:gap-3">
+                <div className="flex gap-1.5 sm:gap-2">
+                  <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-red-500/80" />
+                  <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-yellow-500/80" />
+                  <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-green-500/80" />
                 </div>
-                <span className="text-text-light/40 text-sm font-mono ml-2">
+                <span className="text-text-light/40 text-xs sm:text-sm font-mono ml-1 sm:ml-2 hidden sm:inline">
                   {showingPrompt ? 'prompt' : currentExample.filename}
                 </span>
               </div>
@@ -271,21 +270,21 @@ export default function AISection() {
             {/* Content */}
             <div 
               ref={contentRef}
-              className={`p-6 transition-opacity duration-500 ${isFading ? 'opacity-0' : 'opacity-100'}`}
-              style={{ minHeight: '320px' }}
+              className={`p-4 sm:p-6 transition-opacity duration-500 ${isFading ? 'opacity-0' : 'opacity-100'}`}
+              style={{ minHeight: '250px' }}
             >
               {showingPrompt ? (
-                <p className="text-text-light text-xl leading-relaxed">
+                <p className="text-text-light text-base sm:text-lg md:text-xl leading-relaxed">
                   {displayText}
                   {isTyping && (
-                    <span className="inline-block w-0.5 h-6 bg-accent ml-1 animate-pulse" />
+                    <span className="inline-block w-0.5 h-5 sm:h-6 bg-accent ml-1 animate-pulse" />
                   )}
                 </p>
               ) : (
-                <pre className="text-sm font-mono text-text-light leading-relaxed whitespace-pre-wrap">
+                <pre className="text-xs sm:text-sm font-mono text-text-light leading-relaxed whitespace-pre-wrap overflow-x-auto">
                   {displayText}
                   {isTyping && (
-                    <span className="inline-block w-0.5 h-4 bg-accent ml-0.5 animate-pulse" />
+                    <span className="inline-block w-0.5 h-3 sm:h-4 bg-accent ml-0.5 animate-pulse" />
                   )}
                 </pre>
               )}
@@ -309,8 +308,8 @@ export default function AISection() {
         </div>
 
         {/* Features */}
-        <div className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="glass-card glass-card-hover rounded-xl p-6 text-center">
+        <div className="mt-8 sm:mt-12 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 sm:gap-6">
+          <div className="glass-card glass-card-hover rounded-xl p-4 sm:p-6 text-center">
             <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-accent/10 flex items-center justify-center">
               <svg className="w-6 h-6 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />

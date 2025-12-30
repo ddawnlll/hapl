@@ -72,7 +72,7 @@ export default function CTASection() {
   return (
     <section
       ref={sectionRef}
-      className="min-h-screen flex flex-col items-center justify-center px-6 py-24 relative"
+      className="min-h-screen flex flex-col items-center justify-center px-4 sm:px-6 py-16 sm:py-24 relative"
     >
       {/* Background effects */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
@@ -80,24 +80,23 @@ export default function CTASection() {
         <div className="absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-accent/30 to-transparent" />
       </div>
 
-      <div className="relative z-10 text-center max-w-3xl mx-auto">
+      <div className="relative z-10 text-center max-w-3xl mx-auto px-2">
         {/* Title */}
         <h2
           ref={titleRef}
-          className="font-bold text-white mb-6 leading-tight"
-          style={{ fontSize: 'var(--text-section)' }}
+          className="font-bold text-white mb-4 sm:mb-6 leading-tight text-2xl sm:text-3xl md:text-4xl lg:text-5xl"
         >
           Start <span className="text-accent text-glow">Building</span>
         </h2>
-        <p className="text-text-light/70 text-lg mb-12">
+        <p className="text-text-light/70 text-base sm:text-lg mb-8 sm:mb-12">
           Join developers building the future of programming.
         </p>
 
         {/* CTAs */}
-        <div ref={ctasRef} className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-20">
+        <div ref={ctasRef} className="flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 mb-12 sm:mb-20">
           <a
             href="#download"
-            className="btn-primary group inline-flex items-center gap-3 text-lg"
+            className="btn-primary group inline-flex items-center gap-2 sm:gap-3 text-base sm:text-lg w-full sm:w-auto justify-center"
           >
             Download HAPL
             <svg
@@ -116,7 +115,7 @@ export default function CTASection() {
           </a>
           <a
             href="#docs"
-            className="btn-secondary inline-flex items-center gap-3 text-lg"
+            className="btn-secondary inline-flex items-center gap-2 sm:gap-3 text-base sm:text-lg w-full sm:w-auto justify-center"
           >
             Read Documentation
             <svg
@@ -136,18 +135,18 @@ export default function CTASection() {
         </div>
 
         {/* Stats/Social proof */}
-        <div className="flex flex-wrap items-center justify-center gap-8 mb-12">
-          <div className="glass-card px-6 py-3 rounded-xl">
-            <div className="text-2xl font-bold text-accent">10k+</div>
-            <div className="text-text-light/60 text-sm">Downloads</div>
+        <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-8 mb-8 sm:mb-12">
+          <div className="glass-card px-4 sm:px-6 py-2 sm:py-3 rounded-lg sm:rounded-xl">
+            <div className="text-xl sm:text-2xl font-bold text-accent">10k+</div>
+            <div className="text-text-light/60 text-xs sm:text-sm">Downloads</div>
           </div>
-          <div className="glass-card px-6 py-3 rounded-xl">
-            <div className="text-2xl font-bold text-accent">MIT</div>
-            <div className="text-text-light/60 text-sm">License</div>
+          <div className="glass-card px-4 sm:px-6 py-2 sm:py-3 rounded-lg sm:rounded-xl">
+            <div className="text-xl sm:text-2xl font-bold text-accent">MIT</div>
+            <div className="text-text-light/60 text-xs sm:text-sm">License</div>
           </div>
-          <div className="glass-card px-6 py-3 rounded-xl">
-            <div className="text-2xl font-bold text-accent">v1.0</div>
-            <div className="text-text-light/60 text-sm">Stable Release</div>
+          <div className="glass-card px-4 sm:px-6 py-2 sm:py-3 rounded-lg sm:rounded-xl">
+            <div className="text-xl sm:text-2xl font-bold text-accent">v1.0</div>
+            <div className="text-text-light/60 text-xs sm:text-sm">Stable Release</div>
           </div>
         </div>
       </div>
@@ -155,13 +154,13 @@ export default function CTASection() {
       {/* Footer */}
       <footer
         ref={footerRef}
-        className="absolute bottom-0 left-0 right-0 py-8 glass-dark"
+        className="absolute bottom-0 left-0 right-0 py-6 sm:py-8 glass-dark"
       >
-        <div className="max-w-6xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="text-text-light/50 text-sm">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="text-text-light/50 text-xs sm:text-sm text-center sm:text-left">
             © 2024 HAPL. Open source under MIT License.
           </div>
-          <nav className="flex items-center gap-8">
+          <nav className="flex items-center gap-4 sm:gap-8">
             <a
               href="https://github.com"
               target="_blank"
