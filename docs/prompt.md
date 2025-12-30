@@ -1,240 +1,147 @@
-``````markdown
-# HAPL (HOLY Abstractive Programming Language) - AI Prompt
+``````
+# HAPL (HOLY Abstractive Programming Language) - AI Copilot Prompt
 
 ## Language Overview
 
-HAPL is an **abstractive programming language** - a meta-paradigm that focuses on semantic correctness alongside computational correctness. Every computational entity is explicitly an abstraction of a real-world or conceptual object.
+HAPL is an **abstractive programming language** that prioritizes semantic correctness alongside computational correctness. It enforces a strict separation between abstraction and implementation.
 
 ### Core Philosophy
+- **Everything is an Abstraction**: Variables, functions, and modules are explicitly abstractions.
+- **Explicit Semantics**: No implicit casting or hidden behavior.
+- **Type Safety**: Strong static typing with semantic meaning. interop with Zig is first-class.
 
-- **Everything as Abstraction**: Variables, functions, types - all are abstractions with semantic meaning
-- **Design by Contract**: Mathematical rigor through constraints (`ensures`, `requires`)
-- **Semantic Typing**: Types express meaning, not just structure (e.g., `Celsius` vs `Float`)
-- **Paradigm Orthogonality**: Works with imperative/OOP/functional paradigms, adding semantic verification
+## Syntax & Features
 
-## Key Language Features
-
-### 1. Abstraction-Based Syntax
-
-**Variables:**
+### 1. Bindings & Variables
+**Immutable by default.** Use `bind` for local bindings in Turing functions.
 ```hapl
-abstraction temperature of Celsius = 25.0
-abstraction person of Person which | Name: "John" | Age: 20
+# Global / Top-level
+abstraction pi of Float = 3.14159
+abstraction greeting of String = "Hello, World"
+
+# Structured Data
+abstraction person of Person which | Name: "Alice" | Age: 30
 ```
 
-**Functions (Two Types):**
-- **Lambda**: Single-expression, functional, comptime-optimized
-  ```hapl
-  abstraction square of lambda x of Int -> Int: x * x
-  ```
-- **Turing**: Multi-statement, imperative, C/JS/Rust-like
-  ```hapl
-  abstraction factorial of function n of UInt -> UInt:
-  | var result of UInt which 1
-  | var i of UInt which n
-  | while i > 1: | result = i |> multiply <| result | i = i |> subtract <| 1
-  | return result
-  ```
+### 2. Functions
 
-### 2. Type System
-
-- **Abstraction-based**: Every type is an abstraction with semantic meaning
-- **Type inference**: Automatic type deduction with principal types
-- **Constraints**: `requires lambda input: condition` (precondition), `ensures lambda output: condition` (postcondition)
-- **Interfaces**: `abstracts` keyword for interface implementations
-- **Kinds**: `*` (concrete), `* -> *` (type constructor)
-
-### 3. Operators
-
-**Pipe Operators** (for function composition):
-- `|>` / `<|` - Basic application
-- `|->` / `<-|` - Preserve abstraction (A -> A)
-- `|>>` / `<<|` - Apply in context (preserve functor/monad)
-- `|=>` / `<=|` - Auto-convert (infer transformation)
-- `|>=` / `=<|` - Mutate in-place
-
-**Bidirectional Transformations:**
+**Lambda (Pure, Expression-based)**
 ```hapl
-bind abstraction "cel_fah": Celsius <-> Fahrenheit = {
-    -> = lambda c: (c * 9.0/5.0 + 32.0)
-    <- = lambda f: (f - 32.0) * 5.0/9.0
-}
+abstraction square of lambda x of Int -> Int: x * x
 ```
 
-### 4. Control Flow
-
-**If-Else** (expressions, not statements):
+**Turing (Imperative, Statement-based)**
+- Uses `|` pattern for block indentation.
+- Explicit `return`.
 ```hapl
-abstraction max of lambda a of Int, b of Int -> Int:
-    if a > b then a else b
+abstraction factorial of function n of UInt -> UInt:
+    | var result of UInt which 1
+    | var i of UInt which n
+    | while i > 1:
+        | result = result * i
+        | i = i - 1
+    | return result
 ```
 
-**Pattern Matching** (exhaustive, required):
+**Void Functions**
 ```hapl
-match option:
-    | Some(x) -> x
+abstraction log_message of function msg of String -> Void:
+    | Std.debug.print("{s}\n", [msg])
+```
+
+### 3. Application & Pipes
+HAPL uses pipe operators for data flow.
+- `|>` : Forward pipe (application). `x |> f` is `f(x)`.
+
+```hapl
+# Normal call
+bind x = my_function(10)
+
+# Pipe style
+bind y = 10 |> my_function
+```
+
+### 4. Modules & Interop (Zig)
+HAPL has first-class support for Zig modules.
+
+**Importing Zig Standard Library**
+```hapl
+abstraction Std of module Zig from "std"
+```
+
+**Importing Local Zig Files**
+```hapl
+abstraction MyLib of module Zig from "./mylib.zig"
+```
+
+**External Bindings (FFI)**
+Use `pub external` to bind to native Zig functions.
+```hapl
+pub external "std.math.sqrt" abstraction sqrt of function x of Float -> Float
+pub external "std.time.ns_per_s" abstraction ns_per_s of static const UInt
+```
+
+### 5. Control Flow
+
+**If-Else (Expression)**
+```hapl
+bind max_val = if a > b then a else b
+```
+
+**Pattern Matching**
+```hapl
+match result:
+    | Some(val) -> val
     | None -> 0
 ```
 
-### 5. Collections
-
-- **Arrays**: `[Type : size]` - Fixed-size, contiguous
-- **Lists**: `[Type]` - Dynamic-size, growable
-- **Vectors**: `Vector[Type : dim]` - Mathematical (direction+magnitude)
-
-### 6. Immutability & Mutation
-
-- **Default**: All values immutable
-- **Mutation**: Use `bind name = value` for explicit rebinding
-- **Constants**: `abstraction NAME of static const Type = value`
-
-## Syntax Patterns
-
-### Variable Declaration
+### 6. Testing & Assertions
+HAPL uses standard library assertions for testing.
 ```hapl
-abstraction name of Type = value                    # Simple
-abstraction name of Type which | field1: v1 | field2: v2  # Structured
+abstraction test_math of function() -> Void:
+    | bind result = MyLib.add(2, 2)
+    | std.debug.assert(result == 4)
 ```
-
-### Function Definition
-```hapl
-# Lambda
-abstraction name of lambda arg of T -> ReturnType : expression
-
-# Turing
-abstraction name of function arg of T -> ReturnType :
-| statement1
-| statement2
-| return value
-
-# With contracts (requires/ensures)
-bind abstraction name : InputType -> OutputType of
-    requires lambda input: precondition_expression
-    ensures  lambda output: postcondition_expression
-    lambda input: function_body
-```
-
-### Type Definition
-```hapl
-abstraction TypeName of type which
-    | field1: Type1
-    | field2: Type2
-```
-
-### Pattern Matching
-```hapl
-match expression:
-    | pattern (if guard)? -> expr
-    | pattern (if guard)? -> expr
-    | _ -> default
-```
-
-### Casting
-```hapl
-value as Abstraction
-value |> transformation_function as TargetAbstraction
-```
-
-### Comments
-```hapl
-# Oneline comment
-###
-Multiline commend
-###
-#d#
-Documentation comment 
-#d# 
-```
-
-## Important Rules
-
-1. **Explicit Casting**: No implicit conversions; all casts must be explicit
-2. **Exhaustive Matching**: Pattern matching must cover all cases
-3. **Type Safety**: All operations preserve abstraction semantics
-4. **Compile-Time Verification**: Constraints and types verified at compile-time
-5. **Semantic Preservation**: Operations maintain semantic meaning (Celsius + Celsius = Celsius)
-6. **Design by Contract**: `requires` validates inputs (precondition), `ensures` validates outputs (postcondition)
-
-## Operator Precedence (Highest to Lowest)
-
-1. Unary: `!a`, `-a`
-2. Exponentiation: `a ** b` (right-associative)
-3. Multiplicative: `*`, `/`, `%` (left-associative)
-4. Additive: `+`, `-` (left-associative)
-5. Comparison: `<`, `<=`, `>`, `>=`
-6. Equality: `==`, `!=`
-7. Logical AND: `&&`
-8. Logical OR: `||`
-9. Pipe operators (left-associative)
-10. Bidirectional: `<->`
 
 ## Common Patterns
 
-### Pipeline Processing
+### Loop with Mutation
 ```hapl
-25.0 
-  |>> Temperature        # Enhance: Number -> Temperature
-  |-> normalize          # Preserve: Temperature -> Temperature
-  |-> to_fahrenheit      # Preserve: Temperature -> Temperature
-  |>> Joule              # Enhance: Temperature -> Joule
-  |=> print              # Auto-convert: Joule -> String, then print
+abstraction sum_array of function arr of [Int] -> Int:
+    | var sum of Int which 0
+    | for x in arr:
+        | sum = sum + x
+    | return sum
 ```
 
-### Error Handling
+### Chained Operations
 ```hapl
-match result:
-    | @Ok(value) -> handle_success(value)
-    | @Err(error) -> handle_error(error)
+data 
+  |>> filter_valid 
+  |>> transform 
+  |=> print_result
 ```
 
-### Functional Iteration
+### Using Zig Structs
+When importing from Zig, structs are accessed naturally.
 ```hapl
-numbers 
-  |>> filter <| even 
-  |>> map <| square 
-  |>> fold <| add <| 0
+bind p = MyLib.createPoint(10, 20)
+std.debug.assert(p.x == 10)
 ```
 
-## When to Use HAPL
+## Important Rules for AI
+1. **Prefer `abstraction` keyword** for all top-level definitions.
+2. **Use `|` for block indentation** in Turing functions.
+3. **Explicitly type everything** when in doubt, though inference exists.
+4. **Use `pub external`** for mapping Zig stdlib functions.
+5. **Respect Immutability**: Use `var` only when mutation is strictly necessary inside function bodies.
 
-- **Large-scale applications**: Rich type system prevents errors
-- **Security-first operations**: Verbose typing catches issues early
-- **Domain modeling**: Semantic types express business logic clearly
-- **Scientific computing**: Unit safety (Celsius, Meters, etc.)
-- **Code that needs verification**: Compile-time constraint checking
+## Example: Time Manipulation
+```hapl
+abstraction Std of module Zig from "std"
 
-## Key Differences from Other Languages
-
-- **vs TypeScript/Rust**: Focus on semantic meaning, not just type structure
-- **vs Haskell**: More pragmatic, supports imperative patterns
-- **vs Python**: Strong compile-time guarantees, explicit abstractions
-- **vs C/Java**: Everything is an abstraction, not just classes
-
-## Directory Structure for AI Prompts
-
-For detailed information, refer to directory-specific prompts:
-- `/basics/prompt` - Core concepts, literals, definitions
-- `/functions/prompt` - Lambda vs Turing functions
-- `/variables/prompt` - Declaration, mutation, collections
-- `/types/prompt` - Type system, constraints, inference
-- `/operators/prompt` - All operators, precedence, pipes
-- `/conditionals/prompt` - If-else, pattern matching
-- `/loops/prompt` - Iteration, recursion, TCO
-- `/casting/prompt` - Type casting, bidirectional
-- `/modules/prompt` - Imports, exports, visibility
-- `/guide/prompt` - Installation, philosophy, getting started
-
-## AI Usage Guidelines
-
-When helping users with HAPL:
-1. **Emphasize semantics**: Types have meaning, not just structure
-2. **Require explicitness**: No implicit conversions or hidden behavior
-3. **Verify constraints**: Always check `ensures` clauses
-4. **Preserve abstractions**: Operations should maintain semantic types
-5. **Exhaustive matching**: Pattern matching must cover all cases
-6. **Type inference**: Can infer types, but explicit is often clearer
-
-Remember: HAPL is about **semantic correctness** - ensuring code not only runs correctly but also means what it says.
+abstraction sleep_seconds of function sec of UInt -> Void:
+    | bind ns = sec * Std.time.ns_per_s
+    | ns |> Std.time.sleep
+```
 ``````
-
-
