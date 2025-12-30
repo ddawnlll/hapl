@@ -1,21 +1,61 @@
-#d# Test direct Zig module imports #d#
+#d#
+Zig std module import + Thread.sleep (Zig 0.15.x compatible)
+Rewritten in strict HAPL syntax.
+#d#
 
-# Import Zig std modules directly using the new module Zig syntax
-abstraction Time of module Zig from "std/time"
-abstraction Debug of module Zig from "std/debug"
-abstraction Math of module Zig from "std/math"
+# Import Zig Standard Library as an Abstraction
+abstraction Std of module Zig from "std"
 
-# Test function that uses constants from the Zig module
+# Import local Zig library
+abstraction MyLib of module Zig from "./mylib.zig"
+
 abstraction test_ns_constants of function() -> Void:
-    # Access Zig module constants directly
-    | 4.0 |> Math.sqrt |> Debug.print <| [Time.ns_per_us]
-    | "ns_per_us: {}\n" |> Debug.print <| [Time.ns_per_us]
-    | "ns_per_ms: {}\n" |> Debug.print <| [Time.ns_per_ms]
-    | "ns_per_s: {}\n" |> Debug.print <| [Time.ns_per_s]
-    | Time.ns_per_us == 10000 |> Debug.assert
-    | Time.ns_per_ms == 1000000 |> Debug.assert
-    | Time.ns_per_s == 1000000000 |> Debug.assert
+    | Std.debug.print("ns_per_us: {}\n", [Std.time.ns_per_us])
+    | Std.debug.print("ns_per_ms: {}\n", [Std.time.ns_per_ms])
+    | Std.debug.print("ns_per_s: {}\n", [Std.time.ns_per_s])
+    
+    # Assertions
+    | std.debug.assert(Std.time.ns_per_us == 1000)
+    | std.debug.assert(Std.time.ns_per_ms == 1000000)
+    | std.debug.assert(Std.time.ns_per_s == 1000000000)
 
-# Main function to run the tests
+    | Std.debug.print("Sleeping for 2 seconds...\n", [])
+    | (2 * Std.time.ns_per_s) |> Std.Thread.sleep
+    | Std.debug.print("Done sleeping\n", [])
+
+abstraction test_primitives of function() -> Void:
+    | bind sum = MyLib.add(10, 20)
+    | Std.debug.print("Sum: {}\n", [sum])
+    | std.debug.assert(sum == 30)
+    | std.debug.assert(MyLib.isEven(4))
+    | std.debug.assert(!(MyLib.isEven(5)))
+
+abstraction test_structs of function() -> Void:
+    | bind p1 = MyLib.createPoint(10, 20)
+    | bind p2 = MyLib.createPoint(1, 2)
+    | bind p3 = MyLib.addPoints(p1, p2)
+    
+    | MyLib.pointToString(p3)
+    
+    # Access fields
+    | std.debug.assert(p3.x == 11)
+    | std.debug.assert(p3.y == 22)
+
+abstraction test_enums of function() -> Void:
+    | std.debug.assert(MyLib.isRed(MyLib.Color.Red))
+    | std.debug.assert(!(MyLib.isRed(MyLib.Color.Blue)))
+
+abstraction test_arrays of function() -> Void:
+    # Array literal
+    | bind arr = [1, 2, 3, 4, 5]
+    | bind sum = MyLib.sumArray(arr)
+    | Std.debug.print("Array Sum: {}\n", [sum])
+    | std.debug.assert(sum == 15)
+
 abstraction main of function() -> Void:
     | test_ns_constants()
+    | test_primitives()
+    | test_structs()
+    | test_enums()
+    | test_arrays()
+    | () |> MyLib.printHelloWorld

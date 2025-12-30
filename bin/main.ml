@@ -161,13 +161,40 @@ let write_zig_to_build ~build_dir ~name zig_code =
   close_out oc;
   zig_path
 
-(* Collect module imports from Core AST *)
-let collect_module_imports (program : Core.top_level_item list) : (string * string) list =
+(* Collect module imports from Core AST (HAPL modules and Zig files) *)
+type import_target = 
+  | HaplModule of string * string  (* name, path *)
+  | ZigFile of string * string     (* name, path *)
+
+let collect_imports (program : Core.top_level_item list) : import_target list =
   List.filter_map (function
     | Core.TopAbstraction (_, { abst_name; abst_rhs = Core.CAbstModule path; _ }) ->
-        Some (abst_name, path)
+        Some (HaplModule (abst_name, path))
+    | Core.TopAbstraction (_, { abst_name; abst_rhs = Core.CAbstZigModule path; _ }) ->
+        if String.ends_with ~suffix:".zig" path then
+          Some (ZigFile (abst_name, path))
+        else
+          None
     | _ -> None
   ) program
+
+let copy_file src dst =
+  let ic = open_in_bin src in
+  let oc = open_out_bin dst in
+  try
+    let buf = Bytes.create 4096 in
+    let rec copy () =
+      let len = input ic buf 0 4096 in
+      if len > 0 then output oc buf 0 len;
+      if len > 0 then copy ()
+    in
+    copy ();
+    close_in ic;
+    close_out oc
+  with e ->
+    close_in_noerr ic;
+    close_out_noerr oc;
+    raise e
 
 (* Compile a single module and write to build folder *)
 let compile_module ~quiet ~build_dir ~source_dir module_path =
@@ -204,6 +231,24 @@ let compile_module ~quiet ~build_dir ~source_dir module_path =
       exit 1
   in
   let core_ast = Elaborate.elaborate_program parsed in
+  (* Handle Zig dependencies *)
+  let imports = collect_imports core_ast in
+  List.iter (function
+    | ZigFile (_, zig_path) ->
+        (* Resolve source path relative to source dir *)
+        let src_path = Filename.concat source_dir zig_path in
+        if not (Sys.file_exists src_path) then begin
+          Printf.eprintf "error: imported Zig file not found: %s\n" src_path;
+          exit 1
+        end;
+        (* Flatten name and resolve destination *)
+        let flat_name = String.map (fun c -> if c = '/' || c = '\\' then '_' else c) zig_path in
+        let dst_path = Filename.concat build_dir flat_name in
+        if not quiet then Printf.printf "  → Copying dependency: %s -> %s\n%!" zig_path flat_name;
+        copy_file src_path dst_path
+    | _ -> ()
+  ) imports;
+
   let hir = Lower.lower_program core_ast in
   let zig_ast = Translate.translate_module hir in
   let zig_code = Emit.emit_module zig_ast in
@@ -944,12 +989,22 @@ let () =
       in
       
       (* Compile imported modules first *)
-      let module_imports = collect_module_imports optimized in
-      if List.length module_imports > 0 && not quiet then
-        Printf.printf "  Compiling %d module(s)...\n%!" (List.length module_imports);
-      List.iter (fun (_name, path) ->
-        compile_module ~quiet ~build_dir ~source_dir path
-      ) module_imports;
+      (* Compile imported modules and copy Zig dependencies *)
+      let imports = collect_imports optimized in
+      List.iter (function
+        | HaplModule (_name, path) ->
+            compile_module ~quiet ~build_dir ~source_dir path
+        | ZigFile (_name, zig_path) ->
+            let src_path = Filename.concat source_dir zig_path in
+            if not (Sys.file_exists src_path) then begin
+              Printf.eprintf "error: imported Zig file not found: %s\n" src_path;
+              exit 1
+            end;
+            let flat_name = String.map (fun c -> if c = '/' || c = '\\' then '_' else c) zig_path in
+            let dst_path = Filename.concat build_dir flat_name in
+            if not quiet then Printf.printf "  → Copying dependency: %s -> %s\n%!" zig_path flat_name;
+            copy_file src_path dst_path
+      ) imports;
       
       let hir = Lower.lower_program optimized in
       let zig_ast = Translate.translate_module hir in

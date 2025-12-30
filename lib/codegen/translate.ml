@@ -367,20 +367,27 @@ let translate_decl = function
       (* Zig module import: const Time = @import("std").time; *)
       (* Convert path: "std/time" -> @import("std").time *)
       let parts = String.split_on_char '/' zig_path in
-      let import_expr = match parts with
-        | ["std"; submod] ->
-            (* std/time -> @import("std").time *)
-            Z.ZigFieldAccess (
-              Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit "std")]),
-              submod
-            )
-        | [single_mod] ->
-            (* Single module name -> @import("single_mod") *)
-            Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit single_mod)])
-        | _ ->
-            (* Fallback: use path as-is with dots *)
-            let dotted = String.concat "." parts in
-            Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit dotted)])
+      let import_expr = 
+        if String.ends_with ~suffix:".zig" zig_path then
+          (* Local file import: flatten path and expect it to be in build dir *)
+          (* e.g. "./mylib.zig" -> "._mylib.zig" *)
+          let flat_path = String.map (fun c -> if c = '/' || c = '\\' then '_' else c) zig_path in
+          Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit flat_path)])
+        else
+          match parts with
+          | ["std"; submod] ->
+              (* std/time -> @import("std").time *)
+              Z.ZigFieldAccess (
+                Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit "std")]),
+                submod
+              )
+          | [single_mod] ->
+              (* Single module name -> @import("single_mod") *)
+              Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit single_mod)])
+          | _ ->
+              (* Fallback: use path as-is with dots *)
+              let dotted = String.concat "." parts in
+              Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit dotted)])
       in
       Z.ZigConstDecl {
         Z.const_name = name;

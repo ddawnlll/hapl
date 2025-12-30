@@ -1,6 +1,16 @@
 SHELL := /bin/bash
 PROJECT := haplc
 BIN := ./bin/main.exe
+ARGS ?= --help
+
+# Argument forwarding hack for 'run' and 'ctr-run'
+ifneq (,$(filter run ctr-run,$(firstword $(MAKECMDGOALS))))
+  RUN_ARGS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
+  ifneq (,$(RUN_ARGS))
+    ARGS := $(RUN_ARGS)
+  endif
+  $(eval $(RUN_ARGS):;@:)
+endif
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Test verbosity configuration
@@ -225,7 +235,7 @@ ctr-run: print-runtime
 	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
 	  -w /home/opam/app \
 	  $(IMAGE) \
-	  sh -lc 'opam exec -- dune exec $(BIN) -- $(ARGS)'
+	  sh -lc 'opam exec -- dune exec $(BIN) -- $(ARGS)' || echo "\nTip: Use 'make ctr-run ARGS=\"...\"' to pass arguments."
 
 ctr-shell: print-runtime
 	@echo "Starting interactive shell in container..."
