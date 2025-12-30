@@ -220,12 +220,20 @@ and lower_repr ?(renames=[]) = function
       (* Assignment as expression returns the rhs value *)
       H.HirBlock ([H.HirAssign (lower_expr ~renames lhs, lower_expr ~renames rhs)], Some (lower_expr ~renames rhs))
   | Core.RCall (fn, args) ->
-      (* Check for built-in functions *)
+      (* Check for built-in print functions *)
+      let is_builtin_print name = 
+        name = "print" || name = "print_int" || name = "print_float" ||
+        name = "print_string" || name = "print_bool" || name = "println" ||
+        name = "debug"
+      in
       begin match fn with
-      | Core.AbsValue { value = { repr = Core.RIdent "print"; _ }; _ } ->
-          (* print(x) -> std.debug.print("{}\n", .{x}) *)
+      | Core.AbsValue { value = { repr = Core.RIdent name; _ }; _ } when is_builtin_print name ->
+          (* print(x, y, z) -> std.debug.print("{any} {any} {any}\n", .{x, y, z}) *)
           let zig_args = List.map (lower_expr ~renames) args in
-          let format_str = H.HirLit (H.HirLitString "{any}\\n") in
+          let format_spec = if name = "println" then "\n" else
+            String.concat " " (List.map (fun _ -> "{any}") zig_args) ^ "\n"
+          in
+          let format_str = H.HirLit (H.HirLitString format_spec) in
           let args_tuple = H.HirArrayInit zig_args in
           H.HirCall (
             H.HirFieldAccess (H.HirFieldAccess (H.HirVar "std", "debug"), "print"),
@@ -257,7 +265,7 @@ and lower_binop_expr ?(renames=[]) lhs op rhs =
   (* Transform print calls to std.debug.print *)
   let transform_print_call fn args =
     if is_print_call fn then
-      let format_str = H.HirLit (H.HirLitString "{any}\\n") in
+      let format_str = H.HirLit (H.HirLitString "{any}\n") in
       let args_tuple = H.HirArrayInit args in
       H.HirCall (
         H.HirFieldAccess (H.HirFieldAccess (H.HirVar "std", "debug"), "print"),
