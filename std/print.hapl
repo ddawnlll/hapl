@@ -1,0 +1,80 @@
+# std/print.hapl
+# Simplified printing utilities wrapping Zig's std.debug.print and std.fmt
+# The print function is a builtin that automatically handles any number of arguments
+
+abstraction Debug of module Zig from "std/debug"
+abstraction Fmt of module Zig from "std/fmt"
+
+# Import platform module for cross-platform argv
+import std/platform
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Core Print Function (builtin - supports variadic arguments)
+# ═══════════════════════════════════════════════════════════════════════════════
+# 
+# The `print` function is a compiler builtin that:
+# - Accepts any number of arguments: print(a), print(a, b), print(a, b, c), etc.
+# - Automatically generates format string based on argument count
+# - Inline expands to std.debug.print (no function call overhead)
+#
+# Usage:
+#   print(x)           -> prints "x\n"
+#   print(a, b)        -> prints "a b\n" 
+#   print(a, b, c)     -> prints "a b c\n"
+#   x |> print         -> prints "x\n" (pipe syntax)
+#
+# Variant builtins (also inline-expanded):
+#   print_int(n)       -> prints integer with {d} format
+#   print_float(f)     -> prints float with {d} format  
+#   print_string(s)    -> prints string with {s} format
+#   print_bool(b)      -> prints "true" or "false"
+#   println()          -> prints newline only
+#   debug(x)           -> prints "[DEBUG] x\n"
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Formatted Print (printf-style) - requires explicit format string
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Print with custom format string
+# Usage: printf("{d} + {d} = {d}\n", a, b, c)
+abstraction printf of function(format: String, args: Any...):
+  | Debug->print(format, args)
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Buffer Print (sprintf-style)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Format into buffer, returns the formatted slice
+abstraction sprintf of function(buffer: [UInt8], format: String, args: Any...) -> [UInt8]:
+  | bind result = Fmt->bufPrint(buffer, format, args)
+  | return result
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Command Line Arguments (Cross-Platform via std/platform)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Get command line arguments (cross-platform)
+# Uses std.process.argsAlloc on Windows/WASI, std.os.argv elsewhere
+abstraction get_args of function() -> [[UInt8]]:
+  | return platform->get_args()
+
+# Get argument count (cross-platform)
+abstraction get_argc of function() -> UInt:
+  | return platform->get_argc()
+
+# Free command line arguments (only needed on Windows/WASI)
+abstraction free_args of function(args: [[UInt8]]):
+  | platform->free_args(args)
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Utility Functions
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Print with label: "label: value"
+abstraction print_labeled of function(label: String, value: Any):
+  | Debug->print("{s}: {any}\n", label, value)
+
+# Print array elements
+abstraction print_each of function(arr: [Any]):
+  | for item in arr:
+    | Debug->print("{any}\n", item)

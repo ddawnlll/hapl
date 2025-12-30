@@ -1,0 +1,86 @@
+# std/allocators.hapl
+# Memory allocation utilities wrapping Zig's allocator system
+# Provides simplified malloc/free style interface
+
+abstraction Mem of module Zig from "std/mem"
+abstraction Heap of module Zig from "std/heap"
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Allocator Types
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Page allocator - asks OS for memory pages (simple but inefficient)
+external "std.heap.page_allocator" abstraction PageAllocator of Any
+
+# General Purpose Allocator - safe, detects leaks and double-free
+external "std.heap.GeneralPurposeAllocator" abstraction GPA of function() -> Any
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Simple malloc/free Interface
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Allocate n bytes using page allocator
+# Returns: slice of bytes or error
+abstraction malloc of function(size: UInt) -> [UInt8]:
+  | bind memory = PageAllocator->alloc(UInt8, size)
+  | return memory
+
+# Free previously allocated memory
+abstraction free of function(ptr: [UInt8]):
+  | PageAllocator->free(ptr)
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Typed Allocation
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Create a single item of type T
+abstraction create of function(T: Type) -> T:
+  | bind ptr = PageAllocator->create(T)
+  | return ptr
+
+# Destroy a single item
+abstraction destroy of function(ptr: Any):
+  | PageAllocator->destroy(ptr)
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Array Allocation
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Allocate array of n items of type T
+abstraction alloc_array of function(T: Type, count: UInt) -> [T]:
+  | bind memory = PageAllocator->alloc(T, count)
+  | return memory
+
+# Free array
+abstraction free_array of function(ptr: Any):
+  | PageAllocator->free(ptr)
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Arena Allocator
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Create an arena allocator (bulk allocate, single free)
+abstraction arena_init of function() -> Any:
+  | bind arena = Heap.ArenaAllocator->init(PageAllocator)
+  | return arena
+
+# Deinitialize arena (frees all memory at once)
+abstraction arena_deinit of function(arena: Any):
+  | arena->deinit()
+
+# Get allocator interface from arena
+abstraction arena_allocator of function(arena: Any) -> Any:
+  | return arena->allocator()
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Fixed Buffer Allocator
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Create a fixed buffer allocator from existing buffer (no heap)
+abstraction fixed_buffer_init of function(buffer: [UInt8]) -> Any:
+  | bind fba = Heap.FixedBufferAllocator->init(buffer)
+  | return fba
+
+# Get allocator interface from fixed buffer allocator
+abstraction fixed_buffer_allocator of function(fba: Any) -> Any:
+  | return fba->allocator()
