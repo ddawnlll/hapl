@@ -138,6 +138,10 @@ local-test-verbose:
 local-run:
 	dune exec $(BIN)
 
+# Run with arguments: make run ARGS="-dz test.hapl"
+run:
+	dune exec $(BIN) -- $(ARGS)
+
 local-install:
 	dune install
 
@@ -221,7 +225,7 @@ ctr-run: print-runtime
 	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
 	  -w /home/opam/app \
 	  $(IMAGE) \
-	  sh -lc 'opam exec -- dune exec $(BIN)'
+	  sh -lc 'opam exec -- dune exec $(BIN) -- $(ARGS)'
 
 ctr-shell: print-runtime
 	@echo "Starting interactive shell in container..."
@@ -303,6 +307,22 @@ ctr-test-codegen: print-runtime ctr-build
 	  $(IMAGE) \
 	  sh -lc 'opam exec -- dune runtest $(TEST_CODEGEN_DIR)'
 
+ctr-gen-stdlib: print-runtime ctr-build
+	@echo "Generating HAPL stdlib in container..."
+	$(CTR) run --rm -t \
+	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
+	  -w /home/opam/app \
+	  $(IMAGE) \
+	  sh -lc 'opam exec -- make gen-stdlib'
+
+ctr-gen-stdlib-%: print-runtime ctr-build
+	@echo "Generating HAPL stdlib for std.$* in container..."
+	$(CTR) run --rm -t \
+	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
+	  -w /home/opam/app \
+	  $(IMAGE) \
+	  sh -lc 'opam exec -- make gen-stdlib-$*'
+
 # ═══════════════════════════════════════════════════════════════════════════
 #                             CONVENIENCE ALIASES
 # ═══════════════════════════════════════════════════════════════════════════
@@ -341,9 +361,11 @@ scrape-clean:
 # ═══════════════════════════════════════════════════════════════════════════
 GEN_BINDINGS := ./lib/gen_bindings/gen_bindings_cli.exe
 GEN_OUTPUT_DIR := lib/bindings/gen
+HAPL_STDLIB_DIR := std
 LATEST_JSON := $(shell ls -t $(BINDINGS_JSON_DIR)/bindings_*.json 2>/dev/null | head -1)
 
 .PHONY: gen-bindings gen-bindings-time gen-bindings-build
+.PHONY: gen-stdlib gen-stdlib-time
 
 # Build the generator
 gen-bindings-build:
@@ -358,6 +380,14 @@ gen-bindings-%: gen-bindings-build
 	@echo "Generating bindings for std.$* from $(LATEST_JSON)..."
 	dune exec $(GEN_BINDINGS) -- $(LATEST_JSON) $* $(GEN_OUTPUT_DIR)
 
+# Generate HAPL stdlib for a specific module
+gen-stdlib-%: gen-bindings-build
+	@if [ -z "$(LATEST_JSON)" ]; then \
+	  echo "No JSON files found. Run 'make scrape-$*' first."; exit 1; \
+	fi
+	@echo "Generating HAPL stdlib for std.$* from $(LATEST_JSON)..."
+	dune exec $(GEN_BINDINGS) -- $(LATEST_JSON) $* $(GEN_OUTPUT_DIR) $(HAPL_STDLIB_DIR)
+
 # Generate all bindings from latest JSON
 gen-bindings: gen-bindings-build
 	@if [ -z "$(LATEST_JSON)" ]; then \
@@ -367,4 +397,15 @@ gen-bindings: gen-bindings-build
 	@for mod in $$(cat $(LATEST_JSON) | grep -o '"[a-z_]*":' | tr -d '":'); do \
 	  echo "  Generating std.$$mod..."; \
 	  dune exec $(GEN_BINDINGS) -- $(LATEST_JSON) $$mod $(GEN_OUTPUT_DIR) || true; \
+	done
+
+# Generate all HAPL stdlib files from latest JSON
+gen-stdlib: gen-bindings-build
+	@if [ -z "$(LATEST_JSON)" ]; then \
+	  echo "No JSON files found. Run 'make scrape-all' first."; exit 1; \
+	fi
+	@echo "Generating all HAPL stdlib files from $(LATEST_JSON)..."
+	@for mod in $$(cat $(LATEST_JSON) | grep -o '"[a-z_]*":' | tr -d '":'); do \
+	  echo "  Generating std.$$mod..."; \
+	  dune exec $(GEN_BINDINGS) -- $(LATEST_JSON) $$mod $(GEN_OUTPUT_DIR) $(HAPL_STDLIB_DIR) || true; \
 	done

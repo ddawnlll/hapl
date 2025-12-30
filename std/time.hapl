@@ -1,55 +1,84 @@
+#
+# Auto-generated HAPL standard library bindings for std.time
+#
+# Generated from Zig stdlib documentation.
+# Do not edit manually - regenerate with: make gen-stdlib-time
+#
+
+
 pub external "std.time.ns_per_us" abstraction ns_per_us of static const UInt
-
 pub external "std.time.ns_per_ms" abstraction ns_per_ms of static const UInt
-
 pub external "std.time.ns_per_s" abstraction ns_per_s of static const UInt
-
 pub external "std.time.ns_per_min" abstraction ns_per_min of static const UInt
-
 pub external "std.time.ns_per_hour" abstraction ns_per_hour of static const UInt
-
 pub external "std.time.ns_per_day" abstraction ns_per_day of static const UInt
-
 pub external "std.time.ns_per_week" abstraction ns_per_week of static const UInt
-
 pub external "std.time.us_per_ms" abstraction us_per_ms of static const UInt
-
 pub external "std.time.us_per_s" abstraction us_per_s of static const UInt
-
 pub external "std.time.us_per_min" abstraction us_per_min of static const UInt
-
 pub external "std.time.us_per_hour" abstraction us_per_hour of static const UInt
-
 pub external "std.time.us_per_day" abstraction us_per_day of static const UInt
-
 pub external "std.time.us_per_week" abstraction us_per_week of static const UInt
-
 pub external "std.time.ms_per_s" abstraction ms_per_s of static const UInt
-
 pub external "std.time.ms_per_min" abstraction ms_per_min of static const UInt
-
 pub external "std.time.ms_per_hour" abstraction ms_per_hour of static const UInt
-
 pub external "std.time.ms_per_day" abstraction ms_per_day of static const UInt
-
 pub external "std.time.ms_per_week" abstraction ms_per_week of static const UInt
-
 pub external "std.time.s_per_min" abstraction s_per_min of static const UInt
-
 pub external "std.time.s_per_hour" abstraction s_per_hour of static const UInt
-
 pub external "std.time.s_per_day" abstraction s_per_day of static const UInt
-
 pub external "std.time.s_per_week" abstraction s_per_week of static const UInt
+pub external "std.time.milliTimestamp" abstraction milli_timestamp of function() -> Int
+pub external "std.time.microTimestamp" abstraction micro_timestamp of function() -> Int
+pub external "std.time.nanoTimestamp" abstraction nano_timestamp of function() -> Int
+pub external "std.time.sleep" abstraction sleep of function(nanoseconds of UInt)
 
+# Queries the system for the current moment of time as an Instant. This is not ...
 pub external "std.time.Instant.now" abstraction instant_now of function() -> Any
 
+# Quickly compares two instances between each other.
+pub external "std.time.Instant.order" abstraction instant_order of function(self of Any, other of Any) -> Any
+
+# Returns elapsed time in nanoseconds since the earlier Instant. This assumes t...
+pub external "std.time.Instant.since" abstraction instant_since of function(self of Any, earlier of Any) -> UInt
+
+# Returns the current value of the timer in nanoseconds, then resets it.
+pub external "std.time.Timer.lap" abstraction timer_lap of function(self of Any) -> UInt
+
+# Reads the timer value since start or the last reset in nanoseconds.
+pub external "std.time.Timer.read" abstraction timer_read of function(self of Any) -> UInt
+
+# Resets the timer value to 0/now.
+pub external "std.time.Timer.reset" abstraction timer_reset of function(self of Any)
+
+# Initialize the timer by querying for a supported clock. Returns error.TimerUn...
 pub external "std.time.Timer.start" abstraction timer_start of function() -> Any
 
-pub external "std.time.milliTimestamp" abstraction milli_timestamp of function() -> Int
+# the number of hours past the start of the day (0 to 23)
+pub external "std.time.epoch.DaySeconds.getHoursIntoDay" abstraction epoch_day_seconds_get_hours_into_day of function(self of Any) -> UInt
 
-pub external "std.time.microTimestamp" abstraction micro_timestamp of function() -> Int
+# the number of minutes past the hour (0 to 59)
+pub external "std.time.epoch.DaySeconds.getMinutesIntoHour" abstraction epoch_day_seconds_get_minutes_into_hour of function(self of Any) -> UInt
 
-pub external "std.time.nanoTimestamp" abstraction nano_timestamp of function() -> Int
+# the number of seconds past the start of the minute (0 to 59)
+pub external "std.time.epoch.DaySeconds.getSecondsIntoMinute" abstraction epoch_day_seconds_get_seconds_into_minute of function(self of Any) -> UInt
 
-pub external "std.time.sleep" abstraction sleep of function(nanoseconds of UInt)
+pub external "std.time.epoch.EpochDay.calculateYearDay" abstraction epoch_epoch_day_calculate_year_day of function(self of Any) -> Any
+
+# Returns the number of seconds into the day as DaySeconds. Use DaySeconds to g...
+pub external "std.time.epoch.EpochSeconds.getDaySeconds" abstraction epoch_epoch_seconds_get_day_seconds of function(self of Any) -> Any
+
+# Returns the number of days since the epoch as an EpochDay. Use EpochDay to ge...
+pub external "std.time.epoch.EpochSeconds.getEpochDay" abstraction epoch_epoch_seconds_get_epoch_day of function(self of Any) -> Any
+
+# return the numeric calendar value for the given month i.e. jan=1, feb=2, etc
+pub external "std.time.epoch.Month.numeric" abstraction epoch_month_numeric of function(self of Any) -> UInt
+
+pub external "std.time.epoch.YearAndDay.calculateMonthDay" abstraction epoch_year_and_day_calculate_month_day of function(self of Any) -> Any
+
+# Get the number of days in the given month and year
+pub external "std.time.epoch.getDaysInMonth" abstraction epoch_get_days_in_month of function(year of Any, month of Any) -> UInt
+
+pub external "std.time.epoch.getDaysInYear" abstraction epoch_get_days_in_year of function(year of Any) -> UInt
+
+pub external "std.time.epoch.isLeapYear" abstraction epoch_is_leap_year of function(year of Any) -> Bool
