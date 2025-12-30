@@ -43,6 +43,34 @@ make CTR=docker ctr-test
 
 ---
 
+### Overview
+
+```mermaid
+graph TB
+    subgraph Frontend
+        A[".hapl files"] --> B[HAPL Lexer/Parser]
+        C[".zig files"] --> D[Zig Lexer/Parser]
+        B --> E[HAPL Core AST]
+        D --> F[Zig AST]
+    end
+    
+    subgraph "Unified IR"
+        E --> G[hapl_lower.ml]
+        F --> H[zig_lower.ml]
+        G --> I[HIR]
+        H --> I
+    end
+    
+    subgraph Backend
+        I --> J[Optimizer]
+        J --> K[translate.ml]
+        K --> L[emit.ml]
+        L --> M[Generated Zig]
+        M --> N[zig build]
+        N --> O["Binary"]
+    end
+```
+
 ## Compiler Pipeline
 
 ```
