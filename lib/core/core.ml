@@ -274,6 +274,7 @@ and abstraction_rhs =
       ret_ty : type_expr option;
     }
   | CAbstModule of string                       (** Module import path *)
+  | CAbstZigModule of string                    (** Zig stdlib import path *)
   | CAbstExpr of expr                           (** Expression abstraction *)
 
 (* ─────────────────────────────────────────────────────────────────────────── *)

@@ -197,6 +197,9 @@ abstraction_rhs:
   (* Module import: abstraction Math of Module from "module.hapl" *)
   | MODULE FROM path = STRING
     { AbstModule path }
+  (* Zig module import: abstraction Time of module Zig from "std/time" *)
+  | MODULE id = TYPE_IDENT FROM path = STRING
+    { if id = "Zig" then AbstZigModule path else failwith "Invalid module type" }
   ;
 
 (* External abstraction RHS - signature only, no body *)

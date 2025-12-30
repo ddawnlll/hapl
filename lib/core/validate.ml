@@ -346,6 +346,7 @@ and validate_abstraction ctx types ad =
       merge_results (validate_expr ctx types bt.bt_forward) (validate_expr ctx types bt.bt_backward)
   | Core.CAbstExternalFn _ -> empty_result  (* External functions have no body to validate *)
   | Core.CAbstModule _ -> empty_result      (* Module imports have no body to validate *)
+  | Core.CAbstZigModule _ -> empty_result   (* Zig module imports have no body to validate *)
   | Core.CAbstExpr e -> validate_expr ctx types e  (* Validate expression *)
 
 (* ─────────────────────────────────────────────────────────────────────────── *)

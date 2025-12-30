@@ -353,6 +353,7 @@ and fold_abstraction stats env (ad : Core.abstraction_decl) : Core.abstraction_d
         })
     | Core.CAbstExternalFn _ as ext -> ext  (* External functions have no body to optimize *)
     | Core.CAbstModule _ as mod_ -> mod_    (* Module imports have no body to optimize *)
+    | Core.CAbstZigModule _ as mod_ -> mod_ (* Zig module imports have no body to optimize *)
     | Core.CAbstExpr e -> Core.CAbstExpr (fold_expr stats env e)  (* Optimize expression *)
   in
   { ad with abst_rhs = rhs }

@@ -375,6 +375,8 @@ and elaborate_abstraction_rhs (rhs : Parsed.abstraction_rhs) : Core.abstraction_
       }
   | Parsed.AbstModule path ->
       Core.CAbstModule path
+  | Parsed.AbstZigModule path ->
+      Core.CAbstZigModule path
   | Parsed.AbstExpr e ->
       Core.CAbstExpr (elaborate_expr e)
 

@@ -502,6 +502,9 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
     | Core.CAbstModule path ->
         (* Module import: abstraction Math of Module from "module" *)
         ctx.decls <- H.HirImport { name; path } :: ctx.decls
+    | Core.CAbstZigModule path ->
+        (* Direct Zig module import: abstraction Time of Zigmodule from "std/time" *)
+        ctx.decls <- H.HirZigImport { name; zig_path = path } :: ctx.decls
     | Core.CAbstExpr e ->
         (* Expression abstraction: abstraction result of Math.add(10, 5) *)
         let value_expr = lower_expr e in

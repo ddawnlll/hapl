@@ -260,6 +260,7 @@ and abstraction_rhs =
   | AbstBidirectional of type_expr * type_expr * bidirectional_transform
   | AbstExternalFn of external_fn_signature     (** External function signature *)
   | AbstModule of string                        (** Module import: abstraction X of Module from "path" *)
+  | AbstZigModule of string                     (** Zig module import: abstraction X of Zigmodule from "std/time" *)
   | AbstExpr of expr                            (** Expression abstraction: abstraction x of Math.add(1, 2) *)
 
 and external_fn_signature = {

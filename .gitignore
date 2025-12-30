@@ -29,3 +29,12 @@ setup.log
 # Local OPAM switch
 _opam/
 
+
+# Generated artifacts
+scripts/output/
+test/std/_haplbuild/
+*.bak
+
+# Test binaries
+test_time
+test_zigmodule

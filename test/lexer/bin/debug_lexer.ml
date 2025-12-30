@@ -142,6 +142,9 @@ let test_cases = [
   ("Simple abstraction",
    "abstraction x of Int = 42");
 
+  ("Zig module import",
+   "abstraction Time of module Zig from \"std/time\"");
+
   ("Lambda expression",
    "lambda x, y: x + y * 2");
 

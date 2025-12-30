@@ -363,6 +363,32 @@ let translate_decl = function
         Z.ext_params = List.map translate_param params;
         Z.ext_return_type = translate_type return_type;
       }
+  | H.HirZigImport { name; zig_path } ->
+      (* Zig module import: const Time = @import("std").time; *)
+      (* Convert path: "std/time" -> @import("std").time *)
+      let parts = String.split_on_char '/' zig_path in
+      let import_expr = match parts with
+        | ["std"; submod] ->
+            (* std/time -> @import("std").time *)
+            Z.ZigFieldAccess (
+              Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit "std")]),
+              submod
+            )
+        | [single_mod] ->
+            (* Single module name -> @import("single_mod") *)
+            Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit single_mod)])
+        | _ ->
+            (* Fallback: use path as-is with dots *)
+            let dotted = String.concat "." parts in
+            Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit dotted)])
+      in
+      Z.ZigConstDecl {
+        Z.const_name = name;
+        Z.const_visibility = Z.ZigPrivate;
+        Z.const_type = None;
+        Z.const_value = import_expr;
+        Z.const_is_comptime = false;
+      }
 
 (* --------------------------------------------------------------------------- *)
 (* Module Translation                                                          *)

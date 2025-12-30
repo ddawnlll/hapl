@@ -336,6 +336,7 @@ let pp_abstraction_rhs = function
   | Core.CAbstBidirectional _ -> "<-> ..."
   | Core.CAbstExternalFn _ -> "external function(...)"
   | Core.CAbstModule path -> Printf.sprintf "Module from \"%s\"" path
+  | Core.CAbstZigModule path -> Printf.sprintf "Zigmodule from \"%s\"" path
   | Core.CAbstExpr e -> Printf.sprintf "expr: %s" (pp_core_expr e)
 
 let pp_top_level = function
@@ -693,6 +694,8 @@ let compile config filename source =
             ) params) in
             Printf.printf "extern fn %s(%s) -> %s = %s\n"
               name params_str (Hir.type_to_string return_type) zig_path
+        | Hir.HirZigImport { name; zig_path } ->
+            Printf.printf "zig import %s from \"%s\"\n" name zig_path
       ) hir_module.Hir.decls;
       Printf.printf "\n--- Main Body ---\n";
       List.iter (fun stmt ->

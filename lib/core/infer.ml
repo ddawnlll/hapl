@@ -593,6 +593,9 @@ and infer_abstraction_decl (ctx : Ctx.t) (ad : Core.abstraction_decl) : Ctx.t =
   | Core.CAbstModule path ->
       (* Module import - bind the name to a module type *)
       Ctx.bind ad.abst_name (Ty.TNamed ("Module:" ^ path)) ctx
+  | Core.CAbstZigModule path ->
+      (* Zig module import - bind the name to a module type *)
+      Ctx.bind ad.abst_name (Ty.TNamed ("ZigModule:" ^ path)) ctx
   | Core.CAbstExpr e ->
       (* Expression abstraction - infer type from expression *)
       match infer_expr ctx e with

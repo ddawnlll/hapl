@@ -173,6 +173,7 @@ type hir_decl =
       init: hir_expr option;
     }
   | HirImport of { name: string; path: string }  (** Module import: name = @import(path) *)
+  | HirZigImport of { name: string; zig_path: string }  (** Zig stdlib import: const Name = @import("std").path *)
   | HirComment of string
   | HirExternFnDecl of {
       name: string;
