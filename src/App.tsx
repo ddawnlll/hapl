@@ -10,6 +10,7 @@ import WhatIsSection from './components/WhatIsSection';
 import EnsureSection from './components/EnsureSection';
 import PipelineSection from './components/PipelineSection';
 import ParadigmsSection from './components/ParadigmsSection';
+import AISection from './components/AISection';
 import CTASection from './components/CTASection';
 import ScrollProgress from './components/ScrollProgress';
 
@@ -61,6 +62,7 @@ function App() {
         <EnsureSection />
         <PipelineSection />
         <ParadigmsSection />
+        <AISection />
         <CTASection />
       </main>
     </>
