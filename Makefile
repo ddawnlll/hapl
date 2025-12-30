@@ -34,6 +34,7 @@ TEST_LEXER_DIR := test/lexer
 TEST_PARSER_DIR := test/parser
 TEST_HAPLC_DIR := test/haplc
 TEST_CODEGEN_DIR := test/codegen
+TEST_STD_DIR := test/std
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Container configuration
@@ -332,6 +333,18 @@ ctr-gen-stdlib-%: print-runtime ctr-build
 	  -w /home/opam/app \
 	  $(IMAGE) \
 	  sh -lc 'opam exec -- make gen-stdlib-$*'
+
+ctr-test-std: print-runtime ctr-build
+	@echo "Running stdlib tests in container..."
+	@for f in $(TEST_STD_DIR)/*.hapl; do \
+	  echo "Testing: $$f"; \
+	  $(CTR) run --rm -t \
+	    -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
+	    -w /home/opam/app \
+	    $(IMAGE) \
+	    sh -lc "opam exec -- dune exec $(BIN) -- $$f --run" || exit 1; \
+	done
+	@echo "All stdlib tests passed!"
 
 # ═══════════════════════════════════════════════════════════════════════════
 #                             CONVENIENCE ALIASES
