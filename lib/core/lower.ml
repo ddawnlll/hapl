@@ -71,6 +71,7 @@ let rec lower_type_expr (te : Core.type_expr) : H.hir_type =
   | Core.TyUnit -> H.HirVoid
   | Core.TyAny -> H.HirStruct "anytype"  (* Maps to Zig's anytype *)
   | Core.TyIdent name -> lower_type_name name
+  | Core.TySemanticType name -> lower_type_name name
   | Core.TyVar' name -> H.HirStruct name  (* Type variable as struct *)
   | Core.TyArrow (param, ret) ->
       H.HirFn ([lower_type_expr param], lower_type_expr ret)
@@ -98,21 +99,36 @@ let rec lower_type_expr (te : Core.type_expr) : H.hir_type =
       (* Handle polymorphic types like Result[Int, String], Option[T] *)
       let base_name = match base.Parsed.value with
         | Core.TyIdent name -> name
+        | Core.TySemanticType name -> name
         | _ -> ""
       in
       begin match String.lowercase_ascii base_name, args with
       | "result", [ok_ty; err_ty] ->
           (* Result[T, E] -> tagged union with Ok(T) | Err(E) *)
-          H.HirTaggedUnion ("Result", [
+          (* Use empty name to imply anonymous union in Zig *)
+          H.HirTaggedUnion ("", [
             ("Ok", lower_type_expr ok_ty);
             ("Err", lower_type_expr err_ty)
           ])
-      | "option", [some_ty] ->
-          (* Option[T] -> tagged union with Some(T) | None *)
-          H.HirTaggedUnion ("Option", [
-            ("Some", lower_type_expr some_ty);
-            ("None", H.HirVoid)
-          ])
+      | "optional", [some_ty] ->
+          (* Option[T] -> Zig ?T *)
+          H.HirOptional (lower_type_expr some_ty)
+      | "pinned", [inner] ->
+          (* Pinned[T] -> T (compiler hint) *)
+          lower_type_expr inner
+      | "trusted", [inner] ->
+          (* Trusted[T] -> T (compiler hint) *)
+          lower_type_expr inner
+      | "vector", [elem; _len] ->
+          (* Vector[T, N] -> [N]T (approximate as array for now or slice if len dynamic) *)
+          (* For now, treat as slice for simplicity checking *)
+          H.HirSlice (lower_type_expr elem)
+      | "ptr", [inner] ->
+          H.HirPtr (lower_type_expr inner)
+      | "slice", [inner] ->
+          H.HirSlice (lower_type_expr inner)
+      | "comptime", [inner] ->
+          lower_type_expr inner
       | _ ->
           (* For other generics, just lower to struct for now *)
           H.HirStruct base_name
@@ -198,6 +214,11 @@ let lower_unop = function
 (* Expression Lowering                                                         *)
 (* --------------------------------------------------------------------------- *)
 
+(* Helper to lower contracts to runtime checks *)
+(* Moved lower_contracts inside the recursive definitions below due to dependency on lower_expr *)
+
+(* Parameter renaming to avoid Zig shadowing issues *)
+
 (* Parameter renaming to avoid Zig shadowing issues *)
 type rename_env = (string * string) list
 
@@ -234,7 +255,37 @@ and lower_repr ?(renames=[]) = function
       (* Lower match as chained if-else for now *)
       lower_match ~renames scrutinee arms
   | Core.RUnop (op, operand) ->
-      H.HirUnop (lower_unop op, lower_expr ~renames operand)
+      begin match lower_unop op with
+      | H.HirDeref ->
+          (* Handle Semantic Constructors: @Some, @None, @Ok, @Err *)
+          begin match operand with
+          | Core.AbsValue { value = { repr = Core.RTypeIdent name; _ }; _ } ->
+             (* @Name -> check for null/unit constructors *)
+             if name = "None" then H.HirLit H.HirLitNull
+             else if name = "True" then H.HirLit (H.HirLitBool true) (* Just in case *)
+             else H.HirUnop (H.HirDeref, lower_expr ~renames operand)
+          | Core.AbsValue { value = { repr = Core.RCall (callee, args); _ }; _ } ->
+             (* @Name(args) *)
+             begin match callee with
+             | Core.AbsValue { value = { repr = Core.RTypeIdent name; _ }; _ } ->
+                 begin match name, args with
+                 | "Some", [arg] -> lower_expr ~renames arg
+                 | "Ok", [arg] -> lower_expr ~renames arg
+                 | "Err", [arg] -> lower_expr ~renames arg (* Zig error set coercions might require more, but this is start *)
+                 | "Pinned", [arg] -> lower_expr ~renames arg (* Identity for now *)
+                 | "Trusted", [arg] -> lower_expr ~renames arg
+                 | "Vector", args -> H.HirArrayInit (List.map (lower_expr ~renames) args)
+                 | "Comptime", [arg] -> lower_expr ~renames arg
+                 | "Ptr", [arg] -> H.HirBuiltin ("@ptrFromInt", [lower_expr ~renames arg])
+                 | "Slice", [arg] -> lower_expr ~renames arg
+                 | _ -> H.HirCall (H.HirVar name, List.map (lower_expr ~renames) args)
+                 end
+             | _ -> H.HirUnop (H.HirDeref, lower_expr ~renames operand)
+             end
+          | _ -> H.HirUnop (H.HirDeref, lower_expr ~renames operand)
+          end
+      | hir_op -> H.HirUnop (hir_op, lower_expr ~renames operand)
+      end
   | Core.RBinop (lhs, op, rhs) ->
       lower_binop_expr ~renames lhs op rhs
   | Core.RAssign (lhs, _op, rhs) ->
@@ -364,6 +415,30 @@ and lower_interpolation_parts ?(renames=[]) parts =
   ) parts in
   (* Concat using builtin *)
   H.HirBuiltin ("concat", exprs)
+
+(* Helper to lower contracts to runtime checks *)
+and lower_contracts ?(renames=[]) (contracts : Core.contract list) : H.hir_stmt list =
+  List.filter_map (fun c ->
+    match c with
+    | Core.Requires (is_rt, expr, msg_opt) 
+    | Core.Ensures (is_rt, expr, msg_opt) 
+    | Core.Invariant (is_rt, expr, msg_opt) ->
+        if is_rt then
+          (* runtime checks: if !expr { panic(msg) } *)
+          let cond_expr = lower_expr ~renames expr in
+          let panic_msg = Option.value msg_opt ~default:"Contract violation" in
+          let panic_call = H.HirBuiltin ("panic", [H.HirLit (H.HirLitString panic_msg)]) in
+          (* Negative check: if not condition then panic *)
+          let check = H.HirIf (
+            H.HirUnop (H.HirNot, cond_expr),
+            H.HirBlock ([H.HirExprStmt panic_call], None),
+            None
+          ) in
+          Some (H.HirExprStmt check)
+        else
+          (* Compile-time contracts are ignored in runtime code *)
+          None
+  ) contracts
 
 and lower_block_line ?(renames=[]) = function
   | Core.LineStmt stmt -> Some (lower_stmt ~renames stmt)
@@ -523,12 +598,20 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
         let renames = build_param_renames la.params in
         let ret_type = infer_return_type_from_params params la.ret_ty in
         let body_expr = lower_expr ~renames la.body in
+        let contract_stmts = lower_contracts ~renames la.contracts in
+        let final_body = 
+          (* For expression body, if we have contracts, we need a block return *)
+          if contract_stmts = [] then
+            [H.HirReturn (Some body_expr)]
+          else
+            contract_stmts @ [H.HirReturn (Some body_expr)]
+        in
         ctx.decls <- H.HirFnDecl {
           name;
           visibility = H.HirPub;
           params;
           return_type = ret_type;
-          body = [H.HirReturn (Some body_expr)];
+          body = final_body;
           is_inline = true;
           is_extern = false;
         } :: ctx.decls
@@ -538,6 +621,9 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
         let renames = build_param_renames fa.params in
         let ret_type = infer_return_type_from_params params fa.ret_ty in
         let body_stmts = List.filter_map (lower_block_line ~renames) fa.body in
+        let contract_stmts = lower_contracts ~renames fa.contracts in
+        (* Prepend contract checks to body *)
+        let body_stmts = contract_stmts @ body_stmts in
         (* For void functions with empty body, add explicit return *)
         let final_body = if body_stmts = [] && ret_type = H.HirVoid then
           [H.HirReturn None]

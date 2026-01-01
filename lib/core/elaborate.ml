@@ -44,6 +44,7 @@ let rec elaborate_type_expr (ty : Parsed.type_expr) : Core.type_expr =
     | Parsed.TyUnion ts -> Core.TyUnion (List.map elaborate_type_expr ts)
     | Parsed.TyGeneric (t, args) ->
         Core.TyGeneric (elaborate_type_expr t, List.map elaborate_type_expr args)
+    | Parsed.TySemanticType s -> Core.TySemanticType s
   in
   { loc = ty.loc; value = desc }
 
@@ -233,9 +234,9 @@ and elaborate_expr (e : Parsed.expr) : Core.expr =
 
 let elaborate_contract (c : Parsed.contract) : Core.contract =
   match c with
-  | Parsed.Requires (e, msg) -> Core.Requires (elaborate_expr e, msg)
-  | Parsed.Ensures (e, msg) -> Core.Ensures (elaborate_expr e, msg)
-  | Parsed.Invariant (e, msg) -> Core.Invariant (elaborate_expr e, msg)
+  | Parsed.Requires (is_rt, e, msg) -> Core.Requires (is_rt, elaborate_expr e, msg)
+  | Parsed.Ensures (is_rt, e, msg) -> Core.Ensures (is_rt, elaborate_expr e, msg)
+  | Parsed.Invariant (is_rt, e, msg) -> Core.Invariant (is_rt, elaborate_expr e, msg)
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Attribute Conversion                                                        *)

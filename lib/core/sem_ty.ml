@@ -26,6 +26,7 @@ type t =
   | TNamed of string                  (** Named type reference (user-defined) *)
   | TError of string                  (** Error type for recovery *)
   | TGeneric of string * t list       (** Applied generic type: Result[Int, String] *)
+  | TSemantic of string * t list      (** Semantic type: @Optional[Int] *)
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Classification                                                               *)
@@ -96,6 +97,7 @@ let rec free_tvars = function
   | TNamed _ -> []
   | TError _ -> []
   | TGeneric (_, args) -> List.concat_map free_tvars args
+  | TSemantic (_, args) -> List.concat_map free_tvars args
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Substitution                                                                 *)
@@ -134,6 +136,7 @@ let rec apply_subst (s : subst) = function
   | TNamed n -> TNamed n
   | TError msg -> TError msg
   | TGeneric (name, args) -> TGeneric (name, List.map (apply_subst s) args)
+  | TSemantic (name, args) -> TSemantic (name, List.map (apply_subst s) args)
 
 (** Compose two substitutions: apply s2 then s1 *)
 let compose_subst (s1 : subst) (s2 : subst) : subst =
@@ -159,6 +162,7 @@ let rec occurs id = function
   | TRecord fields -> List.exists (fun (_, t) -> occurs id t) fields
   | TSum variants -> List.exists (fun (_, ts) -> List.exists (occurs id) ts) variants
   | TGeneric (_, args) -> List.exists (occurs id) args
+  | TSemantic (_, args) -> List.exists (occurs id) args
   | _ -> false
 
 (** Unify two types, returning a substitution *)
@@ -223,6 +227,13 @@ let rec unify t1 t2 : subst =
       List.fold_left2 
         (fun s a b -> compose_subst (unify (apply_subst s a) (apply_subst s b)) s)
         empty_subst args1 args2
+
+  (* Semantic types *)
+  | TSemantic (n1, args1), TSemantic (n2, args2) 
+      when n1 = n2 && List.length args1 = List.length args2 ->
+      List.fold_left2 
+        (fun s a b -> compose_subst (unify (apply_subst s a) (apply_subst s b)) s)
+        empty_subst args1 args2
   
   (* Type mismatch *)
   | t1, t2 ->
@@ -265,6 +276,8 @@ let rec pp = function
   | TError msg -> Printf.sprintf "Error<%s>" msg
   | TGeneric (name, args) ->
       Printf.sprintf "%s[%s]" name (String.concat ", " (List.map pp args))
+  | TSemantic (name, args) ->
+      Printf.sprintf "@%s[%s]" name (String.concat ", " (List.map pp args))
 
 (** Detailed pretty-print including abstraction's underlying type *)
 let pp_detailed = function

@@ -65,6 +65,7 @@ and type_expr_desc =
   | TyForall of type_param list * type_expr
   | TyUnion of type_expr list
   | TyGeneric of type_expr * type_expr list
+  | TySemanticType of string
 
 and type_param = {
   tp_name : string;
@@ -172,9 +173,9 @@ and attribute = {
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
 and contract =
-  | Requires of expr * string option
-  | Ensures of expr * string option
-  | Invariant of expr * string option
+  | Requires of bool * expr * string option
+  | Ensures of bool * expr * string option
+  | Invariant of bool * expr * string option
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Struct Definitions                                                          *)

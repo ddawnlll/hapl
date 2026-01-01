@@ -14,6 +14,7 @@ module Lower = Haplc_core.Lower
 module Hir = Haplc_core.Hir
 module Translate = Haplc_codegen.Translate
 module Emit = Haplc_codegen.Emit
+module SemTypes = Haplc_core.Semantic_types
 
 (* --------------------------------------------------------------------------- *)
 (* Version                                                                     *)
@@ -218,6 +219,17 @@ let compile_module ~quiet ~build_dir ~source_dir module_path =
   let lexbuf = Lexing.from_string source in
   lexbuf.lex_curr_p <- { lexbuf.lex_curr_p with pos_fname = hapl_path };
   (* Parse with error handling *)
+  (* Parse prelude first *)
+  let prelude_lexbuf = Lexing.from_string SemTypes.prelude_source in
+  prelude_lexbuf.lex_curr_p <- { prelude_lexbuf.lex_curr_p with pos_fname = "std/prelude.hapl" };
+  let prelude_parsed = 
+    try Parser.program Lexer.token prelude_lexbuf 
+    with Parser.Error ->
+      Printf.eprintf "error: internal error parsing prelude\n";
+      exit 1
+  in
+
+  (* Parse user code *)
   let parsed = 
     try Parser.program Lexer.token lexbuf 
     with Parser.Error ->
@@ -230,7 +242,10 @@ let compile_module ~quiet ~build_dir ~source_dir module_path =
       Printf.eprintf "  unexpected token: %s\n" token;
       exit 1
   in
-  let core_ast = Elaborate.elaborate_program parsed in
+  
+  (* Merge prelude and user program *)
+  let combined_parsed = prelude_parsed @ parsed in
+  let core_ast = Elaborate.elaborate_program combined_parsed in
   (* Handle Zig dependencies *)
   let imports = collect_imports core_ast in
   List.iter (function
@@ -368,6 +383,7 @@ let pp_abstraction_rhs = function
   | Core.CAbstType { ty; value; _ } -> 
       let ty_str = match ty.Parsed.value with
         | Core.TyIdent name -> name
+        | Core.TySemanticType name -> "@" ^ name
         | Core.TyInt -> "Int" | Core.TyFloat -> "Float" | Core.TyBool -> "Bool"
         | Core.TyString -> "String" | Core.TyUnit -> "Unit" | Core.TyUInt -> "UInt"
         | _ -> "..."
@@ -614,6 +630,7 @@ let compile config filename source =
         | Parser.FAT_ARROW -> "FAT_ARROW"
         | Parser.UNDERSCORE -> "UNDERSCORE"
         | Parser.NEWLINE -> "NEWLINE"
+        | Parser.RUNTIME -> "RUNTIME"
         | Parser.EOF -> "EOF"
       );
       if tok <> Parser.EOF then dump_all ()

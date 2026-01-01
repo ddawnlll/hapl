@@ -276,9 +276,9 @@ let is_provably_true (expr : Core.expr) : bool =
 let eliminate_contracts stats (contracts : Core.contract list) : Core.contract list =
   List.filter (fun contract ->
     let expr = match contract with
-      | Core.Requires (e, _) -> e
-      | Core.Ensures (e, _) -> e
-      | Core.Invariant (e, _) -> e
+      | Core.Requires (_, e, _) -> e
+      | Core.Ensures (_, e, _) -> e
+      | Core.Invariant (_, e, _) -> e
     in
     if is_provably_true expr then begin
       stats.contracts_eliminated <- stats.contracts_eliminated + 1;

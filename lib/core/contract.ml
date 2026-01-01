@@ -193,9 +193,9 @@ let infer_contract_type (ctx : Ctx.t) (expr : Core.expr) : Ty.t =
 (** Analyze a contract clause *)
 let analyze_contract (ctx : Ctx.t) (contract : Core.contract) : analyzed_contract =
   let expr, _msg = match contract with
-    | Core.Requires (e, m) -> (e, m)
-    | Core.Ensures (e, m) -> (e, m)
-    | Core.Invariant (e, m) -> (e, m)
+    | Core.Requires (_, e, m) -> (e, m)
+    | Core.Ensures (_, e, m) -> (e, m)
+    | Core.Invariant (_, e, m) -> (e, m)
   in
   let status = analyze_contract_expr ctx expr in
   let inferred_type = infer_contract_type ctx expr in
@@ -284,7 +284,7 @@ let pp_summary summary =
 let pp_analysis analysis =
   let pp_one prefix ac =
     let expr_str = match ac.original with
-      | Core.Requires (_, msg) | Core.Ensures (_, msg) | Core.Invariant (_, msg) ->
+      | Core.Requires (_, _, msg) | Core.Ensures (_, _, msg) | Core.Invariant (_, _, msg) ->
           Option.value ~default:"<expr>" msg
     in
     Printf.sprintf "  %s %s [%s] deps: [%s]"
