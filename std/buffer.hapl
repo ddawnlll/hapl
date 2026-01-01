@@ -1,0 +1,5 @@
+abstraction Mem of module Zig from "std/mem";
+
+abstraction AllocateBuffer of 
+lambda size of Int -> [Type : AnyInt]
+: 

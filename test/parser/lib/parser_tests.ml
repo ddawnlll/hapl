@@ -90,6 +90,23 @@ let test_stmt () =
   | [TopStmt _; TopStmt _] -> ()
   | _ -> failwith "Failed to parse statements"
 
+(** Test parsing of sum type (like Result) *)
+let test_sum_type () =
+  let prog = parse_program "type Result[T, E] = Ok(T) | Err(E)" in
+  match prog with
+  | [TopType (_, { value = { td_body = TBodySum variants; _ }; _ })] ->
+      if List.length variants <> 2 then failwith "Expected 2 variants"
+  | _ -> failwith "Failed to parse sum type"
+
+(** Test parsing of generic type expression *)
+let test_generic_type () =
+  let prog = parse_program "abstraction x of Result[Int, String]" in
+  match prog with
+  | [TopAbstraction (_, { value = { abst_rhs = AbstType { ta_type = { value = TyGeneric (_, args); _ }; _ }; _ }; _ })] ->
+      if List.length args <> 2 then failwith "Expected 2 type arguments";
+      ()
+  | _ -> failwith "Failed to parse generic type"
+
 (** Check if VERBOSE environment variable is set *)
 let is_verbose () =
   match Sys.getenv_opt "VERBOSE" with
@@ -115,6 +132,9 @@ let () =
         ; test_case "bitwise or" `Quick test_bitwise_or
         ; test_case "precedence" `Quick test_precedence
         ; test_case "match" `Quick test_match ] )
+    ; ( "types",
+        [ test_case "sum type" `Quick test_sum_type
+        ; test_case "generic type" `Quick test_generic_type ] )
     ; ( "program", [ test_case "statements" `Quick test_stmt ] )
     ]
 

@@ -94,8 +94,29 @@ let rec lower_type_expr (te : Core.type_expr) : H.hir_type =
       | t :: _ -> lower_type_expr t
       | [] -> H.HirVoid
       end
-  | Core.TyGeneric (base, _args) ->
-      lower_type_expr base
+  | Core.TyGeneric (base, args) ->
+      (* Handle polymorphic types like Result[Int, String], Option[T] *)
+      let base_name = match base.Parsed.value with
+        | Core.TyIdent name -> name
+        | _ -> ""
+      in
+      begin match String.lowercase_ascii base_name, args with
+      | "result", [ok_ty; err_ty] ->
+          (* Result[T, E] -> tagged union with Ok(T) | Err(E) *)
+          H.HirTaggedUnion ("Result", [
+            ("Ok", lower_type_expr ok_ty);
+            ("Err", lower_type_expr err_ty)
+          ])
+      | "option", [some_ty] ->
+          (* Option[T] -> tagged union with Some(T) | None *)
+          H.HirTaggedUnion ("Option", [
+            ("Some", lower_type_expr some_ty);
+            ("None", H.HirVoid)
+          ])
+      | _ ->
+          (* For other generics, just lower to struct for now *)
+          H.HirStruct base_name
+      end
 
 and lower_type_name name =
   match String.lowercase_ascii name with

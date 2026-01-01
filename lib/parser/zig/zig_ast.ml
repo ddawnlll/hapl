@@ -175,6 +175,18 @@ type enum_decl = {
   enum_variants: (string * int option) list;
 }
 
+type union_field = {
+  union_field_name: string;
+  union_field_type: zig_type;
+}
+
+type union_decl = {
+  union_name: string;
+  union_visibility: zig_visibility;
+  union_tag_type: zig_type option;  (* enum tag type, if any *)
+  union_fields: union_field list;   (* variant -> payload type *)
+}
+
 type extern_import = {
   ext_name: string;
   ext_visibility: zig_visibility;
@@ -188,6 +200,7 @@ type zig_decl =
   | ZigConstDecl of const_decl
   | ZigStructDecl of struct_decl
   | ZigEnumDecl of enum_decl
+  | ZigUnionDecl of union_decl
   | ZigComment of string
   | ZigExternImport of extern_import
 

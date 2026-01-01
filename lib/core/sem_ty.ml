@@ -25,6 +25,7 @@ type t =
   | TSum of (string * t list) list    (** Sum/variant type: A(T1) | B(T2) *)
   | TNamed of string                  (** Named type reference (user-defined) *)
   | TError of string                  (** Error type for recovery *)
+  | TGeneric of string * t list       (** Applied generic type: Result[Int, String] *)
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Classification                                                               *)
@@ -94,6 +95,7 @@ let rec free_tvars = function
   | TSum variants -> List.concat_map (fun (_, ts) -> List.concat_map free_tvars ts) variants
   | TNamed _ -> []
   | TError _ -> []
+  | TGeneric (_, args) -> List.concat_map free_tvars args
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Substitution                                                                 *)
@@ -131,6 +133,7 @@ let rec apply_subst (s : subst) = function
   | TSum variants -> TSum (List.map (fun (n, ts) -> (n, List.map (apply_subst s) ts)) variants)
   | TNamed n -> TNamed n
   | TError msg -> TError msg
+  | TGeneric (name, args) -> TGeneric (name, List.map (apply_subst s) args)
 
 (** Compose two substitutions: apply s2 then s1 *)
 let compose_subst (s1 : subst) (s2 : subst) : subst =
@@ -155,6 +158,7 @@ let rec occurs id = function
   | TForall (bound, t) -> not (List.mem id bound) && occurs id t
   | TRecord fields -> List.exists (fun (_, t) -> occurs id t) fields
   | TSum variants -> List.exists (fun (_, ts) -> List.exists (occurs id) ts) variants
+  | TGeneric (_, args) -> List.exists (occurs id) args
   | _ -> false
 
 (** Unify two types, returning a substitution *)
@@ -213,6 +217,13 @@ let rec unify t1 t2 : subst =
   (* Named types *)
   | TNamed n1, TNamed n2 when n1 = n2 -> empty_subst
   
+  (* Generic/polymorphic types *)
+  | TGeneric (n1, args1), TGeneric (n2, args2) 
+      when n1 = n2 && List.length args1 = List.length args2 ->
+      List.fold_left2 
+        (fun s a b -> compose_subst (unify (apply_subst s a) (apply_subst s b)) s)
+        empty_subst args1 args2
+  
   (* Type mismatch *)
   | t1, t2 ->
       raise (UnificationError (t1, t2, "types do not unify"))
@@ -252,6 +263,8 @@ let rec pp = function
         variants)
   | TNamed n -> n
   | TError msg -> Printf.sprintf "Error<%s>" msg
+  | TGeneric (name, args) ->
+      Printf.sprintf "%s[%s]" name (String.concat ", " (List.map pp args))
 
 (** Detailed pretty-print including abstraction's underlying type *)
 let pp_detailed = function

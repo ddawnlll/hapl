@@ -30,6 +30,7 @@ let rec translate_type = function
   | H.HirFn (params, ret) -> Z.ZigFn (List.map translate_type params, translate_type ret)
   | H.HirStruct name -> Z.ZigStruct name
   | H.HirEnum name -> Z.ZigEnum name
+  | H.HirTaggedUnion (name, _variants) -> Z.ZigUnion name  (* Translate as named union type *)
   | H.HirAnytype -> Z.ZigAnytype
   | H.HirComptime t -> Z.ZigComptime (translate_type t)
 
@@ -322,6 +323,17 @@ let translate_decl = function
         Z.enum_name = name;
         Z.enum_visibility = translate_visibility visibility;
         Z.enum_variants = variants;
+      }
+  | H.HirUnionDecl { name; visibility; variants; tag_type } ->
+      let zig_fields = List.map (fun (vname, vtype) -> {
+        Z.union_field_name = vname;
+        Z.union_field_type = translate_type vtype;
+      }) variants in
+      Z.ZigUnionDecl {
+        Z.union_name = name;
+        Z.union_visibility = translate_visibility visibility;
+        Z.union_tag_type = translate_type_opt tag_type;
+        Z.union_fields = zig_fields;
       }
   | H.HirConstDecl { name; visibility; typ; value; is_comptime; extern_path } ->
       (* Check if this is an external constant (has extern_path) or regular constant (has value) *)

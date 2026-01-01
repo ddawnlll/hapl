@@ -253,6 +253,17 @@ let emit_enum_decl e =
   ) e.enum_variants) in
   Printf.sprintf "%sconst %s = enum {\n%s};\n" vis e.enum_name variants_str
 
+let emit_union_decl u =
+  let vis = emit_visibility u.union_visibility in
+  let tag_type_str = match u.union_tag_type with 
+    | Some t -> Printf.sprintf "(enum(%s))" (emit_type t) 
+    | None -> "" 
+  in
+  let fields_str = String.concat "" (List.map (fun field ->
+    Printf.sprintf "    %s: %s,\n" field.union_field_name (emit_type field.union_field_type)
+  ) u.union_fields) in
+  Printf.sprintf "%sconst %s = union%s {\n%s};\n" vis u.union_name tag_type_str fields_str
+
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* External Import Emission                                                    *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
@@ -302,6 +313,7 @@ let emit_decl = function
   | ZigFnDecl fn -> emit_fn_decl fn
   | ZigStructDecl s -> emit_struct_decl s
   | ZigEnumDecl e -> emit_enum_decl e
+  | ZigUnionDecl u -> emit_union_decl u
   | ZigConstDecl c -> emit_const_decl c
   | ZigComment text -> Printf.sprintf "// %s\n" text
   | ZigExternImport ei -> emit_extern_import ei

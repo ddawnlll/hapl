@@ -38,6 +38,7 @@ type hir_type =
   | HirFn of hir_type list * hir_type
   | HirStruct of string
   | HirEnum of string
+  | HirTaggedUnion of string * (string * hir_type) list  (* Tagged union: name, [(variant, payload_type)] *)
   (* For unresolved/inference *)
   | HirAnytype
   | HirComptime of hir_type
@@ -157,6 +158,12 @@ type hir_decl =
       name: string;
       visibility: hir_visibility;
       variants: (string * int option) list;
+    }
+  | HirUnionDecl of {
+      name: string;
+      visibility: hir_visibility;
+      variants: (string * hir_type) list;   (* variant name -> payload type *)
+      tag_type: hir_type option;            (* optional explicit tag type *)
     }
   | HirConstDecl of {
       name: string;
@@ -280,6 +287,7 @@ let rec type_to_string = function
       Printf.sprintf "fn(%s) %s" params_str (type_to_string ret)
   | HirStruct name -> name
   | HirEnum name -> name
+  | HirTaggedUnion (name, _) -> name
   | HirAnytype -> "anytype"
   | HirComptime t -> "comptime " ^ type_to_string t
 

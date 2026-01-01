@@ -741,6 +741,8 @@ let compile config filename source =
               name params_str (Hir.type_to_string return_type) zig_path
         | Hir.HirZigImport { name; zig_path } ->
             Printf.printf "zig import %s from \"%s\"\n" name zig_path
+        | Hir.HirUnionDecl { name; variants; _ } ->
+            Printf.printf "union %s { %d variants }\n" name (List.length variants)
       ) hir_module.Hir.decls;
       Printf.printf "\n--- Main Body ---\n";
       List.iter (fun stmt ->

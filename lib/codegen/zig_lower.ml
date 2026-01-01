@@ -244,6 +244,13 @@ let lower_decl (zdecl : Z.zig_decl) : H.hir_decl option =
         visibility = lower_visibility e.enum_visibility;
         aliased_type = H.HirEnum e.enum_name;
       })
+  | Z.ZigUnionDecl u ->
+      Some (H.HirUnionDecl {
+        name = u.union_name;
+        visibility = lower_visibility u.union_visibility;
+        variants = List.map (fun f -> (f.Z.union_field_name, lower_type f.union_field_type)) u.union_fields;
+        tag_type = Option.map lower_type u.union_tag_type;
+      })
   | Z.ZigComment _ -> None
   | Z.ZigExternImport ext ->
       Some (H.HirExternFnDecl {
