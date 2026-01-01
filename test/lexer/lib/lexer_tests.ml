@@ -125,6 +125,7 @@ let token_to_string = function
   | Parser.FROM -> "FROM"
   | Parser.USE -> "USE"
   | Parser.PUB -> "PUB"
+  | Parser.RUNTIME -> "RUNTIME"
   | Parser.EOF -> "EOF"
 
 (** Helper to tokenize a string and return list of tokens *)
@@ -369,7 +370,7 @@ let test_match_expression () =
 let test_newline_handling () =
   let toks = tokenize_with_newlines "a\nb" in
   check tokens_eq "newlines"
-    [Parser.IDENT "a"; Parser.IDENT "b"; Parser.EOF] toks
+    [Parser.IDENT "a"; Parser.NEWLINE; Parser.IDENT "b"; Parser.EOF] toks
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Test suite                                                                  *)

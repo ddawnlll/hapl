@@ -106,6 +106,7 @@ and type_expr_desc =
   | TyForall of type_param list * type_expr     (** forall a, b . a -> b *)
   | TyUnion of type_expr list                   (** Union type: Int | String | Bool *)
   | TyGeneric of type_expr * type_expr list     (** Generic: Option[Int] *)
+  | TySemanticType of string                    (** Semantic type: @Optional *)
 
 and type_param = {
   tp_name : string;
@@ -307,9 +308,9 @@ and field_decl = {
 }
 
 and contract =
-  | Requires of expr * string option            (** requires lambda x: x > 0, optional error message *)
-  | Ensures of expr * string option             (** ensures lambda result: result >= 0 *)
-  | Invariant of expr * string option           (** invariant lambda: condition *)
+  | Requires of bool * expr * string option     (** requires lambda x: x > 0, optional error message, bool=is_runtime *)
+  | Ensures of bool * expr * string option      (** ensures lambda result: result >= 0 *)
+  | Invariant of bool * expr * string option    (** invariant lambda: condition *)
 
 and bidirectional_transform = {
   bt_forward : expr;                            (** -> = lambda ... *)
@@ -418,9 +419,9 @@ let mk_type_param ?(constraints = []) name = {
 }
 
 (** Create a contract *)
-let mk_requires ?(msg = None) expr = Requires (expr, msg)
-let mk_ensures ?(msg = None) expr = Ensures (expr, msg)
-let mk_invariant ?(msg = None) expr = Invariant (expr, msg)
+let mk_requires ?(is_runtime = false) ?(msg = None) expr = Requires (is_runtime, expr, msg)
+let mk_ensures ?(is_runtime = false) ?(msg = None) expr = Ensures (is_runtime, expr, msg)
+let mk_invariant ?(is_runtime = false) ?(msg = None) expr = Invariant (is_runtime, expr, msg)
 
 (** Create an attribute *)
 let mk_attribute name args = { attr_name = name; attr_args = args }

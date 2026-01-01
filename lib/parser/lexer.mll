@@ -27,6 +27,7 @@
       ("true", TRUE); ("false", FALSE); ("null", NULL);
       (* Module system keywords *)
       ("module", MODULE); ("from", FROM); ("use", USE); ("pub", PUB);
+      ("runtime", RUNTIME);
     ]
 
     let lookup_ident s =

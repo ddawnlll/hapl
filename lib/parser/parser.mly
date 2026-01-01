@@ -25,7 +25,7 @@
 (* Keywords *)
 %token ABSTRACTION ABSTRACTS OF WHICH WITH BIND LAMBDA FUNCTION TYPE EXTERNAL
 %token MATCH WHEN IF THEN ELSE FORALL
-%token LOOP WHILE FOR IN BREAK CONTINUE RETURN
+%token LOOP WHILE FOR IN BREAK CONTINUE RETURN RUNTIME
 %token ENSURES REQUIRES STATIC CONST
 %token MODULE FROM USE PUB
 
@@ -283,8 +283,10 @@ param:
   ;
 
 contract:
-  | REQUIRES e = expr { Requires (e, None) }
-  | ENSURES e = expr { Ensures (e, None) }
+  | REQUIRES e = expr { mk_requires ~is_runtime:false e }
+  | RUNTIME REQUIRES e = expr { mk_requires ~is_runtime:true e }
+  | ENSURES e = expr { mk_ensures ~is_runtime:false e }
+  | RUNTIME ENSURES e = expr { mk_ensures ~is_runtime:true e }
   ;
 
 struct_body:
@@ -372,6 +374,8 @@ type_primary:
     { loc $startpos $endpos (TyList t) }
   | LBRACKET t = type_expr COLON size = expr RBRACKET
     { loc $startpos $endpos (TyArray (t, size)) }
+  | AT name = TYPE_IDENT
+    { loc $startpos $endpos (TySemanticType name) }
   | LPAREN t = type_expr RPAREN { t }
   ;
 

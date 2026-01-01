@@ -107,6 +107,20 @@ let test_generic_type () =
       ()
   | _ -> failwith "Failed to parse generic type"
 
+(** Test parsing of semantic types *)
+let test_semantic_type () =
+  let prog = parse_program "type Optional[T] = @Optional[T]" in
+  match prog with
+  | [TopType (_, { value = { td_body = TBodyAlias { value = TyGeneric ({ value = TySemanticType "Optional"; _ }, _); _ }; _ }; _ })] -> ()
+  | _ -> failwith "Failed to parse semantic type"
+
+(** Test parsing of runtime contracts *)
+let test_runtime_contract () =
+  let prog = parse_program "abstraction f of function runtime requires true:\n| return" in
+  match prog with
+  | [TopAbstraction (_, { value = { abst_rhs = AbstFunction { fa_contracts = [Requires (true, _, _)]; _ }; _ }; _ })] -> ()
+  | _ -> failwith "Failed to parse runtime contract"
+
 (** Check if VERBOSE environment variable is set *)
 let is_verbose () =
   match Sys.getenv_opt "VERBOSE" with
@@ -134,7 +148,9 @@ let () =
         ; test_case "match" `Quick test_match ] )
     ; ( "types",
         [ test_case "sum type" `Quick test_sum_type
-        ; test_case "generic type" `Quick test_generic_type ] )
+        ; test_case "generic type" `Quick test_generic_type
+        ; test_case "semantic type" `Quick test_semantic_type ] )
     ; ( "program", [ test_case "statements" `Quick test_stmt ] )
+    ; ( "contracts", [ test_case "runtime" `Quick test_runtime_contract ] )
     ]
 
