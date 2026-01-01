@@ -1,0 +1,20 @@
+# test/std/test_semantic_types.hapl
+
+abstraction Main of function:
+  # Testing Optional
+| bind x: Optional[Int] = @Some(42)
+| bind n: Optional[Int] = @None
+|
+  # Testing Runtime Contract
+| runtime requires x != @None "x must not be None"
+|
+  # Testing Result
+| bind r: Result[Int, String] = @Ok(100)
+| bind e: Result[Int, String] = @Err("Something went wrong")
+|
+  # Verify we can use the values
+| match x:
+| | @Some(v) -> print(v)
+| | @None -> print("None")
+|
+| return

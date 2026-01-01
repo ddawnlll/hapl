@@ -1,0 +1,64 @@
+# test/std/test_all_semantic_types.hapl
+
+# Testing Optional
+abstraction test_optional of function:
+| bind x: Optional[Int] = @Some(42)
+| bind y: Optional[Int] = @None
+| match x:
+| @Some(v) -> print(v)
+| @None -> print("ignored")
+| match y:
+| @Some(v) -> print("ignored")
+| @None -> print("None")
+| return
+
+# Testing Result
+abstraction test_result of function:
+| bind ok: Result[Int, String] = @Ok(100)
+| bind err: Result[Int, String] = @Err("fail")
+| match ok:
+| @Ok(v) -> print(v)
+| @Err(e) -> print("ignored")
+| match err:
+| @Ok(v) -> print("ignored")
+| @Err(e) -> print(e)
+| return
+
+# Testing Pinned
+abstraction test_pinned of function:
+| bind p: Pinned[Int] = @Pinned(123)
+| p |> print
+| return
+
+# Testing Trusted
+abstraction test_trusted of function:
+| bind t: Trusted[Int] = @Trusted(456)
+| t |> print
+| return
+
+# Testing Vector - assuming T, S for now as const generics might be WIP
+abstraction test_vector of function:
+| bind v: Vector[Int, Int] = @Vector(1, 2) # Hypothetical constructor if available, or just declare type
+| (@0 v) |> print
+| return
+
+# Testing Comptime
+abstraction test_comptime of function:
+| bind c: Comptime[Int] = @Comptime(789) # Hypothetical
+| c |> print
+| return
+
+# Testing Ptr and Slice
+abstraction test_ptr_slice of function:
+| bind ptr: Ptr[Int] = @Ptr(0)
+| bind sl: Slice[Int] = @Slice(0)
+| sl |> print
+| return
+
+# Main entry point
+abstraction main of function:
+| test_optional()
+| test_result()
+| test_pinned()
+| test_trusted()
+| return
