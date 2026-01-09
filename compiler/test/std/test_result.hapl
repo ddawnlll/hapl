@@ -1,0 +1,19 @@
+# Test Result type
+
+type Result[T, E] = Ok(T) | Err(E)
+
+abstraction divide of function a of Int, b of Int -> Result[Int, String]:
+    | if b == 0 
+        then return "Division by zero" |>> Err
+        else return (a / b) |>> Ok
+
+abstraction main of function:
+    | abstraction result1 which divide(10, 2)
+    | match result1:
+        | Ok(value) -> print(value)
+        | Err(msg) -> print(msg)
+    
+    | abstraction result2 which divide(10, 0)
+    | match result2:
+        | Ok(value) -> print(value)
+        | Err(msg) -> print(msg)

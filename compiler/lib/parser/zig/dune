@@ -1,0 +1,10 @@
+(library
+ (name zig_parser)
+ (public_name haplc.zig_parser)
+ (wrapped false)
+ (libraries menhirLib))
+
+(ocamllex lexer)
+
+(menhir
+ (modules parser))

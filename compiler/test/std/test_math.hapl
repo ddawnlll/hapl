@@ -1,0 +1,31 @@
+# Test file for std.math module
+
+# Import the math module (path is relative to project root)
+abstraction Math of module from "std/math"
+
+abstraction test_sqrt of function() -> Void:
+    | bind result = Math.sqrt(16.0)
+    | std.debug.assert(result == 4.0)
+
+abstraction test_pow of function() -> Void:
+    | bind result = Math.pow(2.0, 3.0)
+    | std.debug.assert(result == 8.0)
+
+abstraction test_rounding of function() -> Void:
+    | std.debug.assert(Math.floor(3.7) == 3.0)
+    | std.debug.assert(Math.ceil(3.2) == 4.0)
+
+abstraction test_abs of function() -> Void:
+    | std.debug.assert(Math.abs(-5.0) == 5.0)
+    | std.debug.assert(Math.abs(5.0) == 5.0)
+
+abstraction test_minmax of function() -> Void:
+    | std.debug.assert(Math.min(3.0, 5.0) == 3.0)
+    | std.debug.assert(Math.max(3.0, 5.0) == 5.0)
+
+abstraction main of function() -> Void:
+    | test_sqrt()
+    | test_pow()
+    | test_rounding()
+    | test_abs()
+    | test_minmax()

@@ -1,0 +1,3 @@
+(library
+ (name haplc_bindings)
+ (libraries haplc_core haplc_parser))

@@ -1,0 +1,15 @@
+# Test multi-argument print builtin
+abstraction a of Int = 1
+abstraction b of Int = 2  
+abstraction c of Int = 3
+
+# Single arg
+print(a)
+
+# Multiple args (if parser supports it)
+print(a, b, c)
+
+# Pipe syntax
+a |> print
+b |> print
+c |> print

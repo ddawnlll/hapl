@@ -1,0 +1,10 @@
+# Test array access with (@index array) syntax
+# Arrays use = for initialization, which is for struct fields
+
+abstraction MyArr of [Int : 4] = [1, 2, 3, 4]
+
+# Read access - should print 1
+(@0 MyArr) |> print
+
+# Read access - should print 3  
+(@2 MyArr) |> print

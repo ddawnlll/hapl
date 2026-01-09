@@ -1,0 +1,26 @@
+# Test print stdlib
+# Tests for std/print.hapl functionality
+
+# Test basic print with array access
+abstraction MyArr of [Int : 4] = [10, 20, 30, 40]
+
+# Test print with array access
+(@0 MyArr) |> print
+(@1 MyArr) |> print
+(@2 MyArr) |> print
+(@3 MyArr) |> print
+
+# Test with arithmetic
+((@0 MyArr) + (@1 MyArr)) |> print  # Should print 30
+
+# Test with different types
+abstraction greeting of String = "Hello HAPL!"
+greeting |> print
+
+# Test boolean
+abstraction flag of Bool = true
+flag |> print
+
+# Test float
+abstraction pi of Float = 3.14159
+pi |> print

@@ -1,0 +1,627 @@
+(* lib/parser/parser.mly *)
+(* Menhir grammar for HAPL *)
+
+%{
+  open Ast
+
+  let mk_loc startpos endpos =
+    { start_line = startpos.Lexing.pos_lnum;
+      start_col = startpos.Lexing.pos_cnum - startpos.Lexing.pos_bol;
+      end_line = endpos.Lexing.pos_lnum;
+      end_col = endpos.Lexing.pos_cnum - endpos.Lexing.pos_bol;
+      source_file = Some startpos.Lexing.pos_fname; }
+
+  let loc startpos endpos value = 
+    { loc = mk_loc startpos endpos; value }
+
+  let mk_expr desc startpos endpos =
+    Ast.mk_expr desc (mk_loc startpos endpos)
+%}
+
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+(* Tokens                                                                      *)
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+
+(* Keywords *)
+%token ABSTRACTION ABSTRACTS OF WHICH WITH BIND LAMBDA FUNCTION TYPE EXTERNAL
+%token MATCH WHEN IF THEN ELSE FORALL
+%token LOOP WHILE FOR IN BREAK CONTINUE RETURN RUNTIME
+%token ENSURES REQUIRES STATIC CONST
+%token MODULE FROM USE PUB
+
+(* Literals *)
+%token <int> INT
+%token <float> FLOAT
+%token <string> STRING
+%token TRUE FALSE NULL
+
+(* Identifiers *)
+%token <string> IDENT
+%token <string> TYPE_IDENT
+
+(* Arithmetic operators *)
+%token PLUS MINUS STAR SLASH PERCENT STARSTAR
+
+(* Comparison operators *)
+%token EQEQ NE LT LE GT GE
+
+(* Logical operators *)
+%token AND OR NOT
+
+(* Bitwise operators *)
+%token AMPERSAND CARET TILDE LSHIFT RSHIFT
+
+(* Pipe operators *)
+%token PIPE_RIGHT PIPE_LEFT
+%token PIPE_PRESERVE PIPE_PRESERVE_LEFT
+%token PIPE_ENHANCE PIPE_ENHANCE_LEFT
+%token PIPE_CONVERT PIPE_CONVERT_LEFT
+%token PIPE_MUTATE PIPE_MUTATE_LEFT
+%token BIDIRECTIONAL
+
+(* Assignment operators *)
+%token EQ
+%token PLUS_EQ MINUS_EQ STAR_EQ SLASH_EQ PERCENT_EQ
+%token EQ_PLUS EQ_MINUS EQ_STAR EQ_SLASH EQ_PERCENT
+%token AMPERSAND_EQ CARET_EQ TILDE_EQ LSHIFT_EQ RSHIFT_EQ PIPE_EQ
+
+(* Delimiters *)
+%token LPAREN RPAREN LBRACKET RBRACKET LBRACE RBRACE
+%token COMMA SEMICOLON COLON PIPE DOT AT
+
+(* Arrows *)
+%token ARROW ARROW_LEFT FAT_ARROW
+
+(* Special *)
+%token UNDERSCORE NEWLINE EOF
+
+(* Documentation comments *)
+%token <string> DOC_COMMENT
+
+
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+(* Precedence (lowest to highest)                                              *)
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+
+(* Precedence: lowest to highest per HAPL spec *)
+%right EQ PLUS_EQ MINUS_EQ STAR_EQ SLASH_EQ PERCENT_EQ EQ_PLUS EQ_MINUS EQ_STAR EQ_SLASH EQ_PERCENT
+%nonassoc BIDIRECTIONAL
+%left PIPE_RIGHT PIPE_LEFT PIPE_PRESERVE PIPE_PRESERVE_LEFT PIPE_ENHANCE PIPE_ENHANCE_LEFT PIPE_CONVERT PIPE_CONVERT_LEFT PIPE_MUTATE PIPE_MUTATE_LEFT
+%left OR
+%left AND
+%left EQEQ NE
+%left LT LE GT GE
+%left LSHIFT RSHIFT
+%left PLUS MINUS
+%left STAR SLASH PERCENT
+%right STARSTAR
+%nonassoc UMINUS UPLUS NOT
+%left AMPERSAND CARET TILDE AT
+
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+(* Entry point                                                                 *)
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+
+%start <Ast.program> program
+%start <Ast.expr> expr_only
+
+%%
+
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+(* Program structure                                                           *)
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+
+program:
+  | items = list(top_level_item) EOF { items }
+  ;
+
+top_level_item:
+  | DOC_COMMENT newlines a = abstraction_decl newlines 
+    { TopAbstraction (Some (unloc a).abst_name, a) }  (* Note: simplified - just passing name not doc *)
+  | newlines a = abstraction_decl newlines 
+    { TopAbstraction (None, a) }
+  (* Public abstraction: pub abstraction ... - already has Public visibility by default *)
+  | newlines PUB a = abstraction_decl newlines
+    { TopAbstraction (None, a) }
+  | DOC_COMMENT newlines t = type_decl newlines 
+    { TopType (Some (unloc t).td_name, t) }  (* Note: simplified *)
+  | newlines t = type_decl newlines 
+    { TopType (None, t) }
+  | newlines s = stmt newlines 
+    { TopStmt s }
+  (* Simple import: from "lib/math_util" use add *)
+  | newlines FROM path = STRING USE fn = IDENT newlines
+    { TopImport { imp_kind = ImpFrom (path, fn); imp_items = None } }
+  ;
+
+newlines:
+  | (* empty *) { () }
+  | NEWLINE newlines { () }
+  ;
+
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+(* Abstraction declarations                                                    *)
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+
+modifier:
+  | STATIC { Static }
+  | CONST { Const }
+  ;
+
+(* Helper: accept both lowercase and uppercase identifiers *)
+any_ident:
+  | name = IDENT { name }
+  | name = TYPE_IDENT { name }
+  ;
+
+(* Optional path for external declarations: external "std.mem" abstraction ... *)
+external_path:
+  | s = STRING { Some s }
+  | (* empty *) { None }
+  ;
+
+abstraction_decl:
+  (* Regular abstraction *)
+  | ABSTRACTION name = any_ident OF mods = list(modifier) rhs = abstraction_rhs
+    { loc $startpos $endpos { abst_name = name; abst_rhs = rhs; abst_visibility = Public; 
+      abst_modifiers = mods; abst_implements = []; abst_doc = None; abst_attributes = [];
+      abst_is_external = false; abst_external_path = None } }
+  (* External abstraction with optional path - uses external_abstraction_rhs *)
+  | EXTERNAL path = external_path ABSTRACTION name = any_ident OF mods = list(modifier) rhs = external_abstraction_rhs
+    { loc $startpos $endpos { abst_name = name; abst_rhs = rhs; abst_visibility = Public;
+      abst_modifiers = mods; abst_implements = []; abst_doc = None; abst_attributes = [];
+      abst_is_external = true; abst_external_path = path } }
+  ;
+
+(* Regular abstraction RHS - requires implementation/body *)
+abstraction_rhs:
+  (* Expression-based abstraction: Math.add(10, 5) or Mod.func(...) *)
+  | obj = TYPE_IDENT DOT member = any_ident LPAREN args = separated_list(COMMA, expr) RPAREN
+    { let obj_expr = mk_expr (ETypeIdent obj) $startpos(obj) $endpos(obj) in
+      let access_expr = mk_expr (EMemberAccess (obj_expr, member)) $startpos(obj) $endpos(member) in
+      let call_expr = mk_expr (ECall (access_expr, args)) $startpos $endpos in
+      AbstExpr call_expr }
+  (* Expression-based abstraction: Math.value (just member access, no call) *)
+  | obj = TYPE_IDENT DOT member = any_ident
+    { let obj_expr = mk_expr (ETypeIdent obj) $startpos(obj) $endpos(obj) in
+      let access_expr = mk_expr (EMemberAccess (obj_expr, member)) $startpos $endpos in
+      AbstExpr access_expr }
+  | ta = type_abstraction { AbstType ta }
+  | la = lambda_abstraction { AbstLambda la }
+  | fa = function_abstraction { AbstFunction fa }
+  | TYPE WHICH _impls = option(implements_clause) body = struct_body 
+    { AbstTypeDef body }  (* TODO: wire impls into AST when struct_body updated *)
+  | COLON ty1 = type_expr BIDIRECTIONAL ty2 = type_expr EQ LBRACE newlines 
+    fwd = bidir_arm newlines bwd = bidir_arm newlines RBRACE
+    { AbstBidirectional (ty1, ty2, { bt_forward = fwd; bt_backward = bwd }) }
+  (* Module import: abstraction Math of Module from "module.hapl" *)
+  | MODULE FROM path = STRING
+    { AbstModule path }
+  (* Zig module import: abstraction Time of module Zig from "std/time" *)
+  | MODULE id = TYPE_IDENT FROM path = STRING
+    { if id = "Zig" then AbstZigModule path else failwith "Invalid module type" }
+  ;
+
+(* External abstraction RHS - signature only, no body *)
+external_abstraction_rhs:
+  | FUNCTION params = function_params ret = option(preceded(ARROW, type_expr))
+    { AbstExternalFn { ext_params = params; ext_return_type = ret } }
+  | TYPE WHICH _impls = option(implements_clause) body = struct_body
+    { AbstTypeDef body }  (* External type definition *)
+  | STATIC CONST ty = type_expr
+    { AbstType { ta_type = ty; ta_init = None; ta_contracts = []; ta_value = None } }
+  | ty = type_expr
+    { AbstType { ta_type = ty; ta_init = None; ta_contracts = []; ta_value = None } }
+  ;
+
+
+bidir_arm:
+  | ARROW EQ e = primary_expr { e }
+  | ARROW_LEFT EQ e = primary_expr { e }
+  ;
+
+implements_clause:
+  | ABSTRACTS ifaces = separated_nonempty_list(COMMA, TYPE_IDENT) newlines { ifaces }
+  ;
+
+type_abstraction:
+  | ty = type_expr init = option(struct_init_clause) 
+    contracts = list(contract) value = option(preceded(EQ, expr))
+    { { ta_type = ty; ta_init = init; ta_contracts = contracts; ta_value = value } }
+  ;
+
+struct_init_clause:
+  | WHICH fields = struct_init { fields }
+  ;
+
+struct_init:
+  | fs = list(preceded(PIPE, field_init)) { fs }
+  ;
+
+field_init:
+  | name = IDENT COLON value = expr { { fi_name = name; fi_value = value } }
+  ;
+
+lambda_abstraction:
+  (* lambda(x, y): body - multiple params with parentheses *)
+  | LAMBDA params = param_list ret = option(preceded(ARROW, type_expr)) 
+    COLON newlines body = expr contracts = list(contract)
+    { { la_params = params; la_return_type = ret; la_body = body; la_contracts = contracts; la_hints = [] } }
+  (* lambda x of Int -> RetType: body - typed single param with return type *)
+  | LAMBDA name = IDENT OF ty = type_expr ret = option(preceded(ARROW, type_expr))
+    COLON newlines body = expr contracts = list(contract)
+    { { la_params = [{ param_name = name; param_type = Some ty; param_default = None }]; 
+        la_return_type = ret; la_body = body; la_contracts = contracts; la_hints = [] } }
+  (* lambda x: body - single param without type *)
+  | LAMBDA name = IDENT COLON newlines body = expr contracts = list(contract)
+    { { la_params = [{ param_name = name; param_type = None; param_default = None }]; 
+        la_return_type = None; la_body = body; la_contracts = contracts; la_hints = [] } }
+  ;
+
+function_abstraction:
+  | FUNCTION params = function_params ret = option(preceded(ARROW, type_expr))
+    contracts = list(contract) COLON newlines body = block
+    { { fa_params = params; fa_return_type = ret; fa_contracts = contracts; fa_hints = []; fa_body = body } }
+  | FUNCTION params = function_params ret = option(preceded(ARROW, type_expr))
+    contracts = list(contract) newlines body = block
+    { { fa_params = params; fa_return_type = ret; fa_contracts = contracts; fa_hints = []; fa_body = body } }
+  ;
+
+function_params:
+  | params = separated_list(COMMA, param) { params }
+  | LPAREN params = separated_list(COMMA, param) RPAREN { params }
+  ;
+
+param_list:
+  | LPAREN params = separated_list(COMMA, param) RPAREN { params }
+  ;
+
+param:
+  | name = IDENT COLON ty = type_expr { { param_name = name; param_type = Some ty; param_default = None } }
+  | name = IDENT OF ty = type_expr { { param_name = name; param_type = Some ty; param_default = None } }
+  | name = IDENT { { param_name = name; param_type = None; param_default = None } }
+  ;
+
+contract:
+  | REQUIRES e = expr { mk_requires ~is_runtime:false e }
+  | RUNTIME REQUIRES e = expr { mk_requires ~is_runtime:true e }
+  | ENSURES e = expr { mk_ensures ~is_runtime:false e }
+  | RUNTIME ENSURES e = expr { mk_ensures ~is_runtime:true e }
+  ;
+
+struct_body:
+  | fields = list(preceded(PIPE, field_decl)) { fields }
+  ;
+
+field_decl:
+  | name = IDENT COLON ty = type_expr { { fd_name = name; fd_type = ty; fd_doc = None } }
+  ;
+
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+(* Type declarations                                                           *)
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+
+type_decl:
+  | TYPE name = TYPE_IDENT params = option(type_params) EQ body = type_body
+    { loc $startpos $endpos 
+        { td_name = name; 
+          td_params = Option.value params ~default:[]; 
+          td_body = body;
+          td_visibility = Public;
+          td_doc = None;
+          td_attributes = [] } }
+  ;
+
+type_params:
+  | LBRACKET vars = separated_nonempty_list(COMMA, TYPE_IDENT) RBRACKET 
+    { List.map (fun name -> { tp_name = name; tp_constraints = [] }) vars }
+  ;
+
+type_body:
+  | variants = separated_nonempty_list(PIPE, variant) { TBodySum variants }
+  | WHICH body = struct_body { TBodyProduct body }
+  | ty = type_expr { TBodyAlias ty }
+  ;
+
+variant:
+  | name = TYPE_IDENT { { var_name = name; var_types = []; var_doc = None } }
+  | name = TYPE_IDENT LPAREN types = separated_list(COMMA, type_expr) RPAREN
+    { { var_name = name; var_types = types; var_doc = None } }
+  ;
+
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+(* Type expressions                                                            *)
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+
+type_expr:
+  | t = type_arrow { t }
+  ;
+
+type_arrow:
+  | t1 = type_union ARROW t2 = type_arrow 
+    { loc $startpos $endpos (TyArrow (t1, t2)) }
+  | t = type_union { t }
+  ;
+
+type_union:
+  | ts = separated_nonempty_list(PIPE, type_term) 
+    { match ts with
+      | [t] -> t
+      | ts -> loc $startpos $endpos (TyUnion ts) }
+  ;
+
+type_term:
+  | t = type_primary { t }
+  | t = type_primary LBRACKET args = separated_nonempty_list(COMMA, type_expr) RBRACKET
+    { loc $startpos $endpos (TyGeneric (t, args)) }
+  ;
+
+type_primary:
+  (* Primitive types as identifiers *)
+  | name = TYPE_IDENT 
+    { loc $startpos $endpos 
+        (match name with
+         | "Int" -> TyInt 
+         | "UInt" -> TyUInt 
+         | "Float" -> TyFloat
+         | "String" -> TyString 
+         | "Bool" -> TyBool
+         | "Any" -> TyAny
+         | _ -> TyIdent name) }
+  | FORALL vars = separated_nonempty_list(COMMA, TYPE_IDENT) DOT t = type_expr
+    { loc $startpos $endpos (TyForall (List.map (fun name -> { tp_name = name; tp_constraints = [] }) vars, t)) }
+  | LBRACKET t = type_expr RBRACKET
+    { loc $startpos $endpos (TyList t) }
+  | LBRACKET t = type_expr COLON size = expr RBRACKET
+    { loc $startpos $endpos (TyArray (t, size)) }
+  | AT name = TYPE_IDENT
+    { loc $startpos $endpos (TySemanticType name) }
+  | LPAREN t = type_expr RPAREN { t }
+  ;
+
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+(* Statements                                                                  *)
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+
+stmt:
+  | BIND p = pattern ty = option(preceded(COLON, type_expr)) EQ e = expr
+    { loc $startpos $endpos (SBind (p, ty, e)) }
+  | RETURN e = option(expr) 
+    { loc $startpos $endpos (SReturn e) }
+  | BREAK { loc $startpos $endpos SBreak }
+  | CONTINUE { loc $startpos $endpos SContinue }
+  | LOOP cond = expr body = block
+    { loc $startpos $endpos (SLoop { loop_condition = cond; loop_body = body }) }
+  | WHILE cond = expr body = block
+    { loc $startpos $endpos (SWhile (cond, body)) }
+  | FOR p = pattern IN e = expr body = block
+    { loc $startpos $endpos (SFor (p, e, body)) }
+  | e = expr option(SEMICOLON)
+    { loc $startpos $endpos (SExpr e) }
+  ;
+
+block:
+  | items = nonempty_list(block_item) newlines { items }
+  | { [] }
+  ;
+
+block_item:
+  | PIPE a = abstraction_decl newlines { LineAbstraction a }
+  | PIPE s = stmt newlines { LineStmt s }
+  ;
+
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+(* Expressions                                                                 *)
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+
+expr:
+  | e = assignment_expr { e }
+  ;
+
+expr_only:
+  | e = expr EOF { e }
+  ;
+
+assignment_expr:
+  | e1 = bidirectional_expr op = assign_op e2 = assignment_expr
+    { mk_expr (EAssign (e1, op, e2)) $startpos $endpos }
+  | e = bidirectional_expr { e }
+  ;
+
+%inline assign_op:
+  | EQ { AssignSimple }
+  | PLUS_EQ { AssignAdd } | MINUS_EQ { AssignSub }
+  | STAR_EQ { AssignMul } | SLASH_EQ { AssignDiv }
+  | PERCENT_EQ { AssignMod }
+  | EQ_PLUS { AssignAddR } | EQ_MINUS { AssignSubR }
+  | EQ_STAR { AssignMulR } | EQ_SLASH { AssignDivR }
+  | EQ_PERCENT { AssignModR }
+  ;
+
+bidirectional_expr:
+  | e = pipe_expr { e }
+  ;
+
+pipe_expr:
+  | e1 = pipe_expr op = pipe_op e2 = logical_or_expr
+    { mk_expr (EBinop (e1, op, e2)) $startpos $endpos }
+  | e = logical_or_expr { e }
+  ;
+
+%inline pipe_op:
+  | PIPE_RIGHT { OpPipeRight } | PIPE_LEFT { OpPipeLeft }
+  | PIPE_PRESERVE { OpPipePreserve } | PIPE_PRESERVE_LEFT { OpPipePreserveLeft }
+  | PIPE_ENHANCE { OpPipeEnhance } | PIPE_ENHANCE_LEFT { OpPipeEnhanceLeft }
+  | PIPE_CONVERT { OpPipeConvert } | PIPE_CONVERT_LEFT { OpPipeConvertLeft }
+  | PIPE_MUTATE { OpPipeMutate } | PIPE_MUTATE_LEFT { OpPipeMutateLeft }
+  ;
+
+logical_or_expr:
+  | e1 = logical_or_expr OR e2 = logical_and_expr
+    { mk_expr (EBinop (e1, OpOr, e2)) $startpos $endpos }
+  | e = logical_and_expr { e }
+  ;
+
+logical_and_expr:
+  | e1 = logical_and_expr AND e2 = bitwise_expr
+    { mk_expr (EBinop (e1, OpAnd, e2)) $startpos $endpos }
+  | e = bitwise_expr { e }
+  ;
+
+bitwise_expr:
+  | e1 = bitwise_expr AMPERSAND e2 = equality_expr
+    { mk_expr (EBinop (e1, OpBitAnd, e2)) $startpos $endpos }
+  | e1 = bitwise_expr CARET e2 = equality_expr
+    { mk_expr (EBinop (e1, OpBitXor, e2)) $startpos $endpos }
+  | e1 = bitwise_expr PIPE e2 = equality_expr
+    { mk_expr (EBinop (e1, OpBitOr, e2)) $startpos $endpos }
+  | e = equality_expr { e }
+  ;
+
+equality_expr:
+  | e1 = equality_expr EQEQ e2 = comparison_expr
+    { mk_expr (EBinop (e1, OpEq, e2)) $startpos $endpos }
+  | e1 = equality_expr NE e2 = comparison_expr
+    { mk_expr (EBinop (e1, OpNe, e2)) $startpos $endpos }
+  | e = comparison_expr { e }
+  ;
+
+comparison_expr:
+  | e1 = comparison_expr LT e2 = shift_expr
+    { mk_expr (EBinop (e1, OpLt, e2)) $startpos $endpos }
+  | e1 = comparison_expr LE e2 = shift_expr
+    { mk_expr (EBinop (e1, OpLe, e2)) $startpos $endpos }
+  | e1 = comparison_expr GT e2 = shift_expr
+    { mk_expr (EBinop (e1, OpGt, e2)) $startpos $endpos }
+  | e1 = comparison_expr GE e2 = shift_expr
+    { mk_expr (EBinop (e1, OpGe, e2)) $startpos $endpos }
+  | e = shift_expr { e }
+  ;
+
+shift_expr:
+  | e1 = shift_expr LSHIFT e2 = additive_expr
+    { mk_expr (EBinop (e1, OpLShift, e2)) $startpos $endpos }
+  | e1 = shift_expr RSHIFT e2 = additive_expr
+    { mk_expr (EBinop (e1, OpRShift, e2)) $startpos $endpos }
+  | e = additive_expr { e }
+  ;
+
+additive_expr:
+  | e1 = additive_expr PLUS e2 = multiplicative_expr
+    { mk_expr (EBinop (e1, OpAdd, e2)) $startpos $endpos }
+  | e1 = additive_expr MINUS e2 = multiplicative_expr
+    { mk_expr (EBinop (e1, OpSub, e2)) $startpos $endpos }
+  | e = multiplicative_expr { e }
+  ;
+
+multiplicative_expr:
+  | e1 = multiplicative_expr STAR e2 = exponent_expr
+    { mk_expr (EBinop (e1, OpMul, e2)) $startpos $endpos }
+  | e1 = multiplicative_expr SLASH e2 = exponent_expr
+    { mk_expr (EBinop (e1, OpDiv, e2)) $startpos $endpos }
+  | e1 = multiplicative_expr PERCENT e2 = exponent_expr
+    { mk_expr (EBinop (e1, OpMod, e2)) $startpos $endpos }
+  | e = exponent_expr { e }
+  ;
+
+exponent_expr:
+  | e1 = unary_expr STARSTAR e2 = exponent_expr
+    { mk_expr (EBinop (e1, OpPow, e2)) $startpos $endpos }
+  | e = unary_expr { e }
+  ;
+
+unary_expr:
+  | NOT e = unary_expr { mk_expr (EUnop (OpNot, e)) $startpos $endpos }
+  | MINUS e = unary_expr %prec UMINUS { mk_expr (EUnop (OpNeg, e)) $startpos $endpos }
+  | PLUS e = unary_expr %prec UPLUS { mk_expr (EUnop (OpPos, e)) $startpos $endpos }
+  | AT e = unary_expr { mk_expr (EUnop (OpIndex, e)) $startpos $endpos }
+  | e = postfix_expr { e }
+  ;
+
+postfix_expr:
+  | e = postfix_expr LPAREN args = separated_list(COMMA, expr) RPAREN
+    { mk_expr (ECall (e, args)) $startpos $endpos }
+  | e = postfix_expr ARROW name = any_ident
+    { mk_expr (EMemberAccess (e, name)) $startpos $endpos }
+  | e = postfix_expr DOT name = any_ident
+    { mk_expr (EMemberAccess (e, name)) $startpos $endpos }
+  | e = postfix_expr LBRACKET idx = expr RBRACKET
+    { mk_expr (ESubscript (e, idx)) $startpos $endpos }
+  | e = postfix_expr PIPE_ENHANCE name = TYPE_IDENT
+    { mk_expr (EUnitLiteral (e, name)) $startpos $endpos }
+  | e = primary_expr { e }
+  ;
+
+primary_expr:
+  (* Array index access: (@0 arr) -> arr[0] *)
+  | LPAREN AT idx = expr arr = expr RPAREN
+    { mk_expr (ESubscript (arr, idx)) $startpos $endpos }
+  | n = INT { mk_expr (ELiteral (LitInt n)) $startpos $endpos }
+  | f = FLOAT { mk_expr (ELiteral (LitFloat f)) $startpos $endpos }
+  | s = STRING { mk_expr (ELiteral (LitString s)) $startpos $endpos }
+  | TRUE { mk_expr (ELiteral (LitBool true)) $startpos $endpos }
+  | FALSE { mk_expr (ELiteral (LitBool false)) $startpos $endpos }
+  | NULL { mk_expr (ELiteral LitNull) $startpos $endpos }
+  | name = IDENT { mk_expr (EIdent name) $startpos $endpos }
+  | name = TYPE_IDENT { mk_expr (ETypeIdent name) $startpos $endpos }
+  | LPAREN RPAREN { mk_expr (ELiteral LitUnit) $startpos $endpos }
+  | LPAREN e = expr RPAREN { mk_expr (EGrouped e) $startpos $endpos }
+  | LBRACKET es = separated_list(COMMA, expr) RBRACKET
+    { mk_expr (EArray es) $startpos $endpos }
+  | LAMBDA params = lambda_params ret = option(preceded(ARROW, type_expr)) COLON body = expr
+    { mk_expr (ELambda (params, ret, body)) $startpos $endpos }
+  | IF cond = expr THEN then_e = expr ELSE else_e = expr
+    { mk_expr (EIf (cond, then_e, else_e)) $startpos $endpos }
+  | MATCH e = expr option(COLON) arms = list(match_arm)
+    { mk_expr (EMatch (e, arms)) $startpos $endpos }
+  | UNDERSCORE { mk_expr (EIdent "_") $startpos $endpos }
+  ;
+
+lambda_params:
+  | params = separated_nonempty_list(COMMA, IDENT) 
+    { List.map (fun name -> { param_name = name; param_type = None; param_default = None }) params }
+  | LPAREN params = separated_list(COMMA, param) RPAREN { params }
+  ;
+
+match_arm:
+  | PIPE p = pattern guard = option(match_guard) ARROW e = expr
+    { { arm_pattern = p; arm_guard = guard; arm_expr = e } }
+  ;
+
+match_guard:
+  | WHEN e = expr { e }
+  | IF e = expr { e }
+  ;
+
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+(* Patterns                                                                    *)
+(* ═══════════════════════════════════════════════════════════════════════════ *)
+
+pattern:
+  | ps = separated_nonempty_list(PIPE, pattern_term)
+    { match ps with
+      | [p] -> p
+      | ps -> loc $startpos $endpos (PatOr ps) }
+  ;
+
+pattern_term:
+  | UNDERSCORE { loc $startpos $endpos PatWildcard }
+  | name = IDENT { loc $startpos $endpos (PatIdent name) }
+  | n = INT { loc $startpos $endpos (PatLiteral (LitInt n)) }
+  | f = FLOAT { loc $startpos $endpos (PatLiteral (LitFloat f)) }
+  | s = STRING { loc $startpos $endpos (PatLiteral (LitString s)) }
+  | TRUE { loc $startpos $endpos (PatLiteral (LitBool true)) }
+  | FALSE { loc $startpos $endpos (PatLiteral (LitBool false)) }
+  | NULL { loc $startpos $endpos (PatLiteral LitNull) }
+  | name = TYPE_IDENT { loc $startpos $endpos (PatConstructor (name, [], false)) }
+  | name = TYPE_IDENT LPAREN ps = separated_list(COMMA, pattern) RPAREN
+    { loc $startpos $endpos (PatConstructor (name, ps, false)) }
+  (* Built-in variant constructors with @ prefix *)
+  | AT name = TYPE_IDENT { loc $startpos $endpos (PatConstructor (name, [], true)) }
+  | AT name = TYPE_IDENT LPAREN ps = separated_list(COMMA, pattern) RPAREN
+    { loc $startpos $endpos (PatConstructor (name, ps, true)) }
+  | LBRACKET ps = separated_list(COMMA, pattern) RBRACKET
+    { loc $startpos $endpos (PatArray ps) }
+  | LPAREN p1 = pattern COMMA p2 = pattern ps = list(preceded(COMMA, pattern)) RPAREN
+    { loc $startpos $endpos (PatTuple (p1 :: p2 :: ps)) }
+  ;

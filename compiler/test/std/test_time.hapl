@@ -1,0 +1,182 @@
+#d# Comprehensive test suite for std.time module
+#
+# Tests time constants, functions, and epoch utilities from the standard library.
+# Covers all generated bindings from the Zig stdlib scraper.
+#d#
+
+# Import the time module
+abstraction Time of module from "std/time"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Test time constants - nanoseconds
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction test_ns_constants of function() -> Void:
+    | std.debug.assert(Time.ns_per_us == 1000)
+    | std.debug.assert(Time.ns_per_ms == 1000000)
+    | std.debug.assert(Time.ns_per_s == 1000000000)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Test time constants - microseconds
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction test_us_constants of function() -> Void:
+    | std.debug.assert(Time.us_per_ms == 1000)
+    | std.debug.assert(Time.us_per_s == 1000000)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Test time constants - milliseconds
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction test_ms_constants of function() -> Void:
+    | std.debug.assert(Time.ms_per_s == 1000)
+    | std.debug.assert(Time.ms_per_min == 60000)
+    | std.debug.assert(Time.ms_per_hour == 3600000)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Test time constants - seconds
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction test_s_constants of function() -> Void:
+    | std.debug.assert(Time.s_per_min == 60)
+    | std.debug.assert(Time.s_per_hour == 3600)
+    | std.debug.assert(Time.s_per_day == 86400)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Test timestamps - verify they return sensible values
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction test_timestamps of function() -> Void:
+    | bind ms = Time.milli_timestamp()
+    # Timestamp should be positive (we're after 1970)
+    | std.debug.assert(ms > 0)
+    | bind us = Time.micro_timestamp()
+    | std.debug.assert(us > 0)
+    # Microseconds should be >= milliseconds * 1000
+    | std.debug.assert(us >= ms * 1000)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Test Instant methods (from generated bindings)
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction test_instant of function() -> Void:
+    # Get current instant
+    | bind now1 = Time.instant_now()
+    # Get another instant
+    | bind now2 = Time.instant_now()
+    # Since should return nanoseconds between instants
+    | bind elapsed = Time.instant_since(now2, now1)
+    # Elapsed time should be >= 0
+    | std.debug.assert(elapsed >= 0)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Test Timer methods (from generated bindings)
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction test_timer of function() -> Void:
+    # Start a timer
+    | bind timer = Time.timer_start()
+    # Read the timer - should be small but >= 0
+    | bind elapsed1 = Time.timer_read(timer)
+    | std.debug.assert(elapsed1 >= 0)
+    # Lap returns current value and resets
+    | bind lap_value = Time.timer_lap(timer)
+    | std.debug.assert(lap_value >= 0)
+    # After reset, read should be small
+    | Time.timer_reset(timer)
+    | bind elapsed2 = Time.timer_read(timer)
+    | std.debug.assert(elapsed2 >= 0)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Test epoch utilities - leap year
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction test_epoch_leap_year of function() -> Void:
+    # 2000 is a leap year (divisible by 400)
+    | std.debug.assert(Time.epoch_is_leap_year(2000) == true)
+    # 2004 is a leap year (divisible by 4)
+    | std.debug.assert(Time.epoch_is_leap_year(2004) == true)
+    # 2100 is NOT a leap year (divisible by 100 but not 400)
+    | std.debug.assert(Time.epoch_is_leap_year(2100) == false)
+    # 2023 is NOT a leap year
+    | std.debug.assert(Time.epoch_is_leap_year(2023) == false)
+    # 2024 IS a leap year
+    | std.debug.assert(Time.epoch_is_leap_year(2024) == true)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Test epoch utilities - days in year
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction test_epoch_days_in_year of function() -> Void:
+    # Leap year has 366 days
+    | std.debug.assert(Time.epoch_get_days_in_year(2024) == 366)
+    # Non-leap year has 365 days
+    | std.debug.assert(Time.epoch_get_days_in_year(2023) == 365)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Test epoch utilities - days in month
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction test_epoch_days_in_month of function() -> Void:
+    # January has 31 days
+    | std.debug.assert(Time.epoch_get_days_in_month(2024, 1) == 31)
+    # February in leap year has 29 days
+    | std.debug.assert(Time.epoch_get_days_in_month(2024, 2) == 29)
+    # February in non-leap year has 28 days
+    | std.debug.assert(Time.epoch_get_days_in_month(2023, 2) == 28)
+    # April has 30 days
+    | std.debug.assert(Time.epoch_get_days_in_month(2024, 4) == 30)
+    # December has 31 days
+    | std.debug.assert(Time.epoch_get_days_in_month(2024, 12) == 31)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Test sleep function (brief test)
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction test_sleep of function() -> Void:
+    # Sleep for a very short duration (1 microsecond = 1000 nanoseconds)
+    # Just verify it doesn't crash
+    | Time.sleep(1000)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Main test runner
+# ─────────────────────────────────────────────────────────────────────────────
+
+abstraction main of function() -> Void:
+    | std.debug.print("=== Testing std.time module ===\n", [])
+    
+    # Time constants
+    | test_ns_constants()
+    | std.debug.print("  [OK] nanosecond constants\n", [])
+    | test_us_constants()
+    | std.debug.print("  [OK] microsecond constants\n", [])
+    | test_ms_constants()
+    | std.debug.print("  [OK] millisecond constants\n", [])
+    | test_s_constants()
+    | std.debug.print("  [OK] second constants\n", [])
+    
+    # Timestamps
+    | test_timestamps()
+    | std.debug.print("  [OK] timestamps\n", [])
+    
+    # Instant methods
+    | test_instant()
+    | std.debug.print("  [OK] instant methods\n", [])
+    
+    # Timer methods
+    | test_timer()
+    | std.debug.print("  [OK] timer methods\n", [])
+    
+    # Epoch utilities
+    | test_epoch_leap_year()
+    | std.debug.print("  [OK] epoch leap year\n", [])
+    | test_epoch_days_in_year()
+    | std.debug.print("  [OK] epoch days in year\n", [])
+    | test_epoch_days_in_month()
+    | std.debug.print("  [OK] epoch days in month\n", [])
+    
+    # Sleep
+    | test_sleep()
+    | std.debug.print("  [OK] sleep\n", [])
+    
+    | std.debug.print("=== All time tests passed! ===\n", [])

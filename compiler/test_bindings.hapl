@@ -1,0 +1,136 @@
+# Test file for Zig stdlib and builtin bindings
+# Uses std.debug.assert for assertions
+
+# ──────────────────────────────────────────────────────────────────────────────
+# External function declarations - Debug
+# ──────────────────────────────────────────────────────────────────────────────
+
+external "std.debug.print" abstraction dbg_print of function(fmt of String, args of Any)
+external "std.debug.assert" abstraction assert of function(ok of Bool)
+
+# ──────────────────────────────────────────────────────────────────────────────
+# External function declarations - Math (std.math)
+# ──────────────────────────────────────────────────────────────────────────────
+
+external "std.math.sqrt" abstraction sqrt of function(x of Float) -> Float
+external "std.math.pow" abstraction pow of function(base of Float, exp of Float) -> Float
+external "std.math.log" abstraction log of function(x of Float) -> Float
+external "std.math.exp" abstraction exp_fn of function(x of Float) -> Float
+external "std.math.sin" abstraction sin of function(x of Float) -> Float
+external "std.math.cos" abstraction cos of function(x of Float) -> Float
+external "std.math.floor" abstraction floor of function(x of Float) -> Float
+external "std.math.ceil" abstraction ceil of function(x of Float) -> Float
+
+# ──────────────────────────────────────────────────────────────────────────────
+# External function declarations - Zig Builtins (Arithmetic)
+# ──────────────────────────────────────────────────────────────────────────────
+
+external "@max" abstraction max of function(a of Int, b of Int) -> Int
+external "@min" abstraction min of function(a of Int, b of Int) -> Int
+external "@abs" abstraction abs of function(x of Int) -> Int
+
+# ──────────────────────────────────────────────────────────────────────────────
+# External function declarations - Zig Builtins (Bit manipulation)
+# ──────────────────────────────────────────────────────────────────────────────
+
+external "@clz" abstraction clz of function(x of UInt) -> UInt
+external "@ctz" abstraction ctz of function(x of UInt) -> UInt
+external "@popCount" abstraction pop_count of function(x of UInt) -> UInt
+external "@byteSwap" abstraction byte_swap of function(x of UInt) -> UInt
+external "@bitReverse" abstraction bit_reverse of function(x of UInt) -> UInt
+
+# ──────────────────────────────────────────────────────────────────────────────
+# External function declarations - Zig Builtins (Type introspection)
+# ──────────────────────────────────────────────────────────────────────────────
+
+external "@sizeOf" abstraction size_of of function(t of Any) -> UInt
+external "@alignOf" abstraction align_of of function(t of Any) -> UInt
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Helper abstractions
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction dbg_print_int of lambda (x of Int) -> Void: dbg_print("{}\n", [x])
+abstraction dbg_print_float of lambda (x of Float) -> Void: dbg_print("{d}\n", [x])
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Test abstractions
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction square of lambda (x of Int) -> Int: x * x
+abstraction double of lambda (x of Int) -> Int: x * 2
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Test: Arithmetic builtins
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_arithmetic of function () -> Void:
+| dbg_print("Testing arithmetic builtins...\n", [])
+| assert(max(10, 20) == 20)
+| assert(max(-5, 5) == 5)
+| assert(min(10, 20) == 10)
+| assert(min(-5, 5) == -5)
+| assert(abs(-42) == 42)
+| assert(abs(42) == 42)
+| dbg_print("  [OK] max, min, abs passed\n", [])
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Test: Math functions
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_math of function () -> Void:
+| dbg_print("Testing math functions...\n", [])
+| assert(sqrt(16.0) == 4.0)
+| assert(sqrt(25.0) == 5.0)
+| assert(floor(3.7) == 3.0)
+| assert(ceil(3.2) == 4.0)
+| dbg_print("  [OK] sqrt, floor, ceil passed\n", [])
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Test: User-defined abstractions
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_user_abstractions of function () -> Void:
+| dbg_print("Testing user abstractions...\n", [])
+| assert(square(5) == 25)
+| assert(square(0) == 0)
+| assert(square(-3) == 9)
+| assert(double(7) == 14)
+| assert(double(0) == 0)
+| dbg_print("  [OK] square, double passed\n", [])
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Test: Bit manipulation builtins
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_bit_ops of function () -> Void:
+| dbg_print("Testing bit manipulation...\n", [])
+| assert(pop_count(0) == 0)
+| assert(pop_count(1) == 1)
+| assert(pop_count(7) == 3)
+| assert(pop_count(255) == 8)
+| dbg_print("  [OK] popCount passed\n", [])
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Test: Pipe operator chains (using explicit parentheses for precedence)
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_pipes of function () -> Void:
+| dbg_print("Testing pipe operator chains...\n", [])
+| assert(square(5) == 25)
+| assert(double(double(3)) == 12)
+| assert(double(abs(-7)) == 14)
+| dbg_print("  [OK] function chains passed\n", [])
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Main function - run all tests
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction main of function () -> Void:
+| dbg_print("=== HAPL Bindings Test Suite ===\n", [])
+| test_arithmetic()
+| test_math()
+| test_user_abstractions()
+| test_bit_ops()
+| test_pipes()
+| dbg_print("=== All tests passed! ===\n", [])

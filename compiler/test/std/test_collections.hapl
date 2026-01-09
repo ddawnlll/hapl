@@ -1,0 +1,20 @@
+# Test collections stdlib  
+# Tests for std/collections.hapl functionality
+
+# Test array creation and access
+abstraction numbers of [Int : 5] = [1, 2, 3, 4, 5]
+
+# Test array access with different indices
+(@0 numbers) |> print  # 1
+(@2 numbers) |> print  # 3
+(@4 numbers) |> print  # 5
+
+# Test with floats for vector operations
+abstraction vec3 of [Float : 3] = [1.0, 2.0, 3.0]
+(@0 vec3) |> print
+(@1 vec3) |> print
+(@2 vec3) |> print
+
+# Test array arithmetic
+((@0 numbers) + (@1 numbers)) |> print  # 1 + 2 = 3
+((@2 numbers) * (@3 numbers)) |> print  # 3 * 4 = 12

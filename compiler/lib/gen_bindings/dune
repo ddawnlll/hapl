@@ -1,0 +1,10 @@
+(library
+ (name gen_bindings)
+ (modules json_parser codegen)
+ (libraries yojson haplc_core haplc_parser haplc_bindings))
+
+(executable
+ (name gen_bindings_cli)
+ (public_name gen_bindings_cli)
+ (modules gen_bindings_cli)
+ (libraries gen_bindings))

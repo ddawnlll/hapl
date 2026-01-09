@@ -1,0 +1,99 @@
+# std/collections.hapl
+# Collection utilities for Arrays, Lists, and Vectors
+
+abstraction Mem of module Zig from "std/mem"
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Array Utilities
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Get length of array
+abstraction arr_len of function(arr: [Any]) -> UInt:
+  | return arr->len
+
+# Get element at index (bounds-checked)
+abstraction arr_get of function(arr: [Any], index: UInt) -> Any:
+  | return (@index arr)
+
+# Copy array to new location
+abstraction arr_copy of function(dest: [Any], src: [Any]):
+  | Mem->copyForwards(Any, dest, src)
+
+# Fill array with value  
+abstraction arr_fill of function(arr: [Any], value: Any):
+  | for i in 0..arr->len:
+    | (@i arr) = value
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Array Slicing
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Get slice of array from start to end
+abstraction arr_slice of function(arr: [Any], start: UInt, end: UInt) -> [Any]:
+  | return arr[start..end]
+
+# Get first n elements
+abstraction arr_take of function(arr: [Any], n: UInt) -> [Any]:
+  | return arr[0..n]
+
+# Skip first n elements
+abstraction arr_drop of function(arr: [Any], n: UInt) -> [Any]:
+  | return arr[n..arr->len]
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Array Search
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Find index of value in array, returns -1 if not found
+abstraction arr_find of function(arr: [Any], value: Any) -> Int:
+  | for i in 0..arr->len:
+    | if (@i arr) == value then return i
+  | return -1
+
+# Check if array contains value
+abstraction arr_contains of function(arr: [Any], value: Any) -> Bool:
+  | return arr_find(arr, value) != -1
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# List Operations (Dynamic - requires allocator)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Note: Lists are dynamic and require allocation
+# Use with std/allocators module
+
+# ArrayList type from Zig
+external "std.ArrayList" abstraction ArrayList of function(T: Type) -> Type
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Vector Math Operations
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Dot product of two vectors
+abstraction vec_dot of function(a: [Float], b: [Float]) -> Float:
+  | bind sum of Float = 0.0
+  | for i in 0..a->len:
+    | sum = sum + (@i a) * (@i b)
+  | return sum
+
+# Magnitude (length) of vector
+abstraction vec_magnitude of function(v: [Float]) -> Float:
+  | bind sum of Float = 0.0
+  | for i in 0..v->len:
+    | bind val = (@i v)
+    | sum = sum + val * val
+  | return sum ** 0.5
+
+# Add two vectors
+abstraction vec_add of function(a: [Float], b: [Float], result: [Float]):
+  | for i in 0..a->len:
+    | (@i result) = (@i a) + (@i b)
+
+# Subtract vectors: a - b
+abstraction vec_sub of function(a: [Float], b: [Float], result: [Float]):
+  | for i in 0..a->len:
+    | (@i result) = (@i a) - (@i b)
+
+# Scale vector by scalar
+abstraction vec_scale of function(v: [Float], scalar: Float, result: [Float]):
+  | for i in 0..v->len:
+    | (@i result) = (@i v) * scalar

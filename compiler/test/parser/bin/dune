@@ -1,0 +1,3 @@
+(executable
+ (name debug_parser)
+ (libraries haplc.parser))

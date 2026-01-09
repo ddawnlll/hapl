@@ -1,0 +1,121 @@
+# std/platform.hapl
+# Cross-platform utilities for OS detection and platform-specific operations
+
+abstraction Builtin of module Zig from "std/builtin"
+abstraction Target of module Zig from "std/Target"
+abstraction Process of module Zig from "std/process"
+abstraction Heap of module Zig from "std/heap"
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# OS Detection
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# OS tag enum from Zig's std.Target.Os.Tag
+external "std.Target.Os.Tag" abstraction OsTag of Type
+
+# Get current operating system tag
+external "builtin.os.tag" abstraction os_tag of OsTag
+
+# Check if running on Windows
+abstraction is_windows of Bool = os_tag == OsTag->windows
+
+# Check if running on Linux
+abstraction is_linux of Bool = os_tag == OsTag->linux
+
+# Check if running on macOS
+abstraction is_macos of Bool = os_tag == OsTag->macos
+
+# Check if running on WASI (WebAssembly)
+abstraction is_wasi of Bool = os_tag == OsTag->wasi
+
+# Check if running on FreeBSD
+abstraction is_freebsd of Bool = os_tag == OsTag->freebsd
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# CPU Architecture Detection
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# CPU architecture enum
+external "std.Target.Cpu.Arch" abstraction CpuArch of Type
+
+# Get current CPU architecture
+external "builtin.cpu.arch" abstraction cpu_arch of CpuArch
+
+# Check if running on x86_64
+abstraction is_x86_64 of Bool = cpu_arch == CpuArch->x86_64
+
+# Check if running on ARM64
+abstraction is_aarch64 of Bool = cpu_arch == CpuArch->aarch64
+
+# Check if running on 32-bit x86
+abstraction is_x86 of Bool = cpu_arch == CpuArch->x86
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Command Line Arguments (Cross-Platform)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Get command line arguments - platform-safe version
+# On Windows/WASI: uses std.process.argsAlloc with page_allocator
+# On other platforms: uses std.os.argv directly
+abstraction get_args of function() -> [[UInt8]]:
+  | if is_windows or is_wasi then
+    | bind allocator = Heap->page_allocator
+    | bind args = Process->argsAlloc(allocator)
+    | return args
+  | else
+    | external "std.os.argv" abstraction argv of [[UInt8]]
+    | return argv
+
+# Get argument count - platform-safe version
+abstraction get_argc of function() -> UInt:
+  | bind args = get_args()
+  | return args->len
+
+# Free arguments (only needed on Windows/WASI after argsAlloc)
+abstraction free_args of function(args: [[UInt8]]):
+  | if is_windows or is_wasi then
+    | bind allocator = Heap->page_allocator
+    | Process->argsFree(allocator, args)
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Environment Variables
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Get environment variable value
+abstraction getenv of function(name: String) -> String:
+  | bind result = Process->getEnvMap()->get(name)
+  | return result
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Platform Info
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Get platform name as string
+abstraction platform_name of function() -> String:
+  | match os_tag:
+    | OsTag->windows => return "windows"
+    | OsTag->linux => return "linux"
+    | OsTag->macos => return "macos"
+    | OsTag->wasi => return "wasi"
+    | OsTag->freebsd => return "freebsd"
+    | _ => return "unknown"
+
+# Get architecture name as string
+abstraction arch_name of function() -> String:
+  | match cpu_arch:
+    | CpuArch->x86_64 => return "x86_64"
+    | CpuArch->aarch64 => return "aarch64"
+    | CpuArch->x86 => return "x86"
+    | CpuArch->arm => return "arm"
+    | CpuArch->wasm32 => return "wasm32"
+    | _ => return "unknown"
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Build Mode Detection
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Check if built in debug mode
+external "builtin.mode == .Debug" abstraction is_debug of Bool
+
+# Check if built in release mode  
+external "builtin.mode == .ReleaseFast or builtin.mode == .ReleaseSafe or builtin.mode == .ReleaseSmall" abstraction is_release of Bool
