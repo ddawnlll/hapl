@@ -1,0 +1,779 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# HAPL Comprehensive Language Test Suite
+# ══════════════════════════════════════════════════════════════════════════════
+# This file tests all features of the HAPL language as documented in
+# docs/docs/prompts/comprehensive.md
+#
+# IMPORTANT: HAPL uses pipe-based function application:
+#   - Single arg:  arg |> func
+#   - Multi arg:   arg1 |> func <| arg2
+#   - Chaining:    x |> f |> g |> h
+# ══════════════════════════════════════════════════════════════════════════════
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 1: EXTERNAL BINDINGS (Zig Interop)
+# ──────────────────────────────────────────────────────────────────────────────
+
+# Debug and assertion functions
+external "std.debug.print" abstraction dbg_print of function(fmt of String, args of Any)
+external "std.debug.assert" abstraction assert of function(ok of Bool)
+
+# Math functions
+external "std.math.sqrt" abstraction sqrt of function(x of Float) -> Float
+external "std.math.pow" abstraction pow of function(base of Float, exp of Float) -> Float
+external "std.math.floor" abstraction floor of function(x of Float) -> Float
+external "std.math.ceil" abstraction ceil of function(x of Float) -> Float
+
+# Arithmetic builtins
+external "@max" abstraction max of function(a of Int, b of Int) -> Int
+external "@min" abstraction min of function(a of Int, b of Int) -> Int
+external "@abs" abstraction abs of function(x of Int) -> Int
+
+# Bit manipulation builtins
+external "@popCount" abstraction pop_count of function(x of UInt) -> UInt
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 2: VALUE ABSTRACTIONS AND VARIABLES
+# ──────────────────────────────────────────────────────────────────────────────
+
+# Simple value bindings with type annotations
+abstraction PI of Float = 3.14159
+abstraction GREETING of String = "Hello, HAPL!"
+abstraction MAX_SIZE of Int = 1024
+abstraction IS_DEBUG of Bool = true
+
+# Static constants
+abstraction BUFFER_SIZE of static const Int = 4096
+abstraction VERSION of static const String = "1.0.0"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 3: LAMBDA FUNCTIONS (Pure, Expression-based)
+# ──────────────────────────────────────────────────────────────────────────────
+
+# Single argument lambda
+abstraction square of lambda (x of Int) -> Int: x * x
+
+# Multiple arguments lambda
+abstraction multiply of lambda (a of Int, b of Int) -> Int: a * b
+
+# Add function
+abstraction add of lambda (a of Int, b of Int) -> Int: a + b
+
+# Higher-order function
+abstraction apply_twice of lambda (f of (Int -> Int), x of Int) -> Int:
+    x |> f |> f
+
+# Lambda with float operations
+abstraction to_celsius of lambda (f of Float) -> Float: (f - 32.0) * 5.0 / 9.0
+
+# Identity lambda
+abstraction identity_int of lambda (x of Int) -> Int: x
+
+# Boolean lambdas
+abstraction is_positive of lambda (x of Int) -> Bool: x > 0
+abstraction is_even of lambda (x of Int) -> Bool: x % 2 == 0
+abstraction is_zero of lambda (x of Int) -> Bool: x == 0
+
+# Comparison lambdas
+abstraction greater_than of lambda (a of Int, b of Int) -> Bool: a > b
+abstraction less_than of lambda (a of Int, b of Int) -> Bool: a < b
+
+# Increment and double
+abstraction increment of lambda (x of Int) -> Int: x + 1
+abstraction double of lambda (x of Int) -> Int: x * 2
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 4: TURING FUNCTIONS (Imperative, Statement-based)
+# ──────────────────────────────────────────────────────────────────────────────
+
+# Basic turing function with const binding
+abstraction compute_sum of function (a of Int, b of Int) -> Int:
+| const result of Int which a + b
+| return result
+
+# Function with mutable variable
+abstraction factorial of function (n of UInt) -> UInt:
+| var result of UInt which 1
+| var i of UInt which n
+| while i > 1:
+    | result = result * i
+    | i = i - 1
+| return result
+
+# Function with multiple local bindings
+abstraction compute_complex of function (x of Int, y of Int) -> Int:
+| bind doubled = x * 2
+| bind tripled = y * 3
+| bind combined = doubled + tripled
+| return combined
+
+# Function with early return via conditionals
+abstraction safe_divide of function (a of Int, b of Int) -> Int:
+| if b == 0:
+    | return 0
+| return a / b
+
+# Void function (side effects only)
+abstraction log_value of function (msg of String) -> Void:
+| "Testing: {s}\n" |> dbg_print <| [msg]
+| return
+
+# Recursive sum function
+abstraction recursive_sum of function (n of Int) -> Int:
+| if n <= 0:
+    | return 0
+| return n + (n - 1 |> recursive_sum)
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 5: CONTROL FLOW - IF-ELSE EXPRESSIONS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_if_else of function () -> Void:
+| "Testing if-else expressions...\n" |> dbg_print <| []
+
+| # Simple if-else
+| bind x = 10
+| bind result1 = if x > 5 then "big" else "small"
+| result1 == "big" |> assert
+
+| # Nested if-else
+| bind y = -5
+| bind result2 = if y > 0 then "positive" else if y < 0 then "negative" else "zero"
+| result2 == "negative" |> assert
+
+| "  [OK] if-else expressions passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 6: CONTROL FLOW - PATTERN MATCHING
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_pattern_matching of function () -> Void:
+| "Testing pattern matching...\n" |> dbg_print <| []
+
+| # Literal pattern matching
+| bind status = 200
+| bind msg = match status:
+    | 200 -> "OK"
+    | 404 -> "Not Found"
+    | 500 -> "Server Error"
+    | _ -> "Unknown"
+| msg == "OK" |> assert
+
+| # Wildcard pattern
+| bind unknown_status = 302
+| bind msg2 = match unknown_status:
+    | 200 -> "OK"
+    | _ -> "Other"
+| msg2 == "Other" |> assert
+
+| "  [OK] pattern matching passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 7: CONTROL FLOW - PATTERN MATCHING WITH OPTIONAL
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_option_matching of function () -> Void:
+| "Testing Option pattern matching...\n" |> dbg_print <| []
+
+| # Match on Some
+| bind opt1: Optional[Int] = @Some(42)
+| bind val1 = match opt1:
+    | @Some(v) -> v
+    | @None -> 0
+| val1 == 42 |> assert
+
+| # Match on None
+| bind opt2: Optional[Int] = @None
+| bind val2 = match opt2:
+    | @Some(v) -> v
+    | @None -> -1
+| val2 == -1 |> assert
+
+| "  [OK] Option matching passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 8: CONTROL FLOW - PATTERN MATCHING WITH RESULT
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_result_matching of function () -> Void:
+| "Testing Result pattern matching...\n" |> dbg_print <| []
+
+| # Match on Ok
+| bind res1: Result[Int, String] = @Ok(100)
+| bind val1 = match res1:
+    | @Ok(v) -> v
+    | @Err(e) -> 0
+| val1 == 100 |> assert
+
+| # Match on Err
+| bind res2: Result[Int, String] = @Err("error")
+| bind val2 = match res2:
+    | @Ok(v) -> v
+    | @Err(e) -> -1
+| val2 == -1 |> assert
+
+| "  [OK] Result matching passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 9: LOOPS - WHILE LOOPS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_while_loops of function () -> Void:
+| "Testing while loops...\n" |> dbg_print <| []
+
+| # Simple while loop - count to 5
+| var counter of Int which 0
+| while counter < 5:
+    | counter = counter + 1
+| counter == 5 |> assert
+
+| # While loop with accumulator
+| var sum of Int which 0
+| var i of Int which 1
+| while i <= 10:
+    | sum = sum + i
+    | i = i + 1
+| sum == 55 |> assert
+
+| "  [OK] while loops passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 10: LOOPS - ITERATION PATTERNS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_for_iteration of function () -> Void:
+| "Testing iteration patterns...\n" |> dbg_print <| []
+
+| # Manual iteration simulation
+| var total of Int which 0
+| var idx of Int which 0
+| while idx < 5:
+    | total = total + (idx + 1)
+    | idx = idx + 1
+| total == 15 |> assert
+
+| "  [OK] iteration patterns passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 11: ARITHMETIC OPERATORS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_arithmetic of function () -> Void:
+| "Testing arithmetic operators...\n" |> dbg_print <| []
+
+| # Addition
+| 5 + 3 == 8 |> assert
+| -5 + 10 == 5 |> assert
+
+| # Subtraction
+| 10 - 4 == 6 |> assert
+| 5 - 10 == -5 |> assert
+
+| # Multiplication
+| 4 * 5 == 20 |> assert
+| -3 * 4 == -12 |> assert
+
+| # Division
+| 20 / 4 == 5 |> assert
+| 15 / 3 == 5 |> assert
+
+| # Modulo
+| 17 % 5 == 2 |> assert
+| 20 % 4 == 0 |> assert
+
+| "  [OK] arithmetic operators passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 12: COMPARISON OPERATORS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_comparison of function () -> Void:
+| "Testing comparison operators...\n" |> dbg_print <| []
+
+| # Equality
+| 5 == 5 |> assert
+| !(5 == 6) |> assert
+
+| # Inequality
+| 5 != 6 |> assert
+| !(5 != 5) |> assert
+
+| # Less than
+| 3 < 5 |> assert
+| !(5 < 3) |> assert
+
+| # Greater than
+| 5 > 3 |> assert
+| !(3 > 5) |> assert
+
+| # Less than or equal
+| 3 <= 5 |> assert
+| 5 <= 5 |> assert
+| !(6 <= 5) |> assert
+
+| # Greater than or equal
+| 5 >= 3 |> assert
+| 5 >= 5 |> assert
+| !(3 >= 5) |> assert
+
+| "  [OK] comparison operators passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 13: LOGICAL OPERATORS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_logical of function () -> Void:
+| "Testing logical operators...\n" |> dbg_print <| []
+
+| # AND
+| true && true |> assert
+| !(true && false) |> assert
+| !(false && true) |> assert
+| !(false && false) |> assert
+
+| # OR
+| true || true |> assert
+| true || false |> assert
+| false || true |> assert
+| !(false || false) |> assert
+
+| # NOT
+| !false |> assert
+| !!true |> assert
+
+| # Combined
+| (true && true) || false |> assert
+| !(false && (true || true)) |> assert
+
+| "  [OK] logical operators passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 14: BITWISE OPERATORS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_bitwise of function () -> Void:
+| "Testing bitwise operators...\n" |> dbg_print <| []
+
+| # Bitwise AND (&)
+| (0b1100 & 0b1010) == 0b1000 |> assert
+| (255 & 15) == 15 |> assert
+| (0 & 255) == 0 |> assert
+
+| # Bitwise OR (|)
+| (0b1100 | 0b1010) == 0b1110 |> assert
+| (0 | 255) == 255 |> assert
+| (128 | 64) == 192 |> assert
+
+| # Bitwise XOR (^)
+| (0b1100 ^ 0b1010) == 0b0110 |> assert
+| (255 ^ 255) == 0 |> assert
+| (0 ^ 255) == 255 |> assert
+
+| # Left shift (<<)
+| (1 << 0) == 1 |> assert
+| (1 << 1) == 2 |> assert
+| (1 << 4) == 16 |> assert
+| (3 << 2) == 12 |> assert
+
+| # Right shift (>>)
+| (16 >> 4) == 1 |> assert
+| (8 >> 1) == 4 |> assert
+| (255 >> 4) == 15 |> assert
+| (1 >> 1) == 0 |> assert
+
+| # Combined bitwise operations
+| ((1 << 4) | (1 << 2)) == 20 |> assert
+| ((255 >> 4) & 0b0011) == 3 |> assert
+
+| "  [OK] bitwise operators passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 15: PIPE OPERATORS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_pipes of function () -> Void:
+| "Testing pipe operators...\n" |> dbg_print <| []
+
+| # Basic forward pipe |> with single arg
+| bind result1 = 5 |> square
+| result1 == 25 |> assert
+
+| # Forward pipe with two args using <|
+| bind result2 = 3 |> multiply <| 4
+| result2 == 12 |> assert
+
+| # Chaining pipes
+| bind result3 = 3 |> square |> double
+| result3 == 18 |> assert
+
+| "  [OK] pipe operators passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 16: LAMBDA FUNCTION TESTS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_lambdas of function () -> Void:
+| "Testing lambda functions...\n" |> dbg_print <| []
+
+| # Simple lambda
+| 5 |> square == 25 |> assert
+| 0 |> square == 0 |> assert
+| -3 |> square == 9 |> assert
+
+| # Multiple argument lambda using pipes
+| 3 |> multiply <| 4 == 12 |> assert
+| 0 |> multiply <| 100 == 0 |> assert
+| -2 |> multiply <| 3 == -6 |> assert
+
+| # Boolean lambdas
+| 5 |> is_positive |> assert
+| -5 |> is_positive |> ! |> assert
+| 0 |> is_positive |> ! |> assert
+
+| 4 |> is_even |> assert
+| 5 |> is_even |> ! |> assert
+| 0 |> is_even |> assert
+
+| 0 |> is_zero |> assert
+| 1 |> is_zero |> ! |> assert
+
+| # Comparison lambdas
+| 5 |> greater_than <| 3 |> assert
+| 3 |> greater_than <| 5 |> ! |> assert
+| 3 |> less_than <| 5 |> assert
+| 5 |> less_than <| 3 |> ! |> assert
+
+| "  [OK] lambda functions passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 17: TURING FUNCTION TESTS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_turing_functions of function () -> Void:
+| "Testing turing functions...\n" |> dbg_print <| []
+
+| # Basic turing function
+| 10 |> compute_sum <| 20 == 30 |> assert
+| -5 |> compute_sum <| 5 == 0 |> assert
+
+| # Factorial
+| 5 |> factorial == 120 |> assert
+| 1 |> factorial == 1 |> assert
+| 0 |> factorial == 1 |> assert
+
+| # Complex computation
+| 5 |> compute_complex <| 3 == 19 |> assert
+
+| # Safe divide
+| 10 |> safe_divide <| 2 == 5 |> assert
+| 10 |> safe_divide <| 0 == 0 |> assert
+
+| "  [OK] turing functions passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 18: HIGHER-ORDER FUNCTIONS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_higher_order of function () -> Void:
+| "Testing higher-order functions...\n" |> dbg_print <| []
+
+| # Apply twice
+| bind result1 = 5 |> apply_twice <| increment
+| result1 == 7 |> assert
+
+| bind result2 = 3 |> apply_twice <| double
+| result2 == 12 |> assert
+
+| bind result3 = 2 |> apply_twice <| square
+| result3 == 16 |> assert
+
+| "  [OK] higher-order functions passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 19: EXTERNAL ZIG FUNCTION TESTS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_external_functions of function () -> Void:
+| "Testing external Zig functions...\n" |> dbg_print <| []
+
+| # Math builtins using pipes
+| 10 |> max <| 20 == 20 |> assert
+| -5 |> max <| 5 == 5 |> assert
+| 10 |> min <| 20 == 10 |> assert
+| -5 |> min <| 5 == -5 |> assert
+| -42 |> abs == 42 |> assert
+| 42 |> abs == 42 |> assert
+
+| # Std.math functions
+| 16.0 |> sqrt == 4.0 |> assert
+| 25.0 |> sqrt == 5.0 |> assert
+| 3.7 |> floor == 3.0 |> assert
+| 3.2 |> ceil == 4.0 |> assert
+
+| # Bit operations
+| 0 |> pop_count == 0 |> assert
+| 1 |> pop_count == 1 |> assert
+| 7 |> pop_count == 3 |> assert
+| 255 |> pop_count == 8 |> assert
+
+| "  [OK] external Zig functions passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 20: RECURSION
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_recursion of function () -> Void:
+| "Testing recursion...\n" |> dbg_print <| []
+
+| 5 |> recursive_sum == 15 |> assert
+| 10 |> recursive_sum == 55 |> assert
+| 0 |> recursive_sum == 0 |> assert
+
+| "  [OK] recursion passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 21: SEMANTIC TYPES (Optional, Result, etc.)
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_semantic_types of function () -> Void:
+| "Testing semantic types...\n" |> dbg_print <| []
+
+| # Optional type
+| bind some_val: Optional[Int] = @Some(42)
+| bind none_val: Optional[Int] = @None
+
+| match some_val:
+    | @Some(v) -> v == 42 |> assert
+    | @None -> false |> assert
+
+| match none_val:
+    | @Some(v) -> false |> assert
+    | @None -> true |> assert
+
+| # Result type
+| bind ok_val: Result[Int, String] = @Ok(100)
+| bind err_val: Result[Int, String] = @Err("error")
+
+| match ok_val:
+    | @Ok(v) -> v == 100 |> assert
+    | @Err(e) -> false |> assert
+
+| match err_val:
+    | @Ok(v) -> false |> assert
+    | @Err(e) -> true |> assert
+
+| "  [OK] semantic types passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 22: COMPOUND ASSIGNMENTS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_compound_assignments of function () -> Void:
+| "Testing compound assignments...\n" |> dbg_print <| []
+
+| var x of Int which 10
+
+| # Addition assignment
+| x = x + 5
+| x == 15 |> assert
+
+| # Subtraction assignment
+| x = x - 3
+| x == 12 |> assert
+
+| # Multiplication assignment
+| x = x * 2
+| x == 24 |> assert
+
+| # Division assignment
+| x = x / 4
+| x == 6 |> assert
+
+| "  [OK] compound assignments passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 23: NESTED CONTROL STRUCTURES
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_nested_control of function () -> Void:
+| "Testing nested control structures...\n" |> dbg_print <| []
+
+| # Nested if-else
+| bind a = 10
+| bind b = 20
+| bind c = 5
+| bind max_val = if a > b then (if a > c then a else c) else (if b > c then b else c)
+| max_val == 20 |> assert
+
+| # Nested while loops
+| var outer of Int which 0
+| var total of Int which 0
+| while outer < 3:
+    | var inner of Int which 0
+    | while inner < 3:
+        | total = total + 1
+        | inner = inner + 1
+    | outer = outer + 1
+| total == 9 |> assert
+
+| "  [OK] nested control structures passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 24: EXPRESSION PRECEDENCE
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_precedence of function () -> Void:
+| "Testing operator precedence...\n" |> dbg_print <| []
+
+| # Arithmetic precedence
+| 2 + 3 * 4 == 14 |> assert
+| (2 + 3) * 4 == 20 |> assert
+| 10 - 4 / 2 == 8 |> assert
+| (10 - 4) / 2 == 3 |> assert
+
+| # Mixed arithmetic
+| 2 + 3 * 4 - 5 == 9 |> assert
+| 100 / 10 * 2 == 20 |> assert
+
+| # Comparison and logical
+| (5 > 3) && (2 < 4) |> assert
+| (5 < 3) || (2 < 4) |> assert
+| !((5 < 3) && (2 < 4)) |> assert
+
+| "  [OK] operator precedence passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 25: STRING OPERATIONS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_strings of function () -> Void:
+| "Testing string operations...\n" |> dbg_print <| []
+
+| bind hello of String = "Hello"
+| bind world of String = "World"
+
+| # String literals
+| hello == "Hello" |> assert
+| world == "World" |> assert
+
+| # String comparison
+| hello != world |> assert
+| "test" == "test" |> assert
+
+| "  [OK] string operations passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 26: FLOAT OPERATIONS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_floats of function () -> Void:
+| "Testing float operations...\n" |> dbg_print <| []
+
+| # Basic float arithmetic
+| bind f1 of Float = 3.5
+| bind f2 of Float = 2.5
+| f1 + f2 == 6.0 |> assert
+| f1 - f2 == 1.0 |> assert
+| f1 * 2.0 == 7.0 |> assert
+| f1 / 0.5 == 7.0 |> assert
+
+| # Float comparisons
+| 3.5 > 2.5 |> assert
+| 2.5 < 3.5 |> assert
+| 3.5 >= 3.5 |> assert
+| 3.5 <= 3.5 |> assert
+
+| # Temperature conversion
+| bind fahrenheit of Float = 212.0
+| bind celsius = fahrenheit |> to_celsius
+| celsius == 100.0 |> assert
+
+| "  [OK] float operations passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 27: BOOLEAN OPERATIONS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_booleans of function () -> Void:
+| "Testing boolean operations...\n" |> dbg_print <| []
+
+| bind t of Bool = true
+| bind f of Bool = false
+
+| # Boolean literals
+| t == true |> assert
+| f == false |> assert
+
+| # Boolean operations
+| t && t |> assert
+| !(t && f) |> assert
+| t || f |> assert
+| !(f || f) |> assert
+| !f |> assert
+| !!t |> assert
+
+| # Complex boolean expressions
+| (t && t) || f |> assert
+| (f || t) && t |> assert
+| !f && t |> assert
+| !(f && t) |> assert
+
+| "  [OK] boolean operations passed\n" |> dbg_print <| []
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 28: CONSTANT ABSTRACTIONS
+# ──────────────────────────────────────────────────────────────────────────────
+
+abstraction test_constants of function () -> Void:
+| "Testing constant abstractions...\n" |> dbg_print <| []
+
+| # Test predefined constants
+| PI > 3.14 |> assert
+| PI < 3.15 |> assert
+| MAX_SIZE == 1024 |> assert
+| IS_DEBUG == true |> assert
+| BUFFER_SIZE == 4096 |> assert
+| VERSION == "1.0.0" |> assert
+
+| "  [OK] constant abstractions passed\n" |> dbg_print <| []
+
+# ══════════════════════════════════════════════════════════════════════════════
+# MAIN FUNCTION - Run All Tests
+# ══════════════════════════════════════════════════════════════════════════════
+
+abstraction main of function () -> Void:
+| "═══════════════════════════════════════════════════════════════════\n" |> dbg_print <| []
+| "         HAPL Comprehensive Language Test Suite\n" |> dbg_print <| []
+| "═══════════════════════════════════════════════════════════════════\n" |> dbg_print <| []
+| "\n" |> dbg_print <| []
+
+| # Run all test functions
+| () |> test_arithmetic
+| () |> test_comparison
+| () |> test_logical
+| () |> test_bitwise
+| () |> test_if_else
+| () |> test_pattern_matching
+| () |> test_option_matching
+| () |> test_result_matching
+| () |> test_while_loops
+| () |> test_for_iteration
+| () |> test_pipes
+| () |> test_lambdas
+| () |> test_turing_functions
+| () |> test_higher_order
+| () |> test_external_functions
+| () |> test_recursion
+| () |> test_semantic_types
+| () |> test_compound_assignments
+| () |> test_nested_control
+| () |> test_precedence
+| () |> test_strings
+| () |> test_floats
+| () |> test_booleans
+| () |> test_constants
+
+| "\n" |> dbg_print <| []
+| "═══════════════════════════════════════════════════════════════════\n" |> dbg_print <| []
+| "         ALL TESTS PASSED SUCCESSFULLY!\n" |> dbg_print <| []
+| "═══════════════════════════════════════════════════════════════════\n" |> dbg_print <| []
