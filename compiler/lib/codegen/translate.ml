@@ -335,7 +335,7 @@ let translate_decl = function
         Z.union_tag_type = translate_type_opt tag_type;
         Z.union_fields = zig_fields;
       }
-  | H.HirConstDecl { name; visibility; typ; value; is_comptime; extern_path } ->
+  | H.HirConstDecl { name; visibility; typ; value; is_comptime = _; extern_path } ->
       (* Check if this is an external constant (has extern_path) or regular constant (has value) *)
       let const_value = match extern_path with
         | Some path -> Z.ZigIdent path  (* External: const name = std.time.ns_per_s *)
@@ -348,7 +348,7 @@ let translate_decl = function
         Z.const_visibility = translate_visibility visibility;
         Z.const_type = translate_type_opt typ;
         Z.const_value = const_value;
-        Z.const_is_comptime = is_comptime;
+        Z.const_is_comptime = false; (* Zig: 'pub const' is implicit comptime, 'pub comptime const' is invalid *)
       }
   | H.HirGlobalVar { name; visibility = _; typ = _; init = _ } ->
       (* Global mutable vars should go in main() - emit comment *)

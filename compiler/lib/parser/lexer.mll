@@ -47,8 +47,8 @@
       | Some tok -> tok
       | None -> TYPE_IDENT s
 
-    (* Lookahead to distinguish | match from | pattern *)
-    let peek_match lexbuf =
+    (* Lookahead to distinguish | keyword from | pattern *)
+    let peek_stmt_keyword lexbuf =
       let pos = lexbuf.Lexing.lex_curr_pos in
       let len = lexbuf.Lexing.lex_buffer_len in
       let buf = lexbuf.Lexing.lex_buffer in
@@ -65,17 +65,70 @@
       match skip_whitespace pos with
       | None -> false
       | Some p ->
-          if p + 5 > len then false
+          (* 1. Check for keywords that definitely start statements *)
+          let check_kw kw =
+            let kw_len = String.length kw in
+            if p + kw_len > len then false
+            else
+              let s = Bytes.sub_string buf p kw_len in
+              if s = kw then
+                if p + kw_len >= len then true
+                else
+                  let c = Bytes.get buf (p + kw_len) in
+                  match c with
+                  | 'a'..'z' | 'A'..'Z' | '0'..'9' | '_' -> false
+                  | _ -> true
+              else false
+          in
+          
+          if check_kw "match" || 
+             check_kw "bind" ||
+             check_kw "return" ||
+             check_kw "if" || 
+             check_kw "while" || 
+             check_kw "loop" || 
+             check_kw "for" ||
+             check_kw "break" ||
+             check_kw "continue" ||
+             check_kw "lambda" ||
+             check_kw "abstraction" ||
+             check_kw "external" then true
           else
-            let s = Bytes.sub_string buf p 5 in
-            if s = "match" then
-              if p + 5 >= len then true
-              else
-                let c = Bytes.get buf (p + 5) in
-                match c with
-                | 'a'..'z' | 'A'..'Z' | '0'..'9' | '_' -> false
-                | _ -> true
-            else false
+            (* 2. Scan line to see if it contains '->' at top level - if NOT, it's a statement *)
+            let rec has_arrow i in_string depth =
+               if i >= len then false
+               else
+                 let c = Bytes.get buf i in
+                 match c with
+                 | '\n' | '\r' -> false
+                 | '#' when not in_string -> false (* Comment starts, stop scanning *)
+                 | '"' -> 
+                     if in_string && i > 0 && Bytes.get buf (i-1) = '\\' then has_arrow (i+1) true depth (* Escaped quote *)
+                     else has_arrow (i+1) (not in_string) depth
+                 | '(' | '[' | '{' when not in_string -> has_arrow (i+1) in_string (depth + 1)
+                 | ')' | ']' | '}' when not in_string -> has_arrow (i+1) in_string (if depth > 0 then depth - 1 else 0)
+                 | '-' when not in_string -> 
+                     if i + 1 < len && Bytes.get buf (i+1) = '>' then 
+                       if depth = 0 then true
+                       else has_arrow (i+1) in_string depth
+                     else has_arrow (i+1) in_string depth
+                 | _ -> has_arrow (i+1) in_string depth
+            in
+            not (has_arrow p false 0)
+
+    let is_at_line_start lexbuf =
+      let pos = lexbuf.Lexing.lex_curr_pos in
+      let buf = lexbuf.Lexing.lex_buffer in
+      (* pos is after '|', so start scanning from before it *)
+      let rec check_back p =
+        if p < 0 then true
+        else
+          match Bytes.get buf p with
+          | ' ' | '\t' -> check_back (p - 1)
+          | '\n' | '\r' -> true
+          | _ -> false
+      in
+      check_back (pos - 2) (* pos-1 is '|', pos-2 is char before '|' *)
   }
 
   (* ─────────────────────────────────────────────────────────────────────────── *)
@@ -112,6 +165,8 @@
   (* ─────────────────────────────────────────────────────────────────────────── *)
   (* Lexer rules                                                                 *)
   (* ─────────────────────────────────────────────────────────────────────────── *)
+
+
 
   rule token = parse
     (* Whitespace *)
@@ -222,7 +277,7 @@
     | ','           { COMMA }
     | ';'           { SEMICOLON }
     | ':'           { COLON }
-    | '|'           { if peek_match lexbuf then PIPE_MATCH else PIPE }
+    | '|'           { if is_at_line_start lexbuf && peek_stmt_keyword lexbuf then PIPE_STMT else PIPE }
     | '.'           { DOT }
     | '@'           { AT }
     | '_'           { UNDERSCORE }

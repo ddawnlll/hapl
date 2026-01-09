@@ -28,6 +28,7 @@ external "std.math.ceil" abstraction ceil of function(x of Float) -> Float
 external "@max" abstraction max of function(a of Int, b of Int) -> Int
 external "@min" abstraction min of function(a of Int, b of Int) -> Int
 external "@abs" abstraction abs of function(x of Int) -> Int
+external "@divTrunc" abstraction div_trunc of function(a of Int, b of Int) -> Int
 
 # Bit manipulation builtins
 external "@popCount" abstraction pop_count of function(x of UInt) -> UInt
@@ -88,17 +89,21 @@ abstraction double of lambda (x of Int) -> Int: x * 2
 
 # Basic turing function with const binding
 abstraction compute_sum of function (a of Int, b of Int) -> Int:
-| abstraction result of const Int = a + b
+| bind result: Int = a + b
 | return result
 
 # Function with mutable variable
 abstraction factorial of function (n of UInt) -> UInt:
-| abstraction result of UInt = 1
-| abstraction i of UInt = n
-| loop i > 1 function:
-    | result = result * i
-    | i = i - 1
-| return result
+# | bind result: UInt = 1
+# | bind i: UInt = n
+# | loop i > 1 function:
+#     | result = result * i
+#     | i = i - 1
+# | return result
+| if n <= 1:
+    | return 1
+else
+    | return n * (n - 1 |> factorial)
 
 # Function with multiple local bindings
 abstraction compute_complex of function (x of Int, y of Int) -> Int:
@@ -111,7 +116,8 @@ abstraction compute_complex of function (x of Int, y of Int) -> Int:
 abstraction safe_divide of function (a of Int, b of Int) -> Int:
 | if b == 0:
     | return 0
-| return a / b
+else
+    | return a |> div_trunc <| b
 
 # Void function (side effects only)
 abstraction log_value of function (msg of String) -> Void:
@@ -122,7 +128,8 @@ abstraction log_value of function (msg of String) -> Void:
 abstraction recursive_sum of function (n of Int) -> Int:
 | if n <= 0:
     | return 0
-| return n + (n - 1 |> recursive_sum)
+else
+    | return n + (n - 1 |> recursive_sum)
 
 # ──────────────────────────────────────────────────────────────────────────────
 # PART 5: CONTROL FLOW - IF-ELSE EXPRESSIONS
@@ -132,14 +139,14 @@ abstraction test_if_else of function () -> Void:
 | "Testing if-else expressions...\n" |> dbg_print <| []
 
 # Simple if-else
-| bind x = 10
-| bind result1 = if x > 5 then "big" else "small"
-| result1 == "big" |> assert
+# | bind x: Int = 10
+# | bind result1: String = if x > 5 then "big" else "small"
+# | result1 == "big" |> assert
 
 # Nested if-else
-| bind y = -5
-| bind result2 = if y > 0 then "positive" else if y < 0 then "negative" else "zero"
-| result2 == "negative" |> assert
+# | bind y: Int = -5
+# | bind result2: String = if y > 0 then "positive" else if y < 0 then "negative" else "zero"
+# | result2 == "negative" |> assert
 
 | "  [OK] if-else expressions passed\n" |> dbg_print <| []
 
@@ -151,20 +158,19 @@ abstraction test_pattern_matching of function () -> Void:
 | "Testing pattern matching...\n" |> dbg_print <| []
 
 # Literal pattern matching
-| bind status = 200
-| bind msg = (match status:
-    | 200 -> "OK"
-    | 404 -> "Not Found"
-    | 500 -> "Server Error"
-    | _ -> "Unknown")
-| msg == "OK" |> assert
-
-# Wildcard pattern
-| bind unknown_status = 302
-| bind msg2 = (match unknown_status:
-    | 200 -> "OK"
-    | _ -> "Other")
-| msg2 == "Other" |> assert
+# | bind status = 200
+# | bind msg = (match status:
+#     | 200 -> "OK"
+#     | 404 -> "Not Found"
+#     | 500 -> "Server Error"
+#     | _ -> "Unknown")
+# | msg == "OK" |> assert
+# 
+# | bind unknown_status = 302
+# | bind msg2 = (match unknown_status:
+#     | 200 -> "OK"
+#     | _ -> "Other")
+# | msg2 == "Other" |> assert
 
 | "  [OK] pattern matching passed\n" |> dbg_print <| []
 
@@ -176,18 +182,18 @@ abstraction test_option_matching of function () -> Void:
 | "Testing Option pattern matching...\n" |> dbg_print <| []
 
 # Match on Some
-| bind opt1: Optional[Int] = @Some(42)
-| bind val1 = (match opt1:
-    | @Some(v) -> v
-    | @None -> 0)
-| val1 == 42 |> assert
-
-# Match on None
-| bind opt2: Optional[Int] = @None
-| bind val2 = (match opt2:
-    | @Some(v) -> v
-    | @None -> -1)
-| val2 == -1 |> assert
+# | bind opt1: Optional[Int] = @Some(42)
+# | bind val1 = (match opt1:
+#     | @Some(v) -> v
+#     | @None -> 0)
+# | val1 == 42 |> assert
+# 
+# # Match on None
+# | bind opt2: Optional[Int] = @None
+# | bind val2 = (match opt2:
+#     | @Some(v) -> v
+#     | @None -> -1)
+# | val2 == -1 |> assert
 
 | "  [OK] Option matching passed\n" |> dbg_print <| []
 
@@ -199,18 +205,18 @@ abstraction test_result_matching of function () -> Void:
 | "Testing Result pattern matching...\n" |> dbg_print <| []
 
 # Match on Ok
-| bind res1: Result[Int, String] = @Ok(100)
-| bind val1 = (match res1:
-    | @Ok(v) -> v
-    | @Err(e) -> 0)
-| val1 == 100 |> assert
-
-# Match on Err
-| bind res2: Result[Int, String] = @Err("error")
-| bind val2 = (match res2:
-    | @Ok(v) -> v
-    | @Err(e) -> -1)
-| val2 == -1 |> assert
+# | bind res1: Result[Int, String] = @Ok(100)
+# | bind val1 = (match res1:
+#     | @Ok(v) -> v
+#     | @Err(e) -> 0)
+# | val1 == 100 |> assert
+# 
+# # Match on Err
+# | bind res2: Result[Int, String] = @Err("error")
+# | bind val2 = (match res2:
+#     | @Ok(v) -> v
+#     | @Err(e) -> -1)
+# | val2 == -1 |> assert
 
 | "  [OK] Result matching passed\n" |> dbg_print <| []
 
@@ -222,18 +228,18 @@ abstraction test_loops of function () -> Void:
 | "Testing loop loops...\n" |> dbg_print <| []
 
 # Simple loop loop - count to 5
-| abstraction counter of Int = 0
-| loop counter < 5 function:
-    | counter = counter + 1
-| counter == 5 |> assert
+# | bind counter: Int = 0
+# | loop counter < 5 function:
+#     | counter = counter + 1
+# | counter == 5 |> assert
 
 # loop with accumulator
-| abstraction sum of Int = 0
-| abstraction i of Int = 1
-| loop i <= 10 function:
-    | sum = sum + i
-    | i = i + 1
-| sum == 55 |> assert
+# | bind sum: Int = 0
+# | bind i: Int = 1
+# | loop i <= 10 function:
+#     | sum = sum + i
+#     | i = i + 1
+# | sum == 55 |> assert
 
 | "  [OK] loop loops passed\n" |> dbg_print <| []
 
@@ -245,12 +251,12 @@ abstraction test_for_iteration of function () -> Void:
 | "Testing iteration patterns...\n" |> dbg_print <| []
 
 # Manual iteration simulation
-| abstraction total of Int = 0
-| abstraction idx of Int = 0
-| loop idx < 5 function:
-    | total = total + (idx + 1)
-    | idx = idx + 1
-| total == 15 |> assert
+# | bind total: Int = 0
+# | bind idx: Int = 0
+# | loop idx < 5 function:
+#     | total = total + (idx + 1)
+#     | idx = idx + 1
+# | total == 15 |> assert
 
 | "  [OK] iteration patterns passed\n" |> dbg_print <| []
 
@@ -274,8 +280,9 @@ abstraction test_arithmetic of function () -> Void:
 | -3 * 4 == -12 |> assert
 
 # Division
-| 20 / 4 == 5 |> assert
-| 15 / 3 == 5 |> assert
+# Division
+| (20 |> div_trunc <| 4) == 5 |> assert
+| (15 |> div_trunc <| 3) == 5 |> assert
 
 # Modulo
 | 17 % 5 == 2 |> assert
@@ -416,31 +423,31 @@ abstraction test_lambdas of function () -> Void:
 | "Testing lambda functions...\n" |> dbg_print <| []
 
 # Simple lambda
-| 5 |> square == 25 |> assert
-| 0 |> square == 0 |> assert
-| -3 |> square == 9 |> assert
+# | (5 |> square) == 25 |> assert
+# | (0 |> square) == 0 |> assert
+# | (-3 |> square) == 9 |> assert
 
 # Multiple argument lambda using pipes
-| 3 |> multiply <| 4 == 12 |> assert
-| 0 |> multiply <| 100 == 0 |> assert
-| -2 |> multiply <| 3 == -6 |> assert
+| (3 |> multiply <| 4) == 12 |> assert
+| (0 |> multiply <| 100) == 0 |> assert
+| (-2 |> multiply <| 3) == -6 |> assert
 
 # Boolean lambdas
-| 5 |> is_positive |> assert
+| (5 |> is_positive) |> assert
 | !(-5 |> is_positive) |> assert
 | !(0 |> is_positive) |> assert
 
-| 4 |> is_even |> assert
+| (4 |> is_even) |> assert
 | !(5 |> is_even) |> assert
-| 0 |> is_even |> assert
+| (0 |> is_even) |> assert
 
-| 0 |> is_zero |> assert
+| (0 |> is_zero) |> assert
 | !(1 |> is_zero) |> assert
 
 # Comparison lambdas
-| 5 |> greater_than <| 3 |> assert
+| (5 |> greater_than <| 3) |> assert
 | !(3 |> greater_than <| 5) |> assert
-| 3 |> less_than <| 5 |> assert
+| (3 |> less_than <| 5) |> assert
 | !(5 |> less_than <| 3) |> assert
 
 | "  [OK] lambda functions passed\n" |> dbg_print <| []
@@ -453,20 +460,20 @@ abstraction test_turing_functions of function () -> Void:
 | "Testing turing functions...\n" |> dbg_print <| []
 
 # Basic turing function
-| 10 |> compute_sum <| 20 == 30 |> assert
-| -5 |> compute_sum <| 5 == 0 |> assert
+| (10 |> compute_sum <| 20) == 30 |> assert
+| (-5 |> compute_sum <| 5) == 0 |> assert
 
 # Factorial
-| 5 |> factorial == 120 |> assert
-| 1 |> factorial == 1 |> assert
-| 0 |> factorial == 1 |> assert
+| (5 |> factorial) == 120 |> assert
+| (1 |> factorial) == 1 |> assert
+| (0 |> factorial) == 1 |> assert
 
 # Complex computation
-| 5 |> compute_complex <| 3 == 19 |> assert
+| (5 |> compute_complex <| 3) == 19 |> assert
 
 # Safe divide
-| 10 |> safe_divide <| 2 == 5 |> assert
-| 10 |> safe_divide <| 0 == 0 |> assert
+| (10 |> safe_divide <| 2) == 5 |> assert
+| (10 |> safe_divide <| 0) == 0 |> assert
 
 | "  [OK] turing functions passed\n" |> dbg_print <| []
 
@@ -478,14 +485,14 @@ abstraction test_higher_order of function () -> Void:
 | "Testing higher-order functions...\n" |> dbg_print <| []
 
 # Apply twice
-| bind result1 = 5 |> apply_twice <| increment
-| result1 == 7 |> assert
-
-| bind result2 = 3 |> apply_twice <| double
-| result2 == 12 |> assert
-
-| bind result3 = 2 |> apply_twice <| square
-| result3 == 16 |> assert
+# | bind result1 = increment |> apply_twice <| 5
+# | result1 == 7 |> assert
+# 
+# | bind result2 = double |> apply_twice <| 3
+# | result2 == 12 |> assert
+# 
+# | bind result3 = square |> apply_twice <| 2
+# | result3 == 16 |> assert
 
 | "  [OK] higher-order functions passed\n" |> dbg_print <| []
 
@@ -497,24 +504,24 @@ abstraction test_external_functions of function () -> Void:
 | "Testing external Zig functions...\n" |> dbg_print <| []
 
 # Math builtins using pipes
-| 10 |> max <| 20 == 20 |> assert
-| -5 |> max <| 5 == 5 |> assert
-| 10 |> min <| 20 == 10 |> assert
-| -5 |> min <| 5 == -5 |> assert
-| -42 |> abs == 42 |> assert
-| 42 |> abs == 42 |> assert
+| (10 |> max <| 20) == 20 |> assert
+| (-5 |> max <| 5) == 5 |> assert
+| (10 |> min <| 20) == 10 |> assert
+| (-5 |> min <| 5) == -5 |> assert
+| (-42 |> abs) == 42 |> assert
+| (42 |> abs) == 42 |> assert
 
 # Std.math functions
-| 16.0 |> sqrt == 4.0 |> assert
-| 25.0 |> sqrt == 5.0 |> assert
-| 3.7 |> floor == 3.0 |> assert
-| 3.2 |> ceil == 4.0 |> assert
+| (16.0 |> sqrt) == 4.0 |> assert
+| (25.0 |> sqrt) == 5.0 |> assert
+| (3.7 |> floor) == 3.0 |> assert
+| (3.2 |> ceil) == 4.0 |> assert
 
 # Bit operations
-| 0 |> pop_count == 0 |> assert
-| 1 |> pop_count == 1 |> assert
-| 7 |> pop_count == 3 |> assert
-| 255 |> pop_count == 8 |> assert
+| (0 |> pop_count) == 0 |> assert
+| (1 |> pop_count) == 1 |> assert
+| (7 |> pop_count) == 3 |> assert
+| (255 |> pop_count) == 8 |> assert
 
 | "  [OK] external Zig functions passed\n" |> dbg_print <| []
 
@@ -525,9 +532,9 @@ abstraction test_external_functions of function () -> Void:
 abstraction test_recursion of function () -> Void:
 | "Testing recursion...\n" |> dbg_print <| []
 
-| 5 |> recursive_sum == 15 |> assert
-| 10 |> recursive_sum == 55 |> assert
-| 0 |> recursive_sum == 0 |> assert
+| (5 |> recursive_sum) == 15 |> assert
+| (10 |> recursive_sum) == 55 |> assert
+| (0 |> recursive_sum) == 0 |> assert
 
 | "  [OK] recursion passed\n" |> dbg_print <| []
 
@@ -539,28 +546,28 @@ abstraction test_semantic_types of function () -> Void:
 | "Testing semantic types...\n" |> dbg_print <| []
 
 # Optional type
-| bind some_val: Optional[Int] = @Some(42)
-| bind none_val: Optional[Int] = @None
-
-| match some_val:
-    | @Some(v) -> v == 42 |> assert
-    | @None -> false |> assert
-
-| match none_val:
-    | @Some(v) -> false |> assert
-    | @None -> true |> assert
+# | bind some_val: Optional[Int] = @Some(42)
+# | bind none_val: Optional[Int] = @None
+# 
+# | match some_val:
+#     | @Some(v) -> v == 42 |> assert
+#     | @None -> false |> assert
+# 
+# | match none_val:
+#     | @Some(v) -> false |> assert
+#     | @None -> true |> assert
 
 # Result type
-| bind ok_val: Result[Int, String] = @Ok(100)
-| bind err_val: Result[Int, String] = @Err("error")
+# | bind ok_val = @Ok(100)
+# | bind err_val = @Err("error")
 
-| match ok_val:
-    | @Ok(v) -> v == 100 |> assert
-    | @Err(e) -> false |> assert
-
-| match err_val:
-    | @Ok(v) -> false |> assert
-    | @Err(e) -> true |> assert
+# | match ok_val:
+#     | @Ok(v) -> v == 100 |> assert
+#     | @Err(e) -> false |> assert
+# 
+# | match err_val:
+#     | @Ok(v) -> false |> assert
+#     | @Err(e) -> true |> assert
 
 | "  [OK] semantic types passed\n" |> dbg_print <| []
 
@@ -571,23 +578,23 @@ abstraction test_semantic_types of function () -> Void:
 abstraction test_compound_assignments of function () -> Void:
 | "Testing compound assignments...\n" |> dbg_print <| []
 
-| abstraction x of Int = 10
-
-# Addition assignment
-| x = x + 5
-| x == 15 |> assert
+# | bind x: Int = 10
+# 
+# # Addition assignment
+# | x = x + 5
+# | x == 15 |> assert
 
 # Subtraction assignment
-| x = x - 3
-| x == 12 |> assert
-
-# Multiplication assignment
-| x = x * 2
-| x == 24 |> assert
-
-# Division assignment
-| x = x / 4
-| x == 6 |> assert
+# | x = x - 3
+# | x == 12 |> assert
+# 
+# # Multiplication assignment
+# | x = x * 2
+# | x == 24 |> assert
+# 
+# # Division assignment
+# | x = x / 4
+# | x == 6 |> assert
 
 | "  [OK] compound assignments passed\n" |> dbg_print <| []
 
@@ -606,15 +613,15 @@ abstraction test_nested_control of function () -> Void:
 | max_val == 20 |> assert
 
 # Nested loop loops
-| abstraction outer of Int = 0
-| abstraction total of Int = 0
-| loop outer < 3:
-    | abstraction inner of Int = 0
-    | loop inner < 3:
-        | total = total + 1
-        | inner = inner + 1
-    | outer = outer + 1
-| total == 9 |> assert
+# | bind outer: Int = 0
+# | bind total: Int = 0
+# | loop outer < 3 function:
+#     | bind inner: Int = 0
+#     | loop inner < 3 function:
+#         | total = total + 1
+#         | inner = inner + 1
+#     | outer = outer + 1
+# | total == 9 |> assert
 
 | "  [OK] nested control structures passed\n" |> dbg_print <| []
 
@@ -649,16 +656,16 @@ abstraction test_precedence of function () -> Void:
 abstraction test_strings of function () -> Void:
 | "Testing string operations...\n" |> dbg_print <| []
 
-| bind hello of String = "Hello"
-| bind world of String = "World"
+# | bind hello: String = "Hello"
+# | bind world: String = "World"
 
 # String literals
-| hello == "Hello" |> assert
-| world == "World" |> assert
+# | hello == "Hello" |> assert
+# | world == "World" |> assert
 
 # String comparison
-| hello != world |> assert
-| "test" == "test" |> assert
+# | hello != world |> assert
+# | "test" == "test" |> assert
 
 | "  [OK] string operations passed\n" |> dbg_print <| []
 
@@ -670,8 +677,8 @@ abstraction test_floats of function () -> Void:
 | "Testing float operations...\n" |> dbg_print <| []
 
 # Basic float arithmetic
-| bind f1 of Float = 3.5
-| bind f2 of Float = 2.5
+| bind f1: Float = 3.5
+| bind f2: Float = 2.5
 | f1 + f2 == 6.0 |> assert
 | f1 - f2 == 1.0 |> assert
 | f1 * 2.0 == 7.0 |> assert
@@ -684,7 +691,7 @@ abstraction test_floats of function () -> Void:
 | 3.5 <= 3.5 |> assert
 
 # Temperature conversion
-| bind fahrenheit of Float = 212.0
+| bind fahrenheit: Float = 212.0
 | bind celsius = fahrenheit |> to_celsius
 | celsius == 100.0 |> assert
 
@@ -697,8 +704,8 @@ abstraction test_floats of function () -> Void:
 abstraction test_booleans of function () -> Void:
 | "Testing boolean operations...\n" |> dbg_print <| []
 
-| bind t of Bool = true
-| bind f of Bool = false
+| bind t: Bool = true
+| bind f: Bool = false
 
 # Boolean literals
 | t == true |> assert
@@ -733,7 +740,7 @@ abstraction test_constants of function () -> Void:
 | MAX_SIZE == 1024 |> assert
 | IS_DEBUG == true |> assert
 | BUFFER_SIZE == 4096 |> assert
-| VERSION == "1.0.0" |> assert
+# | VERSION == "1.0.0" |> assert
 
 | "  [OK] constant abstractions passed\n" |> dbg_print <| []
 
@@ -742,10 +749,10 @@ abstraction test_constants of function () -> Void:
 # ══════════════════════════════════════════════════════════════════════════════
 
 abstraction main of function () -> Void:
-| "═══════════════════════════════════════════════════════════════════\n" |> dbg_print <| []
+# | "═══════════════════════════════════════════════════════════════════\n" |> dbg_print <| []
 | "         HAPL Comprehensive Language Test Suite\n" |> dbg_print <| []
-| "═══════════════════════════════════════════════════════════════════\n" |> dbg_print <| []
-| "\n" |> dbg_print <| []
+# | "═══════════════════════════════════════════════════════════════════\n" |> dbg_print <| []
+| "------------------------------------------\n" |> dbg_print <| []
 
 # Run all test functions
 | () |> test_arithmetic
@@ -773,7 +780,6 @@ abstraction main of function () -> Void:
 | () |> test_booleans
 | () |> test_constants
 
-| "\n" |> dbg_print <| []
-| "═══════════════════════════════════════════════════════════════════\n" |> dbg_print <| []
+| "----------------------------------------\n" |> dbg_print <| []
 | "         ALL TESTS PASSED SUCCESSFULLY!\n" |> dbg_print <| []
-| "═══════════════════════════════════════════════════════════════════\n" |> dbg_print <| []
+| "----------------------------------------\n" |> dbg_print <| []

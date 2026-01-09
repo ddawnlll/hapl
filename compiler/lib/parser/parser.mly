@@ -58,7 +58,7 @@
 %token PIPE_CONVERT PIPE_CONVERT_LEFT
 %token PIPE_MUTATE PIPE_MUTATE_LEFT
 %token BIDIRECTIONAL
-%token PIPE_MATCH
+%token PIPE_STMT
 
 (* Assignment operators *)
 %token EQ
@@ -88,8 +88,6 @@
 %right EQ PLUS_EQ MINUS_EQ STAR_EQ SLASH_EQ PERCENT_EQ EQ_PLUS EQ_MINUS EQ_STAR EQ_SLASH EQ_PERCENT
 %nonassoc BIDIRECTIONAL
 %left PIPE_RIGHT PIPE_LEFT PIPE_PRESERVE PIPE_PRESERVE_LEFT PIPE_ENHANCE PIPE_ENHANCE_LEFT PIPE_CONVERT PIPE_CONVERT_LEFT PIPE_MUTATE PIPE_MUTATE_LEFT
-%left OR
-%left AND
 %left EQEQ NE
 %left LT LE GT GE
 %left LSHIFT RSHIFT
@@ -411,8 +409,9 @@ block:
 
 block_item:
   | PIPE a = abstraction_decl newlines { LineAbstraction a }
+  | PIPE_STMT a = abstraction_decl newlines { LineAbstraction a }
   | PIPE s = stmt newlines { LineStmt s }
-  | PIPE_MATCH s = stmt newlines { LineStmt s }
+  | PIPE_STMT s = stmt newlines { LineStmt s }
   ;
 
 (* ═══════════════════════════════════════════════════════════════════════════ *)

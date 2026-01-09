@@ -168,6 +168,10 @@ and emit_stmt indent = function
   | ZigContinue label ->
       let label_str = match label with Some l -> " :" ^ l | None -> "" in
       Printf.sprintf "%scontinue%s;\n" (indent_str indent) label_str
+  | ZigExpr (ZigIf (_, ZigBlock _, _) as e)
+  | ZigExpr (ZigSwitch _ as e)
+  | ZigExpr (ZigBlock _ as e) -> 
+      Printf.sprintf "%s%s\n" (indent_str indent) (emit_expr e)
   | ZigExpr e -> Printf.sprintf "%s%s;\n" (indent_str indent) (emit_expr e)
   | ZigDefer e -> Printf.sprintf "%sdefer %s;\n" (indent_str indent) (emit_expr e)
   | ZigErrdefer e -> Printf.sprintf "%serrdefer %s;\n" (indent_str indent) (emit_expr e)
@@ -185,7 +189,12 @@ and emit_stmt indent = function
 and emit_var_decl indent decl =
   let const_or_var = if decl.var_is_const then "const" else "var" in
   let comptime_str = if decl.var_is_comptime then "comptime " else "" in
-  let type_str = match decl.var_type with Some t -> ": " ^ emit_type t | None -> "" in
+  let type_str = match decl.var_type with 
+    | Some t -> 
+        let s = emit_type t in
+        if s = "" then "" else ": " ^ s
+    | None -> "" 
+  in
   let init_str = match decl.var_init with Some e -> " = " ^ emit_expr e | None -> " = undefined" in
   Printf.sprintf "%s%s%s %s%s%s;\n" (indent_str indent) comptime_str const_or_var decl.var_name type_str init_str
 
