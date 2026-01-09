@@ -31,6 +31,7 @@ let version_string = Printf.sprintf "haplc %s" version
 type config = {
   file : string option;
   debug : bool;
+  verbose : bool;
   dump_ast : bool;
   dump_tokens : bool; [@warning "-69"]
   dump_defines : bool; [@warning "-69"]
@@ -57,6 +58,7 @@ type config = {
 let default_config = {
   file = None;
   debug = false;
+  verbose = false;
   dump_ast = false;
   dump_tokens = false;
   dump_defines = false;
@@ -497,7 +499,7 @@ let read_file filename =
   close_in ic;
   s
 
-let parse_source filename source =
+let parse_source ?(verbose=false) filename source =
   let lexbuf = Lexing.from_string source in
   (* Set filename for better error messages *)
   lexbuf.lex_curr_p <- { lexbuf.lex_curr_p with pos_fname = filename };
@@ -510,6 +512,121 @@ let parse_source filename source =
       let col = pos.pos_cnum - pos.pos_bol + 1 in
       let token = Lexing.lexeme lexbuf in
       Errors.print_parse_error ~file:filename ~line ~column:col ~token ~source;
+      
+      (* Verbose mode: show token context around the error *)
+      if verbose then begin
+        Printf.eprintf "\n=== Verbose Token Context ===\n";
+        Printf.eprintf "Error at line %d, column %d\n" line col;
+        Printf.eprintf "Current token: '%s'\n\n" token;
+        
+        (* Re-lex to show tokens around error line *)
+        let verbose_lexbuf = Lexing.from_string source in
+        verbose_lexbuf.lex_curr_p <- { verbose_lexbuf.lex_curr_p with pos_fname = filename };
+        
+        let token_to_string tok = match tok with
+          | Parser.ABSTRACTION -> "ABSTRACTION"
+          | Parser.ABSTRACTS -> "ABSTRACTS"
+          | Parser.OF -> "OF"
+          | Parser.WHICH -> "WHICH"
+          | Parser.WITH -> "WITH"
+          | Parser.BIND -> "BIND"
+          | Parser.VAR -> "VAR"
+          | Parser.LAMBDA -> "LAMBDA"
+          | Parser.FUNCTION -> "FUNCTION"
+          | Parser.TYPE -> "TYPE"
+          | Parser.EXTERNAL -> "EXTERNAL"
+          | Parser.MATCH -> "MATCH"
+          | Parser.WHEN -> "WHEN"
+          | Parser.IF -> "IF"
+          | Parser.THEN -> "THEN"
+          | Parser.ELSE -> "ELSE"
+          | Parser.FORALL -> "FORALL"
+          | Parser.LOOP -> "LOOP"
+          | Parser.WHILE -> "WHILE"
+          | Parser.FOR -> "FOR"
+          | Parser.IN -> "IN"
+          | Parser.BREAK -> "BREAK"
+          | Parser.CONTINUE -> "CONTINUE"
+          | Parser.RETURN -> "RETURN"
+          | Parser.ENSURES -> "ENSURES"
+          | Parser.REQUIRES -> "REQUIRES"
+          | Parser.STATIC -> "STATIC"
+          | Parser.CONST -> "CONST"
+          | Parser.MODULE -> "MODULE"
+          | Parser.FROM -> "FROM"
+          | Parser.USE -> "USE"
+          | Parser.PUB -> "PUB"
+          | Parser.TRUE -> "TRUE"
+          | Parser.FALSE -> "FALSE"
+          | Parser.NULL -> "NULL"
+          | Parser.INT n -> Printf.sprintf "INT(%d)" n
+          | Parser.FLOAT f -> Printf.sprintf "FLOAT(%g)" f
+          | Parser.STRING s -> Printf.sprintf "STRING(%S)" s
+          | Parser.DOC_COMMENT s -> Printf.sprintf "DOC_COMMENT(%S)" s
+          | Parser.IDENT s -> Printf.sprintf "IDENT(%s)" s
+          | Parser.TYPE_IDENT s -> Printf.sprintf "TYPE_IDENT(%s)" s
+          | Parser.PLUS -> "PLUS" | Parser.MINUS -> "MINUS"
+          | Parser.STAR -> "STAR" | Parser.SLASH -> "SLASH"
+          | Parser.PERCENT -> "PERCENT" | Parser.STARSTAR -> "STARSTAR"
+          | Parser.EQEQ -> "EQEQ" | Parser.NE -> "NE"
+          | Parser.LT -> "LT" | Parser.LE -> "LE"
+          | Parser.GT -> "GT" | Parser.GE -> "GE"
+          | Parser.AND -> "AND" | Parser.OR -> "OR" | Parser.NOT -> "NOT"
+          | Parser.AMPERSAND -> "AMPERSAND" | Parser.CARET -> "CARET"
+          | Parser.TILDE -> "TILDE"
+          | Parser.LSHIFT -> "LSHIFT" | Parser.RSHIFT -> "RSHIFT"
+          | Parser.PIPE_RIGHT -> "PIPE_RIGHT" | Parser.PIPE_LEFT -> "PIPE_LEFT"
+          | Parser.PIPE_PRESERVE -> "PIPE_PRESERVE" 
+          | Parser.PIPE_PRESERVE_LEFT -> "PIPE_PRESERVE_LEFT"
+          | Parser.PIPE_ENHANCE -> "PIPE_ENHANCE"
+          | Parser.PIPE_ENHANCE_LEFT -> "PIPE_ENHANCE_LEFT"
+          | Parser.PIPE_CONVERT -> "PIPE_CONVERT"
+          | Parser.PIPE_CONVERT_LEFT -> "PIPE_CONVERT_LEFT"
+          | Parser.PIPE_MUTATE -> "PIPE_MUTATE"
+          | Parser.PIPE_MUTATE_LEFT -> "PIPE_MUTATE_LEFT"
+          | Parser.BIDIRECTIONAL -> "BIDIRECTIONAL"
+          | Parser.EQ -> "EQ"
+          | Parser.PLUS_EQ -> "PLUS_EQ" | Parser.MINUS_EQ -> "MINUS_EQ"
+          | Parser.STAR_EQ -> "STAR_EQ" | Parser.SLASH_EQ -> "SLASH_EQ"
+          | Parser.PERCENT_EQ -> "PERCENT_EQ"
+          | Parser.EQ_PLUS -> "EQ_PLUS" | Parser.EQ_MINUS -> "EQ_MINUS"
+          | Parser.EQ_STAR -> "EQ_STAR" | Parser.EQ_SLASH -> "EQ_SLASH"
+          | Parser.EQ_PERCENT -> "EQ_PERCENT"
+          | Parser.AMPERSAND_EQ -> "AMPERSAND_EQ"
+          | Parser.CARET_EQ -> "CARET_EQ" | Parser.TILDE_EQ -> "TILDE_EQ"
+          | Parser.LSHIFT_EQ -> "LSHIFT_EQ" | Parser.RSHIFT_EQ -> "RSHIFT_EQ"
+          | Parser.PIPE_EQ -> "PIPE_EQ"
+          | Parser.LPAREN -> "LPAREN" | Parser.RPAREN -> "RPAREN"
+          | Parser.LBRACKET -> "LBRACKET" | Parser.RBRACKET -> "RBRACKET"
+          | Parser.LBRACE -> "LBRACE" | Parser.RBRACE -> "RBRACE"
+          | Parser.COMMA -> "COMMA" | Parser.SEMICOLON -> "SEMICOLON"
+          | Parser.COLON -> "COLON" | Parser.PIPE -> "PIPE"
+          | Parser.DOT -> "DOT" | Parser.AT -> "AT"
+          | Parser.ARROW -> "ARROW" | Parser.ARROW_LEFT -> "ARROW_LEFT"
+          | Parser.FAT_ARROW -> "FAT_ARROW"
+          | Parser.UNDERSCORE -> "UNDERSCORE"
+          | Parser.NEWLINE -> "NEWLINE"
+          | Parser.RUNTIME -> "RUNTIME"
+          | Parser.EOF -> "EOF"
+        in
+        
+        Printf.eprintf "Tokens around error (lines %d-%d):\n" (max 1 (line - 2)) (line + 2);
+        let rec dump_context () =
+          let tok = Lexer.token verbose_lexbuf in
+          let tok_pos = verbose_lexbuf.lex_curr_p in
+          let tok_line = tok_pos.pos_lnum in
+          let tok_col = tok_pos.pos_cnum - tok_pos.pos_bol in
+          (* Show tokens within range of error line *)
+          if tok_line >= (max 1 (line - 2)) && tok_line <= line + 2 then begin
+            let marker = if tok_line = line && tok_col >= col - 2 && tok_col <= col + 2 
+                         then " <-- ERROR HERE" else "" in
+            Printf.eprintf "  %d:%d %s%s\n" tok_line tok_col (token_to_string tok) marker
+          end;
+          if tok <> Parser.EOF && tok_line <= line + 3 then dump_context ()
+        in
+        (try dump_context () with _ -> ());
+        Printf.eprintf "=== End Verbose Context ===\n\n"
+      end;
       exit 1
 
 let compile config filename source =
@@ -531,6 +648,7 @@ let compile config filename source =
         | Parser.WHICH -> "WHICH"
         | Parser.WITH -> "WITH"
         | Parser.BIND -> "BIND"
+        | Parser.VAR -> "VAR"
         | Parser.LAMBDA -> "LAMBDA"
         | Parser.FUNCTION -> "FUNCTION"
         | Parser.TYPE -> "TYPE"
@@ -642,7 +760,7 @@ let compile config filename source =
   (* Step 1: Parse *)
   step_start_msg ~quiet "Parse";
   if config.debug then Printf.eprintf "[DEBUG] Parsing...\n%!";
-  let parsed_ast = parse_source filename source in
+  let parsed_ast = parse_source ~verbose:config.verbose filename source in
   step_done ~quiet "Parse";
   
   if config.dump_ast then begin
@@ -817,6 +935,7 @@ OPTIONS:
     -h, --help              Show this help message
     -v, --version           Show version
     -d, --debug             Enable debug output
+    -V, --verbose           Verbose error messages (show token context)
     -q, --quiet             Suppress progress output
     -O, --optimize          Enable optimizations
     --run                   Compile and run immediately
@@ -861,6 +980,8 @@ let parse_args () =
         print_endline version_string; exit 0
     | "-d" :: rest | "--debug" :: rest -> 
         config := { !config with debug = true }; parse rest
+    | "-V" :: rest | "--verbose" :: rest ->
+        config := { !config with verbose = true }; parse rest
     | "-q" :: rest | "--quiet" :: rest ->
         config := { !config with quiet = true }; parse rest
     | "--run" :: rest ->
