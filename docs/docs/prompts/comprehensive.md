@@ -28,7 +28,7 @@ HAPL uses strong static typing with semantic meaning. Types are not just structu
 
 ## 1.4 Immutability by Default
 
-Values are immutable unless explicitly declared mutable with `var`. Prefer `const` and pure functions wherever possible.
+Values are immutable unless explicitly declared mutable. Prefer `const` and pure functions wherever possible.
 
 ## 1.5 First-Class Zig Interop
 
@@ -68,13 +68,13 @@ abstraction compute of function x of Int -> Int:
     | return squared
 ```
 
-## 2.3 Mutable Variables with `var`
+## 2.3 Mutable Variables
 
-Use `var` when mutation is strictly necessary inside Turing functions:
+Use `abstraction` when mutation is strictly necessary inside Turing functions:
 
 ```hapl
 abstraction accumulate of function items of List[Int] -> Int:
-    | var sum of Int which 0
+    | abstraction sum of Int = 0
     | for item in items:
         | sum = sum + item
     | return sum
@@ -177,16 +177,16 @@ HAPL has powerful type inference. You can omit types when the compiler can infer
 
 ```hapl
 # Compiler infers Int
-abstraction count which 42
+abstraction count = 42
 
 # Compiler infers: forall T <: Numeric. (T -> T)
 abstraction double of lambda x of T -> T: x * 2
 
 # Compiler infers List[Int]
-abstraction numbers which [1, 2, 3, 4, 5]
+abstraction numbers = [1, 2, 3, 4, 5]
 
 # Use type holes for partial inference
-abstraction values of List[_] which [1, 2, 3]
+abstraction values of List[_] = [1, 2, 3]
 # Inferred: List[Int]
 ```
 
@@ -251,22 +251,22 @@ abstraction FuncName of function param1 of T1, param2 of T2 -> ReturnType:
 
 # Basic function
 abstraction add of function a of UInt, b of UInt -> UInt:
-    | const total of UInt which a + b
+    | abstraction total of const UInt = a + b
     | return total
 
 # Function with loop and mutation
 abstraction factorial of function n of UInt -> UInt:
-    | var result of UInt which 1
-    | var i of UInt which n
-    | while i > 1:
+    | abstraction result of UInt = 1
+    | abstraction i of UInt = n
+    | loop i > 1 function:
         | result = result * i
         | i = i - 1
     | return result
 
 # Function with early return
 abstraction find_index of function arr of List[Int], target of Int -> @Option[Int]:
-    | var i of UInt which 0
-    | while i < arr.length:
+    | abstraction i of UInt = 0
+    | loop i < arr.length function:
         | if arr[i] == target:
             | return i |>> @Some
         | i = i |> increment
@@ -563,18 +563,18 @@ abstraction combinations of List[String] which
 Use imperative loops in Turing functions when mutation is needed:
 
 ```hapl
-# While loop
+# Loop
 abstraction factorial of function n of UInt -> UInt:
-    | var result of UInt which 1
-    | var i of UInt which n
-    | while i > 1:
+    | abstraction result of UInt = 1
+    | abstraction i of UInt = n
+    | loop i > 1 function:
         | result = result * i
         | i = i - 1
     | return result
 
 # For loop
 abstraction sum_array of function arr of [Int] -> Int:
-    | var sum of Int which 0
+    | abstraction sum of Int = 0
     | for x in arr:
         | sum = sum + x
     | return sum
@@ -829,18 +829,18 @@ abstraction default_config of Config which
 
 ```hapl
 abstraction bubble_sort of function arr of MutableList[Int] -> MutableList[Int]:
-    | const n of UInt which arr |> length
-    | var swapped of Bool which true
-    | while swapped:
-        | bind swapped = false
-        | var i of UInt which 0
-        | while i < (n |> subtract <| 1):
+    | abstraction n of const UInt = arr |> length
+    | abstraction swapped of Bool = true
+    | loop swapped function:
+        | swapped = false
+        | abstraction i of UInt = 0
+        | loop i < (n |> subtract <| 1) function:
             | if arr[i] > arr[i |> add <| 1]:
-                | const temp of Int which arr[i]
-                | bind arr[i] = arr[i |> add <| 1]
-                | bind arr[i |> add <| 1] = temp
-                | bind swapped = true
-            | bind i = i |> increment
+                | abstraction temp of const Int = arr[i]
+                | arr[i] = arr[i |> add <| 1]
+                | arr[i |> add <| 1] = temp
+                | swapped = true
+            | i = i |> increment
     | return arr
 ```
 
@@ -862,7 +862,7 @@ PART 13: IMPORTANT RULES FOR AI
 
 7. **Use Turing functions** only when mutation, loops, or multi-statement logic is needed.
 
-8. **Respect immutability**: Use `var` only when mutation is strictly necessary.
+8. **Respect immutability**: Use `abstraction` for mutable variables only when strictly necessary.
 
 9. **Use `pub external`** for mapping Zig stdlib functions.
 
@@ -894,7 +894,6 @@ PART 14: SYNTAX QUICK REFERENCE
 ```hapl
 # Value declarations
 abstraction name of Type = expression
-abstraction name of Type which expression
 abstraction name of Type which | field1: val1 | field2: val2
 
 # Lambda function

@@ -35,9 +35,9 @@ abstraction square of lambda x of Int -> Int: x * x
 - Explicit `return`.
 ```hapl
 abstraction factorial of function n of UInt -> UInt:
-    | var result of UInt which 1
-    | var i of UInt which n
-    | while i > 1:
+    | abstraction result of UInt = 1
+    | abstraction i of UInt = n
+    | loop i > 1 function:
         | result = result * i
         | i = i - 1
     | return result
@@ -108,7 +108,7 @@ abstraction test_math of function() -> Void:
 ### Loop with Mutation
 ```hapl
 abstraction sum_array of function arr of [Int] -> Int:
-    | var sum of Int which 0
+    | abstraction sum of Int = 0
     | for x in arr:
         | sum = sum + x
     | return sum
@@ -130,11 +130,11 @@ std.debug.assert(p.x == 10)
 ```
 
 ## Important Rules for AI
-1. **Prefer `abstraction` keyword** for all top-level definitions.
+1. **Prefer `abstraction` keyword** for all declarations.
 2. **Use `|` for block indentation** in Turing functions.
 3. **Explicitly type everything** when in doubt, though inference exists.
 4. **Use `pub external`** for mapping Zig stdlib functions.
-5. **Respect Immutability**: Use `var` only when mutation is strictly necessary inside function bodies.
+5. **Respect Immutability**: Use `abstraction` for mutable variables only when strictly necessary.
 
 ## Example: Time Manipulation
 ```hapl
