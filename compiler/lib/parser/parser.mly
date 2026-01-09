@@ -390,12 +390,15 @@ stmt:
     { loc $startpos $endpos (SReturn e) }
   | BREAK { loc $startpos $endpos SBreak }
   | CONTINUE { loc $startpos $endpos SContinue }
-  | LOOP cond = expr body = block
+  | LOOP cond = expr FUNCTION option(COLON) newlines body = block
     { loc $startpos $endpos (SLoop { loop_condition = cond; loop_body = body }) }
-  | WHILE cond = expr body = block
+  | WHILE cond = expr option(COLON) newlines body = block
     { loc $startpos $endpos (SWhile (cond, body)) }
-  | FOR p = pattern IN e = expr body = block
+  | FOR p = pattern IN e = expr option(COLON) newlines body = block
     { loc $startpos $endpos (SFor (p, e, body)) }
+  | IF cond = expr option(COLON) newlines then_block = block
+    else_block = option(preceded(ELSE, block))
+    { loc $startpos $endpos (SIf (cond, then_block, else_block)) }
   | e = expr option(SEMICOLON)
     { loc $startpos $endpos (SExpr e) }
   ;
@@ -572,7 +575,7 @@ primary_expr:
     { mk_expr (ELambda (params, ret, body)) $startpos $endpos }
   | IF cond = expr THEN then_e = expr ELSE else_e = expr
     { mk_expr (EIf (cond, then_e, else_e)) $startpos $endpos }
-  | MATCH e = expr option(COLON) arms = list(match_arm)
+  | MATCH e = expr option(COLON) newlines arms = list(match_arm)
     { mk_expr (EMatch (e, arms)) $startpos $endpos }
   | UNDERSCORE { mk_expr (EIdent "_") $startpos $endpos }
   ;
@@ -584,7 +587,7 @@ lambda_params:
   ;
 
 match_arm:
-  | PIPE p = pattern guard = option(match_guard) ARROW e = expr
+  | PIPE p = pattern guard = option(match_guard) ARROW e = expr newlines
     { { arm_pattern = p; arm_guard = guard; arm_expr = e } }
   ;
 
