@@ -427,6 +427,8 @@ let pp_top_level = function
       Printf.printf "while ...\n"
   | Core.TopStmt { value = Core.SFor _; _ } ->
       Printf.printf "for ...\n"
+  | Core.TopStmt { value = Core.SIf _; _ } ->
+      Printf.printf "if ...\n"
   | Core.TopBind b ->
       Printf.printf "bind %s = %s\n"
         (pp_pattern b.bind_pattern)
@@ -530,7 +532,6 @@ let parse_source ?(verbose=false) filename source =
           | Parser.WHICH -> "WHICH"
           | Parser.WITH -> "WITH"
           | Parser.BIND -> "BIND"
-          | Parser.VAR -> "VAR"
           | Parser.LAMBDA -> "LAMBDA"
           | Parser.FUNCTION -> "FUNCTION"
           | Parser.TYPE -> "TYPE"
@@ -648,7 +649,6 @@ let compile config filename source =
         | Parser.WHICH -> "WHICH"
         | Parser.WITH -> "WITH"
         | Parser.BIND -> "BIND"
-        | Parser.VAR -> "VAR"
         | Parser.LAMBDA -> "LAMBDA"
         | Parser.FUNCTION -> "FUNCTION"
         | Parser.TYPE -> "TYPE"

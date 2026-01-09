@@ -522,6 +522,21 @@ let rec infer_stmt (ctx : Ctx.t) (stmt : Core.stmt) : (Ctx.t * Ty.subst) result 
         Error { loc = stmt.loc; message = Printf.sprintf "For loop type mismatch: %s" msg }
       end
 
+  | Core.SIf (cond, then_block, else_block_opt) ->
+      let* (cond_ty, s1) = infer_expr ctx cond in
+      begin try
+        let s1' = Ty.unify cond_ty Ty.TBool in
+        let s = Ty.compose_subst s1' s1 in
+        let* (_, s2) = infer_block ctx then_block in
+        let* (_, s3) = match else_block_opt with
+          | Some else_block -> infer_block ctx else_block
+          | None -> Ok (ctx, Ty.empty_subst)
+        in
+        Ok (ctx, Ty.compose_subst s3 (Ty.compose_subst s2 s))
+      with Ty.UnificationError _ ->
+        Error { loc = stmt.loc; message = "If condition must be Bool" }
+      end
+
 and infer_block ctx block =
   List.fold_left (fun acc item ->
     let* (ctx', s) = acc in

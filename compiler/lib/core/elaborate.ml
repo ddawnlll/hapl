@@ -321,6 +321,12 @@ let rec elaborate_stmt (s : Parsed.stmt) : Core.stmt =
         Core.SWhile (elaborate_expr cond, elaborate_block body)
     | Parsed.SFor (pat, iter, body) ->
         Core.SFor (elaborate_pattern pat, elaborate_expr iter, elaborate_block body)
+    | Parsed.SIf (cond, then_block, else_block_opt) ->
+        Core.SIf (
+          elaborate_expr cond,
+          elaborate_block then_block,
+          Option.map elaborate_block else_block_opt
+        )
   in
   { loc = s.loc; value = desc }
 

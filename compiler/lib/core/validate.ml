@@ -327,6 +327,14 @@ let rec validate_stmt ctx types stmt =
       merge_results (validate_expr ctx types cond) (validate_block ctx types body)
   | Core.SFor (_, iter, body) ->
       merge_results (validate_expr ctx types iter) (validate_block ctx types body)
+  | Core.SIf (cond, then_block, else_block_opt) ->
+      let r1 = validate_expr ctx types cond in
+      let r2 = validate_block ctx types then_block in
+      let r3 = match else_block_opt with
+        | Some b -> validate_block ctx types b
+        | None -> empty_result
+      in
+      merge_results r1 (merge_results r2 r3)
 
 and validate_block ctx types block =
   List.fold_left (fun acc item ->

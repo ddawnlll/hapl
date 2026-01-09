@@ -312,6 +312,13 @@ let rec fold_stmt stats env (stmt : Core.stmt) : Core.stmt =
         Core.SWhile (fold_expr stats env cond, fold_block stats env body)
     | Core.SFor (pat, iter, body) ->
         Core.SFor (pat, fold_expr stats env iter, fold_block stats env body)
+    | Core.SIf (cond, then_block, else_block_opt) ->
+        (* If condition is constant, eliminate branch *)
+        match fold_expr stats env cond with
+        (* TODO: statement-level dead code elimination for blocks requires returning block or stmt list *)
+        (* For now, just fold recursively *)
+        | cond' -> 
+            Core.SIf (cond', fold_block stats env then_block, Option.map (fold_block stats env) else_block_opt)
   in
   { loc; value }
 

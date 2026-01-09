@@ -467,6 +467,13 @@ and lower_stmt ?(renames=[]) (stmt : Core.stmt) : H.hir_stmt =
       (* For loop - simplified *)
       let body_stmts = List.filter_map (lower_block_line ~renames) body in
       H.HirFor ("_", lower_expr ~renames iter, body_stmts)
+  | Core.SIf (cond, then_block, else_block_opt) ->
+      let then_stmts = List.filter_map (lower_block_line ~renames) then_block in
+      let else_stmts = match else_block_opt with
+        | Some else_block -> Some (List.filter_map (lower_block_line ~renames) else_block)
+        | None -> None
+      in
+      H.HirIfStmt (lower_expr ~renames cond, then_stmts, else_stmts)
 
 and lower_binding_with_ctx ?(renames=[]) ctx binding : H.hir_stmt =
   let name = match binding.Core.bind_pattern.Parsed.value with

@@ -219,6 +219,7 @@ and stmt_desc =
   | SLoop of { condition: expr; body: block }
   | SWhile of expr * block
   | SFor of pattern * expr * block
+  | SIf of expr * block * block option          (** if cond: | ... else | ... *)
 
 and block = line_item list
 

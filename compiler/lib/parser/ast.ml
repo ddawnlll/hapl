@@ -224,6 +224,7 @@ and stmt_desc =
   | SLoop of loop_stmt
   | SWhile of expr * block                      (** while condition: | ... *)
   | SFor of pattern * expr * block              (** for x in list: | ... *)
+  | SIf of expr * block * block option          (** if cond: | ... else | ... *)
 
 and loop_stmt = {
   loop_condition : expr;
