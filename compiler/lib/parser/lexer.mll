@@ -46,6 +46,36 @@
       match Hashtbl.find_opt type_keywords s with
       | Some tok -> tok
       | None -> TYPE_IDENT s
+
+    (* Lookahead to distinguish | match from | pattern *)
+    let peek_match lexbuf =
+      let pos = lexbuf.Lexing.lex_curr_pos in
+      let len = lexbuf.Lexing.lex_buffer_len in
+      let buf = lexbuf.Lexing.lex_buffer in
+      
+      let rec skip_whitespace p =
+        if p >= len then None
+        else
+          let c = Bytes.get buf p in
+          match c with
+          | ' ' | '\t' | '\r' | '\n' -> skip_whitespace (p + 1)
+          | _ -> Some p
+      in
+      
+      match skip_whitespace pos with
+      | None -> false
+      | Some p ->
+          if p + 5 > len then false
+          else
+            let s = Bytes.sub_string buf p 5 in
+            if s = "match" then
+              if p + 5 >= len then true
+              else
+                let c = Bytes.get buf (p + 5) in
+                match c with
+                | 'a'..'z' | 'A'..'Z' | '0'..'9' | '_' -> false
+                | _ -> true
+            else false
   }
 
   (* ─────────────────────────────────────────────────────────────────────────── *)
@@ -192,7 +222,7 @@
     | ','           { COMMA }
     | ';'           { SEMICOLON }
     | ':'           { COLON }
-    | '|'           { PIPE }
+    | '|'           { if peek_match lexbuf then PIPE_MATCH else PIPE }
     | '.'           { DOT }
     | '@'           { AT }
     | '_'           { UNDERSCORE }

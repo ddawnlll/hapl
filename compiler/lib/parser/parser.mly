@@ -58,6 +58,7 @@
 %token PIPE_CONVERT PIPE_CONVERT_LEFT
 %token PIPE_MUTATE PIPE_MUTATE_LEFT
 %token BIDIRECTIONAL
+%token PIPE_MATCH
 
 (* Assignment operators *)
 %token EQ
@@ -411,6 +412,7 @@ block:
 block_item:
   | PIPE a = abstraction_decl newlines { LineAbstraction a }
   | PIPE s = stmt newlines { LineStmt s }
+  | PIPE_MATCH s = stmt newlines { LineStmt s }
   ;
 
 (* ═══════════════════════════════════════════════════════════════════════════ *)
