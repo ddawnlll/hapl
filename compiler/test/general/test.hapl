@@ -427,21 +427,21 @@ abstraction test_lambdas of function () -> Void:
 
 # Boolean lambdas
 | 5 |> is_positive |> assert
-| -5 |> is_positive |> ! |> assert
-| 0 |> is_positive |> ! |> assert
+| !(-5 |> is_positive) |> assert
+| !(0 |> is_positive) |> assert
 
 | 4 |> is_even |> assert
-| 5 |> is_even |> ! |> assert
+| !(5 |> is_even) |> assert
 | 0 |> is_even |> assert
 
 | 0 |> is_zero |> assert
-| 1 |> is_zero |> ! |> assert
+| !(1 |> is_zero) |> assert
 
 # Comparison lambdas
 | 5 |> greater_than <| 3 |> assert
-| 3 |> greater_than <| 5 |> ! |> assert
+| !(3 |> greater_than <| 5) |> assert
 | 3 |> less_than <| 5 |> assert
-| 5 |> less_than <| 3 |> ! |> assert
+| !(5 |> less_than <| 3) |> assert
 
 | "  [OK] lambda functions passed\n" |> dbg_print <| []
 

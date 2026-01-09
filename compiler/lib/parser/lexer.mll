@@ -65,7 +65,16 @@
   let newline = '\n' | "\r\n" | '\r'
 
   (* Number patterns *)
+  let digit = ['0'-'9']
+  let hex_digit = ['0'-'9' 'a'-'f' 'A'-'F']
+  let oct_digit = ['0'-'7']
+  let bin_digit = ['0'-'1']
+  
   let integer = digit+
+  let hex_int = "0x" hex_digit+
+  let oct_int = "0o" oct_digit+
+  let bin_int = "0b" bin_digit+
+  
   let exponent = ['e' 'E'] ['+' '-']? digit+
   let float_lit = digit+ '.' digit+ exponent?
               | digit+ exponent
@@ -194,7 +203,7 @@
     
     (* Float must come before integer *)
     | float_lit as f    { FLOAT (float_of_string f) }
-    | integer as n      { INT (int_of_string n) }
+    | integer | hex_int | oct_int | bin_int as n      { INT (int_of_string n) }
     
     (* String literals *)
     | '"'               { read_string (Buffer.create 32) lexbuf }
