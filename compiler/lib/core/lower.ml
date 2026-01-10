@@ -135,6 +135,9 @@ let rec lower_type_expr (te : Core.type_expr) : H.hir_type =
           (* For other generics, just lower to struct for now *)
           H.HirStruct base_name
       end
+  | Core.TySet (_, _) ->
+      (* Set types lower to enum for now, actual enum generation happens at decl level *)
+      H.HirI32  (* Placeholder: enums are represented as integers *)
 
 and lower_type_name name =
   match String.lowercase_ascii name with
@@ -796,6 +799,16 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
           value = Some value_expr;
           is_comptime = false;
           extern_path = None;
+        } :: ctx.decls
+    | Core.CAbstSet sa ->
+        (* Set abstraction: generate enum *)
+        let variants = List.map (fun (elem : Core.set_element) ->
+          (elem.cse_name, None)  (* Enum variant with no explicit value *)
+        ) sa.csa_elements in
+        ctx.decls <- H.HirEnumDecl {
+          name;
+          visibility = H.HirPub;
+          variants;
         } :: ctx.decls
   end
 

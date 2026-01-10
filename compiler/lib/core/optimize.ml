@@ -363,6 +363,13 @@ and fold_abstraction stats env (ad : Core.abstraction_decl) : Core.abstraction_d
     | Core.CAbstModule _ as mod_ -> mod_    (* Module imports have no body to optimize *)
     | Core.CAbstZigModule _ as mod_ -> mod_ (* Zig module imports have no body to optimize *)
     | Core.CAbstExpr e -> Core.CAbstExpr (fold_expr stats env e)  (* Optimize expression *)
+    | Core.CAbstSet sa ->
+        (* Optimize Set abstraction element values *)
+        Core.CAbstSet { sa with
+          csa_elements = List.map (fun (elem : Core.set_element) ->
+            { elem with cse_value = Option.map (fold_expr stats env) elem.cse_value }
+          ) sa.csa_elements
+        }
   in
   { ad with abst_rhs = rhs }
 

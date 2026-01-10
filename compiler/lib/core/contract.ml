@@ -236,6 +236,7 @@ let analyze_abstraction_contracts (ctx : Ctx.t) (ad : Core.abstraction_decl) : c
   | Core.CAbstModule _ -> empty_analysis      (* Module imports have no contracts *)
   | Core.CAbstZigModule _ -> empty_analysis   (* Zig module imports have no contracts *)
   | Core.CAbstExpr _ -> empty_analysis        (* Expression abstractions have no contracts *)
+  | Core.CAbstSet _ -> empty_analysis          (* Set abstractions have no contracts *)
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Summary and Reporting                                                        *)

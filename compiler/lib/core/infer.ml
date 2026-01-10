@@ -618,9 +618,17 @@ and infer_abstraction_decl (ctx : Ctx.t) (ad : Core.abstraction_decl) : Ctx.t =
       Ctx.bind ad.abst_name (Ty.TNamed ("ZigModule:" ^ path)) ctx
   | Core.CAbstExpr e ->
       (* Expression abstraction - infer type from expression *)
-      match infer_expr ctx e with
+      (match infer_expr ctx e with
       | Ok (ty, _) -> Ctx.bind ad.abst_name ty ctx
-      | Error _ -> Ctx.bind ad.abst_name Ty.TUnknown ctx
+      | Error _ -> Ctx.bind ad.abst_name Ty.TUnknown ctx)
+  | Core.CAbstSet sa ->
+      (* Set abstraction - register as TSet with element names *)
+      let elem_names = List.map (fun e -> e.Core.cse_name) sa.csa_elements in
+      let inner_ty = match sa.csa_element_type.value with
+        | Core.TyIdent n -> Ty.TNamed n
+        | _ -> Ty.TUnknown
+      in
+      Ctx.bind ad.abst_name (Ty.TSet (inner_ty, elem_names)) ctx
 
 (** Infer types for a top-level item *)
 let infer_top_level (ctx : Ctx.t) (item : Core.top_level_item) : Ctx.t =

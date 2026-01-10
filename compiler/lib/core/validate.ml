@@ -356,6 +356,13 @@ and validate_abstraction ctx types ad =
   | Core.CAbstModule _ -> empty_result      (* Module imports have no body to validate *)
   | Core.CAbstZigModule _ -> empty_result   (* Zig module imports have no body to validate *)
   | Core.CAbstExpr e -> validate_expr ctx types e  (* Validate expression *)
+  | Core.CAbstSet sa ->
+      (* Validate Set abstraction element values *)
+      List.fold_left (fun acc elem ->
+        match elem.Core.cse_value with
+        | Some e -> merge_results acc (validate_expr ctx types e)
+        | None -> acc
+      ) empty_result sa.csa_elements
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Top-Level Validation                                                         *)

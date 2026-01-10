@@ -47,6 +47,12 @@ let rec elaborate_type_expr (ty : Parsed.type_expr) : Core.type_expr =
     | Parsed.TyGeneric (t, args) ->
         Core.TyGeneric (elaborate_type_expr t, List.map elaborate_type_expr args)
     | Parsed.TySemanticType s -> Core.TySemanticType s
+    | Parsed.TySet (t, modifier) ->
+        let core_mod = match modifier with
+          | Parsed.SetClosed -> Core.CSetClosed
+          | Parsed.SetOpen -> Core.CSetOpen
+        in
+        Core.TySet (elaborate_type_expr t, core_mod)
   in
   { loc = ty.loc; value = desc }
 
@@ -389,6 +395,28 @@ and elaborate_abstraction_rhs (rhs : Parsed.abstraction_rhs) : Core.abstraction_
       Core.CAbstZigModule path
   | Parsed.AbstExpr e ->
       Core.CAbstExpr (elaborate_expr e)
+  | Parsed.AbstSet sa ->
+      (* Elaborate Set abstraction *)
+      let core_mod = match sa.sa_modifier with
+        | Parsed.SetClosed -> Core.CSetClosed
+        | Parsed.SetOpen -> Core.CSetOpen
+      in
+      let core_absorb = match sa.sa_absorption with
+        | Parsed.AbsorbConstructor -> Core.CAbsorbConstructor
+        | Parsed.AbsorbValue -> Core.CAbsorbValue
+        | Parsed.AbsorbNone -> Core.CAbsorbNone
+      in
+      let core_elems = List.map (fun (e : Parsed.set_element) ->
+        { Core.cse_name = e.se_name;
+          Core.cse_type = Option.map elaborate_type_expr e.se_type;
+          Core.cse_value = Option.map elaborate_expr e.se_value }
+      ) sa.sa_elements in
+      Core.CAbstSet {
+        csa_element_type = elaborate_type_expr sa.sa_element_type;
+        csa_modifier = core_mod;
+        csa_absorption = core_absorb;
+        csa_elements = core_elems;
+      }
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Abstraction Declaration Elaboration                                         *)
