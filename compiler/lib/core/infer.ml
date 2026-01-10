@@ -385,10 +385,27 @@ and infer_repr ctx loc repr =
         Error { loc = Core.dummy_loc; message = Printf.sprintf "Function call type error: %s" msg }
       end
   
-  | Core.RMemberAccess (obj, _field) ->
-      (* For now, return a fresh type variable *)
-      let* (_obj_ty, s) = infer_expr ctx obj in
-      Ok (Ty.fresh_tvar (), s)
+  | Core.RMemberAccess (obj, field) ->
+      (* For type identifiers like Color.RGBColor, look up directly *)
+      begin match obj with
+      | Core.AbsValue { value = { repr = Core.RTypeIdent name; _ }; _ } ->
+          let full_name = Printf.sprintf "%s.%s" name field in
+          begin match Ctx.lookup_abstraction full_name ctx with
+          | Some entry -> Ok (Ty.TAbstraction (full_name, entry.Ty.AbstRegistry.underlying), Ty.empty_subst)
+          | None -> Ok (Ty.fresh_tvar (), Ty.empty_subst)
+          end
+      | _ -> 
+          let* (obj_ty, s) = infer_expr ctx obj in
+          begin match Ty.apply_subst s obj_ty with
+          | Ty.TNamed name | Ty.TAbstraction (name, _) ->
+              let full_name = Printf.sprintf "%s.%s" name field in
+              begin match Ctx.lookup_abstraction full_name ctx with
+              | Some entry -> Ok (Ty.TAbstraction (full_name, entry.Ty.AbstRegistry.underlying), s)
+              | None -> Ok (Ty.fresh_tvar (), s)
+              end
+          | _ -> Ok (Ty.fresh_tvar (), s)
+          end
+      end
   
   | Core.RSubscript (arr, _idx) ->
       let* (arr_ty, s) = infer_expr ctx arr in
@@ -595,8 +612,10 @@ and infer_abstraction_decl (ctx : Ctx.t) (ad : Core.abstraction_decl) : Ctx.t =
       let field_tys = List.map (fun (fd : Core.field_decl) ->
         (fd.fd_name, Ty.fresh_tvar ())  (* TODO: convert type_expr *)
       ) fields in
-      let ctx' = Ctx.define_type ad.abst_name [] (Ty.TRecord field_tys) ctx in
-      Ctx.bind ad.abst_name (Ty.TNamed ad.abst_name) ctx'
+      let underlying = Ty.TRecord field_tys in
+      let ctx' = Ctx.define_type ad.abst_name [] underlying ctx in
+      let ctx'' = Ctx.register_abstraction ad.abst_name underlying ctx' in
+      Ctx.bind ad.abst_name (Ty.TNamed ad.abst_name) ctx''
   
   | Core.CAbstBidirectional (_, _, bt) ->
       (* Register bidirectional transform *)
@@ -625,10 +644,38 @@ and infer_abstraction_decl (ctx : Ctx.t) (ad : Core.abstraction_decl) : Ctx.t =
       (* Set abstraction - register as TSet with element names *)
       let elem_names = List.map (fun e -> e.Core.cse_name) sa.csa_elements in
       let inner_ty = match sa.csa_element_type.value with
+        | Core.TyIdent "Set" -> Ty.TSet (Ty.TUnknown, [])
         | Core.TyIdent n -> Ty.TNamed n
         | _ -> Ty.TUnknown
       in
-      Ctx.bind ad.abst_name (Ty.TSet (inner_ty, elem_names)) ctx
+      let set_ty = Ty.TSet (inner_ty, elem_names) in
+      let ctx' = Ctx.register_abstraction ad.abst_name set_ty ctx in
+      
+      (* Register each element as a sub-abstraction *)
+      let ctx'' = List.fold_left (fun acc_ctx (e : Core.set_element) ->
+        let full_name = Printf.sprintf "%s.%s" ad.abst_name e.cse_name in
+        let rec convert_core_ty (ct : Core.type_expr) =
+          match ct.value with
+          | Core.TyIdent "Int" | Core.TyInt -> Ty.TInt
+          | Core.TyIdent "Float" | Core.TyFloat -> Ty.TFloat
+          | Core.TyIdent "String" | Core.TyString -> Ty.TString
+          | Core.TyIdent "Bool" | Core.TyBool -> Ty.TBool
+          | Core.TyIdent n -> Ty.TNamed n
+          | Core.TyTuple ts -> Ty.TTuple (List.map convert_core_ty ts)
+          | Core.TyGeneric ({ value = Core.TyIdent "Tuple"; _ }, args) ->
+              Ty.TTuple (List.map convert_core_ty args)
+          | Core.TyMatch _ -> Ty.TUnknown
+          | _ -> Ty.TUnknown
+        in
+        let e_ty = match e.cse_type with
+          | Some t -> convert_core_ty t
+          | None -> Ty.TUnknown
+        in
+        (* Element enhances its underlying type to itself, and conceptually to the parent Set *)
+        Ctx.register_abstraction full_name e_ty acc_ctx
+      ) ctx' sa.csa_elements in
+      
+      Ctx.bind ad.abst_name set_ty ctx''
 
 (** Infer types for a top-level item *)
 let infer_top_level (ctx : Ctx.t) (item : Core.top_level_item) : Ctx.t =

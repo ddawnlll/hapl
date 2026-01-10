@@ -1,13 +1,92 @@
 # Set (Union) of ColorTypes
-abstraction Color of Set 
-| RGBColor which (Int, Int, Int)
-| IntColor which Int
-| StringColor which String
+abstraction ColorTypes of Set[Type]
+| RGBColor of (Int, Int, Int)
+| IntColor of Int
+| StringColor of String
 
-# Closed set of colors (exhaustive matching required)
-abstraction Colors of Set[Color] which 
-| Red which (255, 0, 0)   |>> Color.RGBColor    |>> Color
-| Green which (0, 255, 0) |>> Color.RGBColor    |>> Color
-| Blue which (0, 0, 255)  |>> Color.RGBColor    |>> Color
-| Yellow which "Yellow"   |>> Color.StringColor |>> Color
-| Orange which 255        |>> Color.IntColor    |>> Color
+# Dependent type: value type depends on colorType
+abstraction Color of Type which
+| colorType: ColorTypes
+| value: Self.colorType |> (lambda ct of ColorTypes -> Type*: ct |> match with
+    | ColorTypes.RGBColor -> (Int, Int, Int)
+    | ColorTypes.IntColor -> Int
+    | ColorTypes.StringColor -> String)
+
+# Direct type conversions (primitives -> Color)
+bind abstraction (Int, Int, Int) -> Color which
+  lambda rgb: Color which 
+    | colorType: ColorTypes.RGBColor
+    | value: rgb
+
+bind abstraction Int -> Color which
+  lambda i: Color which
+    | colorType: ColorTypes.IntColor
+    | value: i
+
+bind abstraction String -> Color which
+  lambda s: Color which
+    | colorType: ColorTypes.StringColor
+    | value: s
+
+# Normalize all colors to RGB
+bind abstraction Color -> (Int, Int, Int) which
+  lambda c: c.colorType |> match with
+    | ColorTypes.RGBColor -> c.value as (Int, Int, Int)
+    | ColorTypes.IntColor -> 
+        abstraction i of Int which c.value as Int
+        (i, i, i)
+    | ColorTypes.StringColor ->
+        c.value as String |> match with
+        | "Yellow" -> (255, 255, 0)
+        | "White" -> (255, 255, 255)
+        | "Black" -> (0, 0, 0)
+        | _ -> (128, 128, 128)
+
+# Display color info
+bind abstraction Color -> String which
+  lambda c: c.colorType |> match with
+    | ColorTypes.RGBColor -> 
+        abstraction rgb of (Int, Int, Int) which c.value as (Int, Int, Int)
+        "RGB(" + rgb.0 + ", " + rgb.1 + ", " + rgb.2 + ")"
+    | ColorTypes.IntColor ->
+        "IntColor(" + (c.value as Int |> toString) + ")"
+    | ColorTypes.StringColor ->
+        "StringColor(\"" + (c.value as String) + "\")"
+
+# Closed set of named colors
+abstraction Colors of Set[Color]
+| Red of (255, 0, 0) |>> Color
+| Green of (0, 255, 0) |>> Color
+| Blue of (0, 0, 255) |>> Color
+| Yellow of "Yellow" |>> Color
+| Orange of 255 |>> Color
+
+# Pattern matching on Colors (exhaustive)
+abstraction describeColor of lambda color of Colors -> String:
+  color |> match with
+  | Colors.Red -> "The color of passion"
+  | Colors.Green -> "The color of nature"
+  | Colors.Blue -> "The color of the sky"
+  | Colors.Yellow -> "The color of sunshine"
+  | Colors.Orange -> "The color of autumn"
+
+# Type-safe color blending
+abstraction blendColors of lambda c1 of Color, c2 of Color -> Color
+requires lambda (c1, c2): 
+  c1.colorType == ColorTypes.RGBColor && c2.colorType == ColorTypes.RGBColor
+ensures lambda result:
+  result.colorType == ColorTypes.RGBColor:
+  abstraction rgb1 of (Int, Int, Int) which c1.value as (Int, Int, Int)
+  abstraction rgb2 of (Int, Int, Int) which c2.value as (Int, Int, Int)
+  ((rgb1.0 + rgb2.0) / 2, (rgb1.1 + rgb2.1) / 2, (rgb1.2 + rgb2.2) / 2) |>> Color
+
+# Usage examples - now using bindings instead of named functions
+abstraction myRed of Color which Colors.Red
+abstraction customPurple of Color which (128, 0, 128) |>> Color
+abstraction gray of Color which 128 |>> Color
+
+# Pipeline usage with automatic conversions
+abstraction blendedColor of Color which Colors.Red, Colors.Blue |> blendColors
+abstraction colorDescription of String which Colors.Yellow |> describeColor
+abstraction rgbValue of (Int, Int, Int) which customPurple |>> (Int, Int, Int)  # Auto-convert via binding
+abstraction colorInfo of String which myRed |>> String  # Auto-convert to string representation

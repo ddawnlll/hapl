@@ -1,0 +1,288 @@
+make: Entering directory '/home/dresden/src/hapl/compiler'
+container runtime: /usr/bin/docker
+Building container image...
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.26kB done
+#1 DONE 0.0s
+
+#2 resolve image config for docker-image://docker.io/docker/dockerfile:1.5
+#2 DONE 0.3s
+
+#3 docker-image://docker.io/docker/dockerfile:1.5@sha256:39b85bbfa7536a5feceb7372a0817649ecb2724562a38360f4d6a7782a409b14
+#3 resolve docker.io/docker/dockerfile:1.5@sha256:39b85bbfa7536a5feceb7372a0817649ecb2724562a38360f4d6a7782a409b14 0.0s done
+#3 CACHED
+
+#4 [internal] load .dockerignore
+#4 transferring context: 59B done
+#4 DONE 0.0s
+
+#5 [internal] load metadata for docker.io/ocaml/opam:debian-12-ocaml-5.1
+#5 DONE 0.2s
+
+#6 [internal] load build context
+#6 DONE 0.0s
+
+#7 [internal] settings cache mount permissions
+#7 DONE 0.0s
+
+#8 [stage-0  1/21] FROM docker.io/ocaml/opam:debian-12-ocaml-5.1@sha256:49bd0a55fe5171be70b42ad85a53c42f34f3060c8239c1aec14d28ef4885c122
+#8 resolve docker.io/ocaml/opam:debian-12-ocaml-5.1@sha256:49bd0a55fe5171be70b42ad85a53c42f34f3060c8239c1aec14d28ef4885c122 0.0s done
+#8 DONE 0.1s
+
+#6 [internal] load build context
+#6 transferring context: 7.75kB 0.0s done
+#6 DONE 0.0s
+
+#9 [stage-0 17/21] COPY --chown=opam:opam lib/gen_bindings/dune lib/gen_bindings/
+#9 CACHED
+
+#10 [stage-0 18/21] RUN --mount=type=cache,target=/home/opam/.opam/download-cache,sharing=locked,uid=1000,gid=1000     --mount=type=cache,target=/home/opam/.cache/dune,sharing=shared,uid=1000,gid=1000     opam update -y &&     opam install -y . --deps-only --with-test
+#10 CACHED
+
+#11 [stage-0  5/21] COPY --chown=opam:opam dune-project haplc.opam ./
+#11 CACHED
+
+#12 [stage-0  2/21] WORKDIR /home/opam/app
+#12 CACHED
+
+#13 [stage-0  3/21] RUN apt-get update && apt-get install -y wget xz-utils &&     wget -q https://ziglang.org/download/0.15.1/zig-x86_64-linux-0.15.1.tar.xz -O /tmp/zig.tar.xz &&     tar -xf /tmp/zig.tar.xz -C /opt &&     ln -s /opt/zig-x86_64-linux-0.15.1/zig /usr/local/bin/zig &&     rm /tmp/zig.tar.xz &&     apt-get clean && rm -rf /var/lib/apt/lists/*
+#13 CACHED
+
+#14 [stage-0 15/21] COPY --chown=opam:opam test/codegen/lib/dune test/codegen/lib/
+#14 CACHED
+
+#15 [stage-0  4/21] RUN opam-sandbox-disable
+#15 CACHED
+
+#16 [stage-0 10/21] COPY --chown=opam:opam test/haplc/lib/dune test/haplc/lib/
+#16 CACHED
+
+#17 [stage-0 16/21] COPY --chown=opam:opam lib/parser/dune lib/parser/
+#17 CACHED
+
+#18 [stage-0  9/21] COPY --chown=opam:opam test/preprocessor/bin/dune test/preprocessor/bin/
+#18 CACHED
+
+#19 [stage-0  7/21] COPY --chown=opam:opam bin/dune bin/
+#19 CACHED
+
+#20 [stage-0  6/21] COPY --chown=opam:opam lib/dune lib/
+#20 CACHED
+
+#21 [stage-0  8/21] COPY --chown=opam:opam test/preprocessor/lib/dune test/preprocessor/lib/
+#21 CACHED
+
+#22 [stage-0 11/21] COPY --chown=opam:opam test/lexer/lib/dune test/lexer/lib/
+#22 CACHED
+
+#23 [stage-0 13/21] COPY --chown=opam:opam test/parser/lib/dune test/parser/lib/
+#23 CACHED
+
+#24 [stage-0 14/21] COPY --chown=opam:opam test/parser/bin/dune test/parser/bin/
+#24 CACHED
+
+#25 [stage-0 12/21] COPY --chown=opam:opam test/lexer/bin/dune test/lexer/bin/
+#25 CACHED
+
+#7 [internal] settings cache mount permissions
+#7 CACHED
+
+#26 [stage-0 19/21] COPY --chown=opam:opam . .
+#26 CACHED
+
+#27 [stage-0 20/21] RUN --mount=type=cache,target=/home/opam/.cache/dune,sharing=shared,uid=1000,gid=1000     opam exec -- dune build
+#27 0.711 File "lib/parser/parser.mly", line 139, characters 7-19:
+#27 0.711 Warning: the token AMPERSAND_EQ is unused.
+#27 0.711 File "lib/parser/parser.mly", line 132, characters 7-20:
+#27 0.711 Warning: the token BIDIRECTIONAL is unused.
+#27 0.711 File "lib/parser/parser.mly", line 139, characters 20-28:
+#27 0.711 Warning: the token CARET_EQ is unused.
+#27 0.711 File "lib/parser/parser.mly", line 146, characters 24-33:
+#27 0.711 Warning: the token FAT_ARROW is unused.
+#27 0.711 File "lib/parser/parser.mly", line 142, characters 39-45:
+#27 0.711 Warning: the token LBRACE is unused.
+#27 0.711 File "lib/parser/parser.mly", line 139, characters 38-47:
+#27 0.711 Warning: the token LSHIFT_EQ is unused.
+#27 0.711 File "lib/parser/parser.mly", line 101, characters 7-13:
+#27 0.711 Warning: the token MODULE is unused.
+#27 0.711 File "lib/parser/parser.mly", line 139, characters 58-65:
+#27 0.711 Warning: the token PIPE_EQ is unused.
+#27 0.711 File "lib/parser/parser.mly", line 142, characters 46-52:
+#27 0.711 Warning: the token RBRACE is unused.
+#27 0.711 File "lib/parser/parser.mly", line 139, characters 48-57:
+#27 0.711 Warning: the token RSHIFT_EQ is unused.
+#27 0.711 File "lib/parser/parser.mly", line 124, characters 23-28:
+#27 0.711 Warning: the token TILDE is unused.
+#27 0.711 File "lib/parser/parser.mly", line 139, characters 29-37:
+#27 0.711 Warning: the token TILDE_EQ is unused.
+#27 0.711 File "lib/parser/parser.mly", line 97, characters 38-42:
+#27 0.711 Warning: the token WITH is unused.
+#27 0.711 File "lib/parser/parser.mly", line 343, characters 0-9:
+#27 0.711 Warning: symbol bidir_arm is unreachable from any of the start symbol(s).
+#27 0.711 File "lib/parser/parser.mly", line 387, characters 0-20:
+#27 0.711 Warning: symbol function_abstraction is unreachable from any of the start symbol(s).
+#27 0.711 File "lib/parser/parser.mly", line 371, characters 0-18:
+#27 0.711 Warning: symbol lambda_abstraction is unreachable from any of the start symbol(s).
+#27 0.711 File "lib/parser/parser.mly", line 401, characters 0-10:
+#27 0.711 Warning: symbol param_list is unreachable from any of the start symbol(s).
+#27 0.711 File "lib/parser/parser.mly", line 320, characters 0-11:
+#27 0.711 Warning: symbol set_element is unreachable from any of the start symbol(s).
+#27 0.712 File "lib/parser/zig/parser.mly", line 20, characters 54-57:
+#27 0.712 Warning: the token ASM is unused.
+#27 0.712 File "lib/parser/zig/parser.mly", line 20, characters 58-63:
+#27 0.712 Warning: the token ASYNC is unused.
+#27 0.712 File "lib/parser/zig/parser.mly", line 65, characters 33-35:
+#27 0.712 Warning: the token AT is unused.
+#27 0.712 File "lib/parser/zig/parser.mly", line 20, characters 64-69:
+#27 0.712 Warning: the token AWAIT is unused.
+#27 0.712 File "lib/parser/zig/parser.mly", line 21, characters 13-21:
+#27 0.712 Warning: the token CALLCONV is unused.
+#27 0.712 File "lib/parser/zig/parser.mly", line 23, characters 24-35:
+#27 0.712 Warning: the token LINKSECTION is unused.
+#27 0.712 File "lib/parser/zig/parser.mly", line 60, characters 47-61:
+#27 0.712 Warning: the token LSHIFT_PIPE_EQ is unused.
+#27 0.712 File "lib/parser/zig/parser.mly", line 59, characters 23-39:
+#27 0.712 Warning: the token MINUS_PERCENT_EQ is unused.
+#27 0.712 File "lib/parser/zig/parser.mly", line 60, characters 20-33:
+#27 0.712 Warning: the token MINUS_PIPE_EQ is unused.
+#27 0.712 File "lib/parser/zig/parser.mly", line 24, characters 39-45:
+#27 0.712 Warning: the token OPAQUE is unused.
+#27 0.712 File "lib/parser/zig/parser.mly", line 59, characters 7-22:
+#27 0.712 Warning: the token PLUS_PERCENT_EQ is unused.
+#27 0.712 File "lib/parser/zig/parser.mly", line 60, characters 7-19:
+#27 0.712 Warning: the token PLUS_PIPE_EQ is unused.
+#27 0.712 File "lib/parser/zig/parser.mly", line 46, characters 7-16:
+#27 0.712 Warning: the token PLUS_PLUS is unused.
+#27 0.712 File "lib/parser/zig/parser.mly", line 25, characters 18-24:
+#27 0.712 Warning: the token RESUME is unused.
+#27 0.712 File "lib/parser/zig/parser.mly", line 59, characters 40-55:
+#27 0.712 Warning: the token STAR_PERCENT_EQ is unused.
+#27 0.712 File "lib/parser/zig/parser.mly", line 60, characters 34-46:
+#27 0.712 Warning: the token STAR_PIPE_EQ is unused.
+#27 0.712 File "lib/parser/zig/parser.mly", line 26, characters 56-70:
+#27 0.712 Warning: the token USINGNAMESPACE is unused.
+#27 1.081 File "lib/parser/parser.mly", line 161, characters 0-9:
+#27 1.081 Warning: the precedence level assigned to BIDIRECTIONAL is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 160, characters 0-6:
+#27 1.081 Warning: the precedence level assigned to EQ is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 160, characters 0-6:
+#27 1.081 Warning: the precedence level assigned to EQ_MINUS is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 160, characters 0-6:
+#27 1.081 Warning: the precedence level assigned to EQ_PERCENT is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 160, characters 0-6:
+#27 1.081 Warning: the precedence level assigned to EQ_PLUS is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 160, characters 0-6:
+#27 1.081 Warning: the precedence level assigned to EQ_SLASH is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 160, characters 0-6:
+#27 1.081 Warning: the precedence level assigned to EQ_STAR is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 160, characters 0-6:
+#27 1.081 Warning: the precedence level assigned to MINUS_EQ is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 169, characters 0-9:
+#27 1.081 Warning: the precedence level assigned to NOT is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 160, characters 0-6:
+#27 1.081 Warning: the precedence level assigned to PERCENT_EQ is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 162, characters 0-5:
+#27 1.081 Warning: the precedence level assigned to PIPE_CONVERT is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 162, characters 0-5:
+#27 1.081 Warning: the precedence level assigned to PIPE_CONVERT_LEFT is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 162, characters 0-5:
+#27 1.081 Warning: the precedence level assigned to PIPE_ENHANCE is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 162, characters 0-5:
+#27 1.081 Warning: the precedence level assigned to PIPE_ENHANCE_LEFT is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 162, characters 0-5:
+#27 1.081 Warning: the precedence level assigned to PIPE_LEFT is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 162, characters 0-5:
+#27 1.081 Warning: the precedence level assigned to PIPE_MUTATE is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 162, characters 0-5:
+#27 1.081 Warning: the precedence level assigned to PIPE_MUTATE_LEFT is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 162, characters 0-5:
+#27 1.081 Warning: the precedence level assigned to PIPE_PRESERVE is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 162, characters 0-5:
+#27 1.081 Warning: the precedence level assigned to PIPE_PRESERVE_LEFT is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 162, characters 0-5:
+#27 1.081 Warning: the precedence level assigned to PIPE_RIGHT is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 160, characters 0-6:
+#27 1.081 Warning: the precedence level assigned to PLUS_EQ is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 160, characters 0-6:
+#27 1.081 Warning: the precedence level assigned to SLASH_EQ is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 160, characters 0-6:
+#27 1.081 Warning: the precedence level assigned to STAR_EQ is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 170, characters 0-5:
+#27 1.081 Warning: the precedence level assigned to TILDE is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 169, characters 0-9:
+#27 1.081 Warning: the precedence level assigned to UMINUS is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 169, characters 0-9:
+#27 1.081 Warning: the precedence level assigned to UPLUS is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 693, characters 31-37:
+#27 1.081 Warning: this %prec declaration is never useful.
+#27 1.081 File "lib/parser/parser.mly", line 694, characters 30-35:
+#27 1.081 Warning: this %prec declaration is never useful.
+#27 1.081 Warning: 76 states have shift/reduce conflicts.
+#27 1.081 Warning: 4 states have reduce/reduce conflicts.
+#27 1.081 File "lib/parser/parser.mly", line 209, characters 3-3:
+#27 1.081 File "<standard.mly>", line 227, characters 2-7:
+#27 1.081 Error: do not know how to resolve a reduce/reduce conflict
+#27 1.081 between the following two productions:
+#27 1.081 newlines ->
+#27 1.081 nonempty_list(set_element_full) -> set_element_full
+#27 1.081 Warning: 160 shift/reduce conflicts were arbitrarily resolved.
+#27 1.081 Warning: 75 reduce/reduce conflicts were arbitrarily resolved.
+#27 1.089 File "lib/parser/zig/parser.mly", line 78, characters 0-6:
+#27 1.089 Warning: the precedence level assigned to AMPERSAND_EQ is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 86, characters 0-6:
+#27 1.089 Warning: the precedence level assigned to BANG is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 78, characters 0-6:
+#27 1.089 Warning: the precedence level assigned to CARET_EQ is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 78, characters 0-6:
+#27 1.089 Warning: the precedence level assigned to EQ is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 81, characters 0-5:
+#27 1.089 Warning: the precedence level assigned to EQEQ is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 82, characters 0-5:
+#27 1.089 Warning: the precedence level assigned to GE is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 82, characters 0-5:
+#27 1.089 Warning: the precedence level assigned to GT is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 82, characters 0-5:
+#27 1.089 Warning: the precedence level assigned to LE is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 78, characters 0-6:
+#27 1.089 Warning: the precedence level assigned to LSHIFT_EQ is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 82, characters 0-5:
+#27 1.089 Warning: the precedence level assigned to LT is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 78, characters 0-6:
+#27 1.089 Warning: the precedence level assigned to MINUS_EQ is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 81, characters 0-5:
+#27 1.089 Warning: the precedence level assigned to NE is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 78, characters 0-6:
+#27 1.089 Warning: the precedence level assigned to PERCENT_EQ is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 78, characters 0-6:
+#27 1.089 Warning: the precedence level assigned to PIPE_EQ is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 78, characters 0-6:
+#27 1.089 Warning: the precedence level assigned to PLUS_EQ is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 78, characters 0-6:
+#27 1.089 Warning: the precedence level assigned to RSHIFT_EQ is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 78, characters 0-6:
+#27 1.089 Warning: the precedence level assigned to SLASH_EQ is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 78, characters 0-6:
+#27 1.089 Warning: the precedence level assigned to STAR_EQ is never useful.
+#27 1.089 File "lib/parser/zig/parser.mly", line 86, characters 0-6:
+#27 1.089 Warning: the precedence level assigned to TILDE is never useful.
+#27 1.089 Warning: 32 states have shift/reduce conflicts.
+#27 1.089 Warning: 71 shift/reduce conflicts were arbitrarily resolved.
+#27 ERROR: process "/bin/sh -c opam exec -- dune build" did not complete successfully: exit code: 1
+------
+ > [stage-0 20/21] RUN --mount=type=cache,target=/home/opam/.cache/dune,sharing=shared,uid=1000,gid=1000     opam exec -- dune build:
+1.089 File "lib/parser/zig/parser.mly", line 78, characters 0-6:
+1.089 Warning: the precedence level assigned to RSHIFT_EQ is never useful.
+1.089 File "lib/parser/zig/parser.mly", line 78, characters 0-6:
+1.089 Warning: the precedence level assigned to SLASH_EQ is never useful.
+1.089 File "lib/parser/zig/parser.mly", line 78, characters 0-6:
+1.089 Warning: the precedence level assigned to STAR_EQ is never useful.
+1.089 File "lib/parser/zig/parser.mly", line 86, characters 0-6:
+1.089 Warning: the precedence level assigned to TILDE is never useful.
+1.089 Warning: 32 states have shift/reduce conflicts.
+1.089 Warning: 71 shift/reduce conflicts were arbitrarily resolved.
+------
+ERROR: failed to build: failed to solve: process "/bin/sh -c opam exec -- dune build" did not complete successfully: exit code: 1
+make: *** [Makefile:229: ctr-build] Error 1
+make: Leaving directory '/home/dresden/src/hapl/compiler'

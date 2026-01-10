@@ -53,6 +53,11 @@
     match e.expr_desc with
     | ETypeIdent name | EIdent name -> 
         Some (mk_type_with_loc (get_type_desc_from_ident name) e.expr_loc)
+    | EMemberAccess (obj, field) ->
+        (match expr_to_type obj with
+         | Some { value = TyIdent name; _ } ->
+             Some (mk_type_with_loc (TyIdent (name ^ "." ^ field)) e.expr_loc)
+         | _ -> None)
     | ETuple es ->
         let rec map_types acc = function
           | [] -> Some (List.rev acc)
@@ -196,16 +201,23 @@ top_level_item:
     { TopAbstraction (Some (unloc a).abst_name, a) }  (* Note: simplified - just passing name not doc *)
   | newlines a = abstraction_decl newlines 
     { TopAbstraction (None, a) }
-  (* Public abstraction: pub abstraction ... - already has Public visibility by default *)
   | newlines PUB a = abstraction_decl newlines
     { TopAbstraction (None, a) }
   | DOC_COMMENT newlines t = type_decl newlines 
     { TopType (Some (unloc t).td_name, t) }  (* Note: simplified *)
   | newlines t = type_decl newlines 
     { TopType (None, t) }
+  | newlines BIND ABSTRACTION ty1 = type_expr BIDIRECTIONAL ty2 = type_expr WHICH newlines body = bidir_transform newlines
+    { let ad = mk_abstraction "" (AbstBidirectional (ty1, ty2, body)) in
+      TopAbstraction (None, loc $startpos $endpos ad) }
+  | newlines BIND ABSTRACTION ty1 = type_expr ARROW ty2 = type_expr WHICH newlines body = expr newlines
+    { (* Handle unidirectional conversion binding as a special abstraction *)
+      let ad = mk_abstraction "" (AbstLambda ([], Some ty2, body, [], [])) in (* Simplified *)
+      TopAbstraction (None, loc $startpos $endpos ad) }
+  | newlines BIND p = pattern ty = option(preceded(COLON, type_expr)) EQ e = expr newlines
+    { TopBind (p, ty, e) }
   | newlines s = stmt newlines 
     { TopStmt s }
-  (* Simple import: from "lib/math_util" use add *)
   | newlines FROM path = STRING USE fn = IDENT newlines
     { TopImport { imp_kind = ImpFrom (path, fn); imp_items = None } }
   ;
@@ -256,6 +268,8 @@ abstraction_decl:
 
 (* Regular abstraction RHS - requires implementation/body *)
 abstraction_rhs:
+  | ty1 = type_expr_no_pipe BIDIRECTIONAL ty2 = type_expr WHICH newlines body = bidir_transform
+    { AbstBidirectional (ty1, ty2, body) }
   (* Expression-based abstraction: Math.add(10, 5) or Mod.func(...) *)
   | obj = TYPE_IDENT DOT member = any_ident LPAREN args = separated_list(COMMA, expr) RPAREN
     { let obj_expr = mk_expr (ETypeIdent obj) $startpos(obj) $endpos(obj) in
@@ -324,26 +338,22 @@ set_elements_tail:
   ;
 
 set_element_body:
-  | name = any_ident v = option(set_element_value)
+  | name = any_ident ty_opt = option(preceded(OF, type_expr)) val_opt = option(preceded(WHICH, expr))
     { 
-      let (ty, value) = match v with
-        | Some (t, v) -> (t, v)
-        | None -> (None, None)
-      in
-      { se_name = name; se_type = ty; se_value = value } 
+      { se_name = name; se_type = ty_opt; se_value = val_opt } 
     }
+  (* Backward compatibility for | name which expr *)
+  | name = any_ident WHICH e = expr
+    {
+      match expr_to_type e with
+      | Some t -> { se_name = name; se_type = Some t; se_value = None }
+      | None -> { se_name = name; se_type = None; se_value = Some e }
+    }
+  ;
 
 set_element: (* Kept for reference or other uses if any *)
   | PIPE body = set_element_body { body }
   ;
-
-set_element_value:
-  | WHICH e = expr 
-    { 
-      match expr_to_type e with
-      | Some t -> (Some t, None)
-      | None -> (None, Some e)
-    }
 external_abstraction_rhs:
   | FUNCTION params = function_params ret = option(preceded(ARROW, type_expr))
     { AbstExternalFn { ext_params = params; ext_return_type = ret } }
@@ -356,9 +366,11 @@ external_abstraction_rhs:
   ;
 
 
-bidir_arm:
-  | ARROW EQ e = primary_expr { e }
-  | ARROW_LEFT EQ e = primary_expr { e }
+bidir_transform:
+  | newlines any_pipe ARROW COLON e1 = expr newlines any_pipe ARROW_LEFT COLON e2 = expr
+    { { bt_forward = e1; bt_backward = e2 } }
+  | newlines any_pipe ARROW EQ e1 = expr newlines any_pipe ARROW_LEFT EQ e2 = expr
+    { { bt_forward = e1; bt_backward = e2 } }
   ;
 
 implements_clause:
@@ -535,6 +547,8 @@ type_primary:
     { loc $startpos $endpos (TySet (mk_type TyAny $startpos $endpos, SetClosed)) }
   | CLOSED SET LBRACKET t = type_expr RBRACKET
     { loc $startpos $endpos (TySet (t, SetClosed)) }
+  | MATCH e = expr COLON newlines arms = list(preceded(any_pipe, set_element_body))
+    { loc $startpos $endpos (TyMatch (e, arms)) }
   | OPEN SET LBRACKET t = type_expr RBRACKET
     { loc $startpos $endpos (TySet (t, SetOpen)) }
   ;
@@ -542,8 +556,11 @@ type_primary:
 (* Helper for looking up type identifiers *)
 (* We do this in the semantic action to avoid exploding the token list *)
 type_primary_ident:
-  | name = TYPE_IDENT 
-    { mk_type_from_ident name $startpos $endpos }
+  | name = any_ident { mk_type_from_ident name $startpos $endpos }
+  | name = any_ident DOT sub = type_primary_ident 
+    { let full_name = name ^ "." ^ (match sub.value with TyIdent n -> n | _ -> "") in
+      mk_type (TyIdent full_name) $startpos $endpos }
+;
 
 (* ═══════════════════════════════════════════════════════════════════════════ *)
 (* Statements                                                                  *)
@@ -723,6 +740,8 @@ postfix_expr:
     { mk_expr (ESubscript (e, idx)) $startpos $endpos }
   | e = postfix_expr PIPE_ENHANCE name = TYPE_IDENT
     { mk_expr (EUnitLiteral (e, name)) $startpos $endpos }
+  | e = postfix_expr WHICH fields = struct_init
+    { mk_expr (EStructInit (e, fields)) $startpos $endpos }
   | e = postfix_expr DOT_STAR
     { mk_expr (EUnop (OpDeref, e)) $startpos $endpos }
   | e = primary_expr { e }

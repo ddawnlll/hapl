@@ -6,16 +6,20 @@ Set abstractions unify enums, ADTs, and symbolic constants under one abstraction
 
 ```hapl
 # Set (Union) of ColorTypes
-abstraction Color of Set which absorbs constructor
-| RGBColor which (Int, Int, Int)
-| IntColor which Int
-| StringColor which String
+abstraction ColorTypes of Set[Type]
+| RGBColor of (Int, Int, Int)  # Define variant with type
+| IntColor of Int              # 'of' specifies the underlying type
+| StringColor of String
 
-# Closed set of colors (exhaustive matching required)
-abstraction Colors of closed Set[Color] which absorbs constructor
-| Red which (255, 0, 0) |>> Color.RGBColor |>> Color
-| Green which (0, 255, 0) |>> Color.RGBColor |>> Color
-| Blue which (0, 0, 255) |>> Color.RGBColor |>> Color
+# Sets can also define elements with fixed values
+abstraction PrimaryColors of Set[Color]
+| Red which (255, 0, 0)        # 'which' specifies the value
+| Green which (0, 255, 0)
+| Blue which (0, 0, 255)
+
+# You can combine both for precise control
+abstraction NamedColor of Set[Color]
+| Crimson of (Int, Int, Int) which (220, 20, 60)
 ```
 
 ## Set Types
@@ -53,9 +57,32 @@ match color:
 
 For closed Sets, the match must cover all elements (exhaustive).
 
+## Bidirectional Transforms
+
+Sets often need to convert to and from other types. HAPL supports bidirectional transforms:
+
+```hapl
+bind abstraction (Int, Int, Int) <-> Color.RGBColor which
+  | ->: lambda rgb: Color.RGBColor(rgb)
+  | <-: lambda color: color.value
+```
+
+## Dependent Match Types
+
+Sets can define elements whose type depends on another field:
+
+```hapl
+abstraction Color of Type which
+| colorType: ColorTypes
+| value: match Self.colorType:
+    | RGBColor -> (Int, Int, Int)
+    | IntColor -> Int
+    | StringColor -> String
+```
+
 ## Lowering to Zig
 
-Set abstractions lower to Zig enums:
+Set abstractions lower to Zig enums or tagged unions depending on their complexity:
 
 ```zig
 const Colors = enum { Red, Green, Blue };

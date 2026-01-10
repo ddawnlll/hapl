@@ -78,6 +78,7 @@ and type_expr_desc =
   | TyTuple of type_expr list                   (** Tuple type: (T1, T2) *)
   | TySemanticType of string
   | TySet of type_expr * set_modifier           (** Set[T]: closed/open set of abstractions *)
+  | TyMatch of expr * set_element list          (** Dependent type matching *)
 
 (** Set openness modifier *)
 and set_modifier = CSetClosed | CSetOpen

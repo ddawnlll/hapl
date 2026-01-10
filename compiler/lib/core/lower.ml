@@ -152,6 +152,9 @@ let rec lower_type_expr (te : Core.type_expr) : H.hir_type =
   | Core.TySet (_, _) ->
       (* Set types lower to enum for now, actual enum generation happens at decl level *)
       H.HirI32  (* Placeholder: enums are represented as integers *)
+  | Core.TyMatch (_, _) ->
+      (* Dependent match types lower to anytype for now *)
+      H.HirAnytype
 
 and lower_type_name name =
   match String.lowercase_ascii name with

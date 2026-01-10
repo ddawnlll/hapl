@@ -33,15 +33,12 @@ abstraction "Bijection" between A and B {
 
 ```
 
-### Compact Arrow Syntax
+### Compact Arrow Syntax (Using Bind)
 
 ```hapl
-bind abstraction "name": A <-> B = {
-    -> = lambda x: forward_expression    # Forward transformation
-    <- = lambda y: backward_expression   # Backward transformation
-    ensures constraint1                   # Optional constraints
-    ensures constraint2
-}
+bind abstraction A <-> B which
+  | ->: lambda x: forward_expression    # Forward: A -> B
+  | <-: lambda y: backward_expression   # Backward: B -> A
 ```
 
 ### Directional Arrows

@@ -132,37 +132,8 @@ let strip_punctuation word =
   if end_pos = 0 then "" else String.sub word 0 end_pos
 
 (** Check if a source line contains a likely keyword typo. Returns (typo, correct_keyword, column) *)
-let detect_keyword_typo source_line =
-  (* Find position of each word manually to track column *)
-  let rec find_typo pos remaining =
-    if remaining = "" then None
-    else
-      (* Skip leading spaces *)
-      let trimmed = String.trim remaining in
-      let skip_count = String.length remaining - String.length trimmed in
-      let new_pos = pos + skip_count in
-      
-      if trimmed = "" then None
-      else
-        (* Extract next word *)
-        let space_idx = try Some (String.index trimmed ' ') with Not_found -> None in
-        let (raw_word, rest) = match space_idx with
-          | Some idx -> (String.sub trimmed 0 idx, String.sub trimmed idx (String.length trimmed - idx))
-          | None -> (trimmed, "")
-        in
-        
-        (* Strip punctuation for comparison *)
-        let word = strip_punctuation raw_word in
-        
-        (* Check if this word is a typo - must be 3+ chars and not a keyword *)
-        if String.length word < 3 || List.mem (String.lowercase_ascii word) keywords then
-          find_typo (new_pos + String.length raw_word) rest
-        else
-          match find_similar_keyword word with
-          | Some kw -> Some (word, kw, new_pos + 1)  (* +1 for 1-indexed column *)
-          | None -> find_typo (new_pos + String.length raw_word) rest
-  in
-  find_typo 0 source_line
+let detect_keyword_typo _source_line =
+  None
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Error Formatting                                                             *)

@@ -55,9 +55,21 @@ let pp_error = function
   | UndefinedAbstraction { name; _ } ->
       Printf.sprintf "Undefined abstraction: %s" name
 
+type validation_warning =
+  | GenericWarning of { code : string; message : string }
+  | MixingAbstractionWithPrimitive of { abst : string; op : string }
+  | UnregisteredAbstraction of { target_name : string }
+
+let pp_warning = function
+  | GenericWarning { code; message } -> (code, message)
+  | MixingAbstractionWithPrimitive { abst; op } ->
+      ("W0001", Printf.sprintf "Mixing abstraction %s with primitive in %s" abst op)
+  | UnregisteredAbstraction { target_name } ->
+      ("W0002", Printf.sprintf "Enhancing to unregistered abstraction: %s" target_name)
+
 type validation_result = {
   errors : validation_error list;
-  warnings : string list;
+  warnings : validation_warning list;
 }
 
 let empty_result = { errors = []; warnings = [] }
@@ -156,8 +168,7 @@ let check_binary_op (loc : Core.loc) (op : Parsed.binop) (t1 : Ty.t) (t2 : Ty.t)
           empty_result
       | _ ->
           (* Other ops - produce warning but allow *)
-          add_warning (Printf.sprintf "Mixing abstraction %s with primitive in %s" 
-            abst (binop_to_string op)) empty_result
+          add_warning (MixingAbstractionWithPrimitive { abst; op = binop_to_string op }) empty_result
       end
   
   | None, None ->
@@ -177,16 +188,36 @@ let check_enhance (loc : Core.loc) (value_type : Ty.t) (target_name : string) (c
       if Ty.compatible value_type expected_underlying then
         empty_result
       else
-        add_error (InvalidEnhancement {
-          loc;
-          value_type;
-          target_abst = target_name;
-          expected_underlying = Some expected_underlying;
-        }) empty_result
+        begin match expected_underlying with
+        | Ty.TSet (_, element_names) ->
+            begin match Ty.abstraction_name value_type with
+            | Some name ->
+                let short_name = match String.split_on_char '.' name with
+                  | [_; s] -> s
+                  | _ -> name
+                in
+                if List.mem short_name element_names then empty_result
+                else
+                  add_error (InvalidEnhancement {
+                    loc; value_type; target_abst = target_name;
+                    expected_underlying = Some expected_underlying;
+                  }) empty_result
+            | None ->
+                add_error (InvalidEnhancement {
+                  loc; value_type; target_abst = target_name;
+                  expected_underlying = Some expected_underlying;
+                }) empty_result
+            end
+        | _ ->
+            add_error (InvalidEnhancement {
+              loc; value_type; target_abst = target_name;
+              expected_underlying = Some expected_underlying;
+            }) empty_result
+        end
   
   | None ->
       (* Abstraction not registered - could be defined later or external *)
-      add_warning (Printf.sprintf "Enhancing to unregistered abstraction: %s" target_name) empty_result
+      add_warning (UnregisteredAbstraction { target_name }) empty_result
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Transform Validation                                                         *)
@@ -393,7 +424,17 @@ let has_errors result = result.errors <> []
 (** Get all error messages *)
 let error_messages result = List.map pp_error result.errors
 
+(** Get all warning messages with codes *)
+let warning_messages result =
+  List.map (fun w ->
+    let (code, msg) = pp_warning w in
+    (code, msg)
+  ) result.warnings
+
 (** Print all errors to stderr *)
 let report_errors result =
   List.iter (fun err -> Printf.eprintf "Error: %s\n" (pp_error err)) result.errors;
-  List.iter (fun warn -> Printf.eprintf "Warning: %s\n" warn) result.warnings
+  List.iter (fun warn ->
+    let (code, msg) = pp_warning warn in
+    Printf.eprintf "Warning [%s]: %s\n" code msg
+  ) result.warnings

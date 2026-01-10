@@ -835,7 +835,13 @@ let compile config filename source =
   
   (* Report warnings using step_warning *)
   if Analyze.warning_count analysis > 0 then begin
-    List.iter (fun w -> step_warning ~quiet w) analysis.validation_warnings
+    List.iter (fun w -> 
+      let (code, msg) = Haplc_core.Validate.pp_warning w in
+      step_warning ~quiet (Printf.sprintf "[%s] %s" code msg)
+    ) analysis.validation_warnings;
+    List.iter (fun (w : Haplc_core.Typecheck.type_error) ->
+      step_warning ~quiet (Printf.sprintf "[%s] %s" w.error_code w.message)
+    ) analysis.type_check_result.warnings
   end;
 
   (* Step 4: Optimization (if enabled) *)

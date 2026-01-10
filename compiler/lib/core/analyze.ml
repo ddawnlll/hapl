@@ -12,7 +12,7 @@ module Ctx = Sem_ty.Context
 type analysis_result = {
   context : Ctx.t;                              (** Final type context *)
   validation_errors : Validate.validation_error list;
-  validation_warnings : string list;
+  validation_warnings : Validate.validation_warning list;
   type_check_result : Typecheck.check_result;   (** Type compatibility checks *)
   contract_summary : Contract.analysis_summary;
   contract_details : Contract.program_contracts;
@@ -135,7 +135,8 @@ let dump_validation result =
   if result.validation_warnings <> [] then begin
     Printf.printf "=== Validation Warnings ===\n";
     List.iter (fun warn ->
-      Printf.printf "  %s\n" warn
+      let (code, msg) = Validate.pp_warning warn in
+      Printf.printf "  [%s] %s\n" code msg
     ) result.validation_warnings;
     Printf.printf "\n"
   end
@@ -164,7 +165,8 @@ let report_errors result =
     Printf.eprintf "Error: %s\n" (Validate.pp_error err)
   ) result.validation_errors;
   List.iter (fun warn ->
-    Printf.eprintf "Warning: %s\n" warn
+    let (code, msg) = Validate.pp_warning warn in
+    Printf.eprintf "Warning [%s]: %s\n" code msg
   ) result.validation_warnings
 
 (** Get error count *)

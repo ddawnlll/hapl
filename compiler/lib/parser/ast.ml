@@ -120,6 +120,7 @@ and type_expr_desc =
   | TyTuple of type_expr list                   (** Tuple type: (T1, T2) *)
   | TySemanticType of string                    (** Semantic type: @Optional *)
   | TySet of type_expr * set_modifier           (** Set[T]: closed/open set of abstractions *)
+  | TyMatch of expr * set_element list          (** Type matching: match x: | A of T1 | B of T2 *)
 
 (** Set openness: closed requires exhaustive match, open allows extension *)
 and set_modifier = SetClosed | SetOpen
