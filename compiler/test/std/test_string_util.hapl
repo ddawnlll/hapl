@@ -1,0 +1,68 @@
+# test/std/test_string_util.hapl
+# Tests for StringUtil library
+
+from "std/string_util" use char_code_at
+from "std/string_util" use len
+from "std/string_util" use is_upper
+from "std/string_util" use is_lower
+from "std/string_util" use is_digit
+from "std/string_util" use to_lower_char
+from "std/string_util" use to_upper_char
+from "std/string_util" use index_of
+from "std/string_util" use equals
+from "std/string_util" use starts_with
+
+# Test char_code_at
+abstraction test_char_code_at of function() -> Bool:
+    | bind str: String = "Hello"
+    | bind h_code: Int = char_code_at(str, 0)  # Should be 72 (ASCII 'H')
+    | bind e_code: Int = char_code_at(str, 1)  # Should be 101 (ASCII 'e')
+    | return h_code == 72 and e_code == 101
+
+# Test len
+abstraction test_len of function() -> Bool:
+    | bind str: String = "Hello"
+    | return len(str) == 5
+
+# Test character classification
+abstraction test_char_class of function() -> Bool:
+    | bind upper_a: Int = 65  # 'A'
+    | bind lower_a: Int = 97  # 'a'
+    | bind digit_5: Int = 53  # '5'
+    | return is_upper(upper_a) and is_lower(lower_a) and is_digit(digit_5)
+
+# Test character conversion
+abstraction test_char_convert of function() -> Bool:
+    | bind upper_a: Int = 65  # 'A'
+    | bind lower_a: Int = 97  # 'a'
+    | return to_lower_char(upper_a) == 97 and to_upper_char(lower_a) == 65
+
+# Test index_of
+abstraction test_index_of of function() -> Bool:
+    | bind str: String = "Hello World"
+    | bind space_idx: Int = index_of(str, 32)  # Space is ASCII 32
+    | return space_idx == 5
+
+# Test equals
+abstraction test_equals of function() -> Bool:
+    | bind a: String = "Hello"
+    | bind b: String = "Hello"
+    | bind c: String = "World"
+    | return equals(a, b) and (equals(a, c) == false)
+
+# Test starts_with
+abstraction test_starts_with of function() -> Bool:
+    | bind str: String = "Hello World"
+    | return starts_with(str, "Hello") and (starts_with(str, "World") == false)
+
+# Main test runner
+abstraction main of function() -> Void:
+    | if test_char_code_at() then print("char_code_at: PASS") else print("char_code_at: FAIL")
+    | if test_len() then print("len: PASS") else print("len: FAIL")
+    | if test_char_class() then print("char_class: PASS") else print("char_class: FAIL")
+    | if test_char_convert() then print("char_convert: PASS") else print("char_convert: FAIL")
+    | if test_index_of() then print("index_of: PASS") else print("index_of: FAIL")
+    | if test_equals() then print("equals: PASS") else print("equals: FAIL")
+    | if test_starts_with() then print("starts_with: PASS") else print("starts_with: FAIL")
+    | return
+
