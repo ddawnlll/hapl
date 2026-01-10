@@ -13,6 +13,7 @@ type analysis_result = {
   context : Ctx.t;                              (** Final type context *)
   validation_errors : Validate.validation_error list;
   validation_warnings : string list;
+  type_check_result : Typecheck.check_result;   (** Type compatibility checks *)
   contract_summary : Contract.analysis_summary;
   contract_details : Contract.program_contracts;
 }
@@ -20,12 +21,15 @@ type analysis_result = {
 (** Check if analysis succeeded without errors *)
 let is_success result = 
   result.validation_errors = [] &&
+  result.type_check_result.errors = [] &&
   result.contract_summary.invalid = 0
 
 (** Check if analysis has any issues (errors or warnings) *)
 let has_issues result =
   result.validation_errors <> [] ||
   result.validation_warnings <> [] ||
+  result.type_check_result.errors <> [] ||
+  result.type_check_result.warnings <> [] ||
   result.contract_summary.invalid > 0
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
@@ -43,13 +47,17 @@ let analyze (prog : Core.program) : analysis_result =
   (* Step 3: Abstraction validation *)
   let validation = Validate.validate_program ctx type_of prog in
   
-  (* Step 4: Contract analysis *)
+  (* Step 4: Type compatibility checking *)
+  let type_checks = Typecheck.check_program ctx prog in
+  
+  (* Step 5: Contract analysis *)
   let contracts = Contract.analyze_program_contracts ctx prog in
   
   {
     context = ctx;
     validation_errors = validation.errors;
     validation_warnings = validation.warnings;
+    type_check_result = type_checks;
     contract_summary = contracts.summary;
     contract_details = contracts;
   }
@@ -161,11 +169,14 @@ let report_errors result =
 
 (** Get error count *)
 let error_count result = 
-  List.length result.validation_errors + result.contract_summary.invalid
+  List.length result.validation_errors + 
+  List.length result.type_check_result.errors +
+  result.contract_summary.invalid
 
 (** Get warning count *)
 let warning_count result =
-  List.length result.validation_warnings
+  List.length result.validation_warnings +
+  List.length result.type_check_result.warnings
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Summary                                                                      *)
