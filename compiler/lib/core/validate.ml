@@ -319,7 +319,7 @@ let rec validate_stmt ctx types stmt =
   | Core.SBind binding -> validate_expr ctx types binding.bind_rhs
   | Core.SReturn (Some e) -> validate_expr ctx types e
   | Core.SReturn None -> empty_result
-  | Core.SBreak | Core.SContinue -> empty_result
+  | Core.SBreak | Core.SContinue | Core.SEnd -> empty_result
   | Core.SExpr e -> validate_expr ctx types e
   | Core.SLoop { condition; body } ->
       merge_results (validate_expr ctx types condition) (validate_block ctx types body)

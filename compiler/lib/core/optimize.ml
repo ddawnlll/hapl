@@ -305,6 +305,7 @@ let rec fold_stmt stats env (stmt : Core.stmt) : Core.stmt =
     | Core.SReturn None -> Core.SReturn None
     | Core.SBreak -> Core.SBreak
     | Core.SContinue -> Core.SContinue
+    | Core.SEnd -> Core.SEnd
     | Core.SExpr e -> Core.SExpr (fold_expr stats env e)
     | Core.SLoop { condition; body } ->
         Core.SLoop { condition = fold_expr stats env condition; body = fold_block stats env body }
