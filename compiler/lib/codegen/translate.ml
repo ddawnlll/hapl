@@ -22,7 +22,7 @@ let rec translate_type = function
   | H.HirBool -> Z.ZigBool
   | H.HirVoid -> Z.ZigVoid
   | H.HirType -> Z.ZigType
-  | H.HirPtr t -> Z.ZigPointer (translate_type t, Z.PtrSingle)
+  | H.HirPtr (t, is_const, is_vol) -> Z.ZigPointer (translate_type t, Z.PtrSingle, is_const, is_vol)
   | H.HirSlice t -> Z.ZigSlice (translate_type t)
   | H.HirArray (t, n) -> Z.ZigArray (translate_type t, Some n)
   | H.HirOptional t -> Z.ZigOptional (translate_type t)
@@ -102,7 +102,7 @@ let rec translate_expr = function
       Z.ZigIf (translate_expr cond, translate_expr then_e, 
                Option.map translate_expr else_e)
   | H.HirBlock (stmts, result) ->
-      let zig_stmts = List.map translate_stmt stmts in
+      let zig_stmts = translate_stmts stmts in
       let result_expr = Option.map translate_expr result in
       Z.ZigBlock (None, zig_stmts @ 
         (match result_expr with Some e -> [Z.ZigExpr e] | None -> []))
@@ -119,6 +119,14 @@ let rec translate_expr = function
 (* --------------------------------------------------------------------------- *)
 (* Statement Translation                                                       *)
 (* --------------------------------------------------------------------------- *)
+
+(* Filter out HirNop statements from translation *)
+and translate_stmt_opt = function
+  | H.HirNop -> None  (* Filter out no-op statements *)
+  | stmt -> Some (translate_stmt stmt)
+
+and translate_stmts stmts =
+  List.filter_map translate_stmt_opt stmts
 
 and translate_stmt = function
   | H.HirVarDecl { name; typ; init; is_const; is_comptime } ->
@@ -137,19 +145,22 @@ and translate_stmt = function
       Z.ZigBreak (None, Option.map translate_expr expr)
   | H.HirContinue ->
       Z.ZigContinue None
+  | H.HirNop ->
+      (* No-op - emit empty expression statement that will be optimized away *)
+      Z.ZigExpr (Z.ZigLiteral Z.ZigUndefinedLit)
   | H.HirExprStmt e ->
       Z.ZigExpr (translate_expr e)
   | H.HirIfStmt (cond, then_stmts, else_stmts) ->
-      let then_block = Z.ZigBlock (None, List.map translate_stmt then_stmts) in
+      let then_block = Z.ZigBlock (None, translate_stmts then_stmts) in
       let else_block = Option.map (fun stmts -> 
-        Z.ZigBlock (None, List.map translate_stmt stmts)
+        Z.ZigBlock (None, translate_stmts stmts)
       ) else_stmts in
       Z.ZigExpr (Z.ZigIf (translate_expr cond, then_block, else_block))
   | H.HirWhile (cond, body) ->
-      let body_stmts = List.map translate_stmt body in
+      let body_stmts = translate_stmts body in
       Z.ZigWhile (translate_expr cond, body_stmts)
   | H.HirFor (var, iter, body) ->
-      let body_stmts = List.map translate_stmt body in
+      let body_stmts = translate_stmts body in
       (* For ranges like 0..10, emit as ZigFor with start/end *)
       (* For now, simplified: assume iter is HirBuiltin("range", [start; end]) or similar *)
       begin match iter with
@@ -226,7 +237,7 @@ and collect_used_vars_stmt (stmt : H.hir_stmt) : StringSet.t =
   | H.HirVarDecl { init; _ } -> (match init with Some e -> collect_used_vars_expr e | None -> StringSet.empty)
   | H.HirAssign (lhs, rhs) -> StringSet.union (collect_used_vars_expr lhs) (collect_used_vars_expr rhs)
   | H.HirReturn (Some e) -> collect_used_vars_expr e
-  | H.HirReturn None | H.HirBreak None | H.HirContinue -> StringSet.empty
+  | H.HirReturn None | H.HirBreak None | H.HirContinue | H.HirNop -> StringSet.empty
   | H.HirBreak (Some e) -> collect_used_vars_expr e
   | H.HirExprStmt e -> collect_used_vars_expr e
   | H.HirIfStmt (c, then_stmts, else_stmts) ->
@@ -294,7 +305,7 @@ let translate_decl = function
         Z.fn_visibility = translate_visibility visibility;
         Z.fn_params = List.map translate_param params;
         Z.fn_return = translate_type return_type;
-        Z.fn_body = List.map translate_stmt body;
+        Z.fn_body = translate_stmts body;
         Z.fn_is_inline = is_inline;
         Z.fn_is_extern = is_extern;
       }

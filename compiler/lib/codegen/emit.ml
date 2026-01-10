@@ -44,7 +44,11 @@ let rec emit_type = function
   | ZigF16 -> "f16" | ZigF32 -> "f32" | ZigF64 -> "f64" | ZigF80 -> "f80" | ZigF128 -> "f128"
   | ZigUsize -> "usize" | ZigIsize -> "isize"
   | ZigComptime t -> "comptime " ^ emit_type t
-  | ZigPointer (t, kind) -> emit_pointer_kind kind ^ emit_type t
+  | ZigPointer (t, kind, is_const, is_vol) ->
+      emit_pointer_kind kind ^
+      (if is_const then "const " else "") ^
+      (if is_vol then "volatile " else "") ^
+      emit_type t
   | ZigArray (t, Some 0) -> Printf.sprintf "[_]%s" (emit_type t)  (* Inferred length *)
   | ZigArray (t, Some n) -> Printf.sprintf "[%d]%s" n (emit_type t)
   | ZigArray (t, None) -> Printf.sprintf "[]%s" (emit_type t)

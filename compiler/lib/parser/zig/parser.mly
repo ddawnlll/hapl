@@ -287,18 +287,26 @@ slice_type:
   ;
 
 ptr_type:
-  | STAR _mods = list(ptr_modifier) t = suffix_type_expr
-    { ZigPointer (t, PtrSingle) }
-  | LBRACKET STAR _mods = list(ptr_modifier) RBRACKET t = suffix_type_expr
-    { ZigPointer (t, PtrMany) }
+  | STAR mods = list(ptr_modifier) t = suffix_type_expr
+    { 
+      let is_const = List.mem "const" mods in
+      let is_vol = List.mem "volatile" mods in
+      ZigPointer (t, PtrSingle, is_const, is_vol)
+    }
+  | LBRACKET STAR mods = list(ptr_modifier) RBRACKET t = suffix_type_expr
+    { 
+      let is_const = List.mem "const" mods in
+      let is_vol = List.mem "volatile" mods in
+      ZigPointer (t, PtrMany, is_const, is_vol)
+    }
   ;
 
 ptr_modifier:
-  | CONST { () }
-  | VOLATILE { () }
-  | ALLOWZERO { () }
-  | ALIGN LPAREN _e = expr RPAREN { () }
-  | ADDRSPACE LPAREN _e = expr RPAREN { () }
+  | CONST { "const" }
+  | VOLATILE { "volatile" }
+  | ALLOWZERO { "allowzero" }
+  | ALIGN LPAREN _e = expr RPAREN { "align" }
+  | ADDRSPACE LPAREN _e = expr RPAREN { "addrspace" }
   ;
 
 array_type:

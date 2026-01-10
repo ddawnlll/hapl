@@ -29,7 +29,7 @@ type zig_type =
   | ZigU8 | ZigU16 | ZigU32 | ZigU64 | ZigU128 | ZigUsize
   | ZigF16 | ZigF32 | ZigF64 | ZigF80 | ZigF128
   (* Compound *)
-  | ZigPointer of zig_type * pointer_kind
+  | ZigPointer of zig_type * pointer_kind * bool * bool (* type, kind, is_const, is_volatile *)
   | ZigArray of zig_type * int option
   | ZigSlice of zig_type
   | ZigOptional of zig_type
