@@ -114,6 +114,15 @@ let token_to_string = function
   | Parser.USE -> "USE"
   | Parser.PUB -> "PUB"
   | Parser.RUNTIME -> "RUNTIME"
+  | Parser.END -> "END"
+  | Parser.VOLATILE -> "VOLATILE"
+  | Parser.DOT_STAR -> "DOT_STAR"
+  | Parser.SET -> "SET"
+  | Parser.ABSORBS -> "ABSORBS"
+  | Parser.CLOSED -> "CLOSED"
+  | Parser.OPEN -> "OPEN"
+  | Parser.CONSTRUCTOR -> "CONSTRUCTOR"
+  | Parser.VALUE -> "VALUE"
   | Parser.EOF -> "EOF"
 
 (** Tokenize string and print all tokens *)
