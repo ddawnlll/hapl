@@ -107,6 +107,8 @@ let rec lower_type_expr (te : Core.type_expr) : H.hir_type =
       | t :: _ -> lower_type_expr t
       | [] -> H.HirVoid
       end
+  | Core.TyTuple types ->
+      H.HirTuple (List.map lower_type_expr types)
   | Core.TyPointer (t, is_vol) ->
       H.HirPtr (lower_type_expr t, false, is_vol)
   | Core.TyGeneric (base, args) ->
@@ -261,11 +263,9 @@ and lower_repr ?(renames=[]) = function
   | Core.RGrouped inner -> lower_expr ~renames inner
   | Core.RArray elems -> H.HirArrayInit (List.map (lower_expr ~renames) elems)
   | Core.RTuple elems -> 
-      (* Lower tuple as anonymous struct init *)
-      let fields = List.mapi (fun i e -> 
-        (Printf.sprintf "_%d" i, lower_expr ~renames e)
-      ) elems in
-      H.HirStructInit ("", fields)
+      (* Lower tuple as anonymous struct init (Zig tuple literal/anon list literal) *)
+      (* Uses `.{ v1, v2 }` syntax which matches HirArrayInit/ZigArrayInit semantics *)
+      H.HirArrayInit (List.map (lower_expr ~renames) elems)
   | Core.RRange (start, stop, _inclusive) ->
       (* Lower as range builtin call *)
       H.HirBuiltin ("range", [lower_expr ~renames start; lower_expr ~renames stop])

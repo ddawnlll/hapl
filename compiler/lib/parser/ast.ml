@@ -117,6 +117,7 @@ and type_expr_desc =
   | TyForall of type_param list * type_expr     (** forall a, b . a -> b *)
   | TyUnion of type_expr list                   (** Union type: Int | String | Bool *)
   | TyGeneric of type_expr * type_expr list     (** Generic: Option[Int] *)
+  | TyTuple of type_expr list                   (** Tuple type: (T1, T2) *)
   | TySemanticType of string                    (** Semantic type: @Optional *)
   | TySet of type_expr * set_modifier           (** Set[T]: closed/open set of abstractions *)
 

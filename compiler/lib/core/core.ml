@@ -75,6 +75,7 @@ and type_expr_desc =
   | TyForall of type_param list * type_expr
   | TyUnion of type_expr list
   | TyGeneric of type_expr * type_expr list
+  | TyTuple of type_expr list                   (** Tuple type: (T1, T2) *)
   | TySemanticType of string
   | TySet of type_expr * set_modifier           (** Set[T]: closed/open set of abstractions *)
 

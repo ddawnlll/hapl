@@ -49,6 +49,7 @@ let rec lower_type (zty : Z.zig_type) : H.hir_type =
   (* Pointer types *)
   | Z.ZigPointer (inner, _kind, is_const, is_vol) -> H.HirPtr (lower_type inner, is_const, is_vol)
   | Z.ZigSlice inner -> H.HirSlice (lower_type inner)
+  | Z.ZigTuple types -> H.HirTuple (List.map lower_type types)
   
   (* Collection types *)
   | Z.ZigArray (inner, Some size) -> H.HirArray (lower_type inner, size)

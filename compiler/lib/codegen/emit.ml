@@ -54,6 +54,9 @@ let rec emit_type = function
   | ZigArray (t, Some n) -> Printf.sprintf "[%d]%s" n (emit_type t)
   | ZigArray (t, None) -> Printf.sprintf "[]%s" (emit_type t)
   | ZigSlice t -> Printf.sprintf "[]const %s" (emit_type t)
+  | ZigTuple ts ->
+      let types_str = String.concat ", " (List.map emit_type ts) in
+      Printf.sprintf "struct { %s }" types_str
   | ZigOptional t -> "?" ^ emit_type t
   | ZigError t -> "!" ^ emit_type t
   | ZigStruct name -> name

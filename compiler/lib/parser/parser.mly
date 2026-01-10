@@ -451,6 +451,8 @@ type_primary:
   | AT name = TYPE_IDENT
     { loc $startpos $endpos (TySemanticType name) }
   | LPAREN t = type_expr RPAREN { t }
+  | LPAREN t1 = type_expr COMMA t2 = type_expr ts = list(preceded(COMMA, type_expr)) RPAREN
+    { loc $startpos $endpos (TyTuple (t1 :: t2 :: ts)) }
   | CONST t = type_primary { t } (* Allow const prefix, ignore for now/bind to type *)
   (* Set types: Set[T], closed Set[T], open Set[T] *)
   | SET LBRACKET t = type_expr RBRACKET

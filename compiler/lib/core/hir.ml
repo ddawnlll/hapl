@@ -33,6 +33,7 @@ type hir_type =
   | HirPtr of hir_type * bool * bool (* type, is_const, is_volatile *)
   | HirSlice of hir_type
   | HirArray of hir_type * int
+  | HirTuple of hir_type list        (* Tuple type: struct { T1, T2 } *)
   | HirOptional of hir_type
   | HirErrorUnion of hir_type
   | HirFn of hir_type list * hir_type
@@ -285,6 +286,10 @@ let rec type_to_string = function
       "*" ^ type_to_string t
   | HirSlice t -> "[]" ^ type_to_string t
   | HirArray (t, n) -> Printf.sprintf "[%d]%s" n (type_to_string t)
+  | HirTuple ts ->
+      (* Zig tuple: struct { T1, T2 } *)
+      let types_str = String.concat ", " (List.map type_to_string ts) in
+      Printf.sprintf "struct { %s }" types_str
   | HirOptional t -> "?" ^ type_to_string t
   | HirErrorUnion t -> "!" ^ type_to_string t
   | HirFn (params, ret) ->

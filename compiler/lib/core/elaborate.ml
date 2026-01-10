@@ -59,6 +59,7 @@ let rec elaborate_type_expr (ty : Parsed.type_expr) : Core.type_expr =
     | Parsed.TyUnion ts -> Core.TyUnion (List.map elaborate_type_expr ts)
     | Parsed.TyGeneric (t, args) ->
         Core.TyGeneric (elaborate_type_expr t, List.map elaborate_type_expr args)
+    | Parsed.TyTuple ts -> Core.TyTuple (List.map elaborate_type_expr ts)
     | Parsed.TySemanticType s -> Core.TySemanticType s
     | Parsed.TySet (t, modifier) ->
         let core_mod = match modifier with

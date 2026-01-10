@@ -26,6 +26,7 @@ let rec translate_type = function
   | H.HirPtr (t, is_const, is_vol) -> Z.ZigPointer (translate_type t, Z.PtrSingle, is_const, is_vol)
   | H.HirSlice t -> Z.ZigSlice (translate_type t)
   | H.HirArray (t, n) -> Z.ZigArray (translate_type t, Some n)
+  | H.HirTuple ts -> Z.ZigTuple (List.map translate_type ts)
   | H.HirOptional t -> Z.ZigOptional (translate_type t)
   | H.HirErrorUnion t -> Z.ZigError (translate_type t)
   | H.HirFn (params, ret) -> Z.ZigFn (List.map translate_type params, translate_type ret)
