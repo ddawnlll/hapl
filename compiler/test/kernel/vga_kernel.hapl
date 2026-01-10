@@ -15,7 +15,7 @@ abstraction write_volatile of function(addr of Int, val of Int) -> Void:
 abstraction fill_memory of function(base of Int, count of Int, val of Int, step of Int) -> Void:
     | bind i: Int = 0
     | loop i < count function ():
-        | Mem.write_volatile(base + (i * step), val)
+        | write_volatile(base + (i * step), val)
         | bind i = i + 1
     | return
 
@@ -23,8 +23,8 @@ abstraction fill_memory of function(base of Int, count of Int, val of Int, step 
 abstraction vga_putc of function(c of Int, color of Int, x of Int, y of Int) -> Void:
     | bind offset: Int = (y * WIDTH + x) * 2
     | bind addr: Int = VGA_BASE + offset
-    | Mem.write_volatile(addr, c)
-    | Mem.write_volatile(addr + 1, color)
+    | write_volatile(addr, c)
+    | write_volatile(addr + 1, color)
     | return
 
 # String helper functions (inline until module imports work)
@@ -42,8 +42,8 @@ abstraction vga_putstr of function(str of String, x of Int, y of Int) -> Void:
 
 # Clear screen using helper
 abstraction clear_screen of function(color of Int) -> Void:
-    | Mem.fill_memory(VGA_BASE, 2000, 0, 2)
-    | Mem.fill_memory(VGA_BASE + 1, 2000, color, 2)
+    | fill_memory(VGA_BASE, 2000, 0, 2)
+    | fill_memory(VGA_BASE + 1, 2000, color, 2)
     | return
 
 
