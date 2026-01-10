@@ -16,10 +16,17 @@ abstraction vga_putc of function(c of Int, color of Int, x of Int, y of Int) -> 
     | Mem.write_volatile(addr + 1, color)
     | return
 
+# String helper functions (inline for now until imports work)
+abstraction str_len of function(s of String) -> USize:
+    | return s->len
+
+abstraction str_char_at of function(s of String, idx of USize) -> Int:
+    | return (@idx s)
+
 abstraction vga_putstr of function(str of String, x of Int, y of Int) -> Void:
-    | bind i: Int = 0
-    | loop i < str.len function ():  
-        | vga_putc(i |> str.charCodeAt, WHITE_ON_BLACK, x + i, y)
+    | bind i: USize = 0
+    | loop i < str_len(str) function ():  
+        | vga_putc(str_char_at(str, i), WHITE_ON_BLACK, x + i, y)
         | bind i = i + 1 
     | return
 
