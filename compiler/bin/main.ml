@@ -411,6 +411,8 @@ let pp_abstraction_rhs = function
   | Core.CAbstModule path -> Printf.sprintf "Module from \"%s\"" path
   | Core.CAbstZigModule path -> Printf.sprintf "Zigmodule from \"%s\"" path
   | Core.CAbstExpr e -> Printf.sprintf "expr: %s" (pp_core_expr e)
+  | Core.CAbstSet sa ->
+      Printf.sprintf "Set[...] { %s }" (String.concat ", " (List.map (fun (e : Core.set_element) -> e.cse_name) sa.csa_elements))
 
 let pp_top_level = function
   | Core.TopAbstraction (_, ad) ->
@@ -624,6 +626,12 @@ let parse_source ?(verbose=false) filename source =
           | Parser.END -> "END"
           | Parser.VOLATILE -> "VOLATILE"
           | Parser.DOT_STAR -> "DOT_STAR"
+          | Parser.SET -> "SET"
+          | Parser.ABSORBS -> "ABSORBS"
+          | Parser.CLOSED -> "CLOSED"
+          | Parser.OPEN -> "OPEN"
+          | Parser.CONSTRUCTOR -> "CONSTRUCTOR"
+          | Parser.VALUE -> "VALUE"
           | Parser.EOF -> "EOF"
         in
         
@@ -769,6 +777,12 @@ let compile config filename source =
         | Parser.END -> "END"
         | Parser.VOLATILE -> "VOLATILE"
         | Parser.DOT_STAR -> "DOT_STAR"
+        | Parser.SET -> "SET"
+        | Parser.ABSORBS -> "ABSORBS"
+        | Parser.CLOSED -> "CLOSED"
+        | Parser.OPEN -> "OPEN"
+        | Parser.CONSTRUCTOR -> "CONSTRUCTOR"
+        | Parser.VALUE -> "VALUE"
         | Parser.EOF -> "EOF"
       );
       if tok <> Parser.EOF then dump_all ()
