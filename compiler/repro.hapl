@@ -1,0 +1,4 @@
+abstraction test_loop of function() -> Void:
+    | loop i < 10 function
+        | bind i = i + 1
+    | return
