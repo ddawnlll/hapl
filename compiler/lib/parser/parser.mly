@@ -19,6 +19,74 @@
 
   let mk_type desc startpos endpos =
     loc startpos endpos desc
+
+  let mk_type_with_loc desc loc =
+    { loc; value = desc }
+
+  let get_type_desc_from_ident name =
+    match name with
+      (* Standard Integers -> isize/usize *)
+      | "Int" -> TyInt 
+      | "UInt" -> TyUInt
+      (* Fixed-width Signed *)
+      | "Int8" -> TyInt8 | "Int16" -> TyInt16 | "Int32" -> TyInt32 | "Int64" -> TyInt64 | "Int128" -> TyInt128
+      (* Fixed-width Unsigned *)
+      | "UInt8" -> TyUInt8 | "UInt16" -> TyUInt16 | "UInt32" -> TyUInt32 | "UInt64" -> TyUInt64 | "UInt128" -> TyUInt128
+      (* Special Types *)
+      | "Bit" -> TyBit
+      | "UnitInt" -> TyUnitInt
+      | "ImpossibleInt" -> TyImpossibleInt
+      | "ConstInt" | "MetaInt" | "LiteralInt" -> TyComptimeInt
+      (* Floats *)
+      | "Float" -> TyFloat
+      (* Primitive Types *)
+      | "String" -> TyString 
+      | "Bool" -> TyBool
+      | "Any" -> TyAny
+      | "Unit" -> TyUnit
+      | _ -> TyIdent name
+
+  let mk_type_from_ident name startpos endpos =
+    mk_type (get_type_desc_from_ident name) startpos endpos
+
+  let rec expr_to_type (e : Ast.expr) : Ast.type_expr option =
+    match e.expr_desc with
+    | ETypeIdent name | EIdent name -> 
+        Some (mk_type_with_loc (get_type_desc_from_ident name) e.expr_loc)
+    | ETuple es ->
+        let rec map_types acc = function
+          | [] -> Some (List.rev acc)
+          | h :: t -> 
+              (match expr_to_type h with
+               | Some ty -> map_types (ty :: acc) t
+               | None -> None)
+        in
+        (match map_types [] es with
+         | Some ts -> Some (mk_type_with_loc (TyTuple ts) e.expr_loc)
+         | None -> None)
+    | EGrouped e_inner -> expr_to_type e_inner
+    | ECall (target, args) ->
+        (match expr_to_type target with
+         | Some target_ty ->
+             let rec map_types acc = function
+               | [] -> Some (List.rev acc)
+               | h :: t -> (match expr_to_type h with Some ty -> map_types (ty::acc) t | None -> None)
+             in
+             (match map_types [] args with
+              | Some arg_tys -> Some (mk_type_with_loc (TyGeneric (target_ty, arg_tys)) e.expr_loc)
+              | None -> None)
+         | None -> None)
+    | ESubscript (target, idx) ->
+        (match expr_to_type target, expr_to_type idx with
+         | Some target_ty, Some idx_ty ->
+             Some (mk_type_with_loc (TyGeneric (target_ty, [idx_ty])) e.expr_loc)
+         | _ -> None)
+    | _ -> None
+
+  let extract_set_info ty =
+    match ty.value with
+    | TySet (elem, modif) -> (elem, modif)
+    | _ -> (ty, SetClosed)
 %}
 
 (* ═══════════════════════════════════════════════════════════════════════════ *)
@@ -189,62 +257,47 @@ abstraction_rhs:
     { let obj_expr = mk_expr (ETypeIdent obj) $startpos(obj) $endpos(obj) in
       let access_expr = mk_expr (EMemberAccess (obj_expr, member)) $startpos $endpos in
       AbstExpr access_expr }
-  | ta = type_abstraction { AbstType ta }
-  | la = lambda_abstraction { AbstLambda la }
-  | fa = function_abstraction { AbstFunction fa }
-  | TYPE WHICH _impls = option(implements_clause) body = struct_body 
-    { AbstTypeDef body }  (* TODO: wire impls into AST when struct_body updated *)
-  | COLON ty1 = type_expr BIDIRECTIONAL ty2 = type_expr EQ LBRACE newlines 
-    fwd = bidir_arm newlines bwd = bidir_arm newlines RBRACE
-    { AbstBidirectional (ty1, ty2, { bt_forward = fwd; bt_backward = bwd }) }
-  (* Module import: abstraction Math of Module from "module.hapl" *)
-  | MODULE FROM path = STRING
-    { AbstModule path }
-  (* Zig module import: abstraction Time of module Zig from "std/time" *)
-  | MODULE id = TYPE_IDENT FROM path = STRING
-    { if id = "Zig" then AbstZigModule path else failwith "Invalid module type" }
-  (* Set abstraction: abstraction X of [closed/open] Set[T] which [absorbs ...] | E1 | E2 ... *)
-  (* Case 1: No modifier *)
-  | SET t = option(delimited(LBRACKET, type_expr, RBRACKET))
-    rules = option(set_rules)
-    elements = list(set_element)
-    { 
-      let absorption = match rules with Some r -> r | None -> AbsorbNone in
-      let elem_type = match t with Some t -> t | None -> mk_type TyAny $startpos $endpos in
-      AbstSet {
-        sa_element_type = elem_type;
-        sa_modifier = SetClosed; (* Default *)
-        sa_absorption = absorption;
-        sa_elements = elements;
-      }
-    }
-  (* Case 2: Explicit modifier *)
-  | modifier = set_modifier_explicit SET t = option(delimited(LBRACKET, type_expr, RBRACKET))
-    rules = option(set_rules)
-    elements = list(set_element)
-    { 
-      let absorption = match rules with Some r -> r | None -> AbsorbNone in
-      let elem_type = match t with Some t -> t | None -> mk_type TyAny $startpos $endpos in
-      AbstSet {
-        sa_element_type = elem_type;
-        sa_modifier = modifier;
-        sa_absorption = absorption;
-        sa_elements = elements;
-      }
-    }
+  (* Unified Set/Type Abstraction *)
+  | ty = type_expr_no_pipe newlines suffix = type_or_set_suffix 
+    { suffix ty }
   ;
+
+type_or_set_suffix:
+  (* Set Syntax: WHICH ABSORBS ... *)
+  | WHICH ABSORBS rule = absorption_rule 
+    elements = separated_list(NEWLINE, set_element)
+    { fun ty -> let (elem, modif) = extract_set_info ty in 
+      AbstSet { sa_element_type = elem; sa_modifier = modif; sa_absorption = rule; sa_elements = elements } }
+  
+  (* Set Syntax: ABSORBS ... *)
+  | ABSORBS rule = absorption_rule 
+    elements = separated_list(NEWLINE, set_element)
+    { fun ty -> let (elem, modif) = extract_set_info ty in 
+      AbstSet { sa_element_type = elem; sa_modifier = modif; sa_absorption = rule; sa_elements = elements } }
+      
+  (* Set Syntax: PIPE elements ... (implies set) *)
+  | elements = separated_nonempty_list(NEWLINE, set_element) 
+    { fun ty -> let (elem, modif) = extract_set_info ty in 
+      AbstSet { sa_element_type = elem; sa_modifier = modif; sa_absorption = AbsorbNone; sa_elements = elements } }
+
+  (* Type Syntax: init/value/contracts/eq *)
+  | init = init_or_value 
+    contracts = list(contract) 
+    eq_val = option(preceded(EQ, expr))
+    { fun ty -> 
+       let (init_v, val1) = init in
+       let value = match val1, eq_val with
+         | Some v, _ -> Some v
+         | None, Some v -> Some v
+         | None, None -> None
+       in
+       AbstType { ta_type = ty; ta_init = init_v; ta_contracts = contracts; ta_value = value } 
+    }
 
 (* External abstraction RHS - signature only, no body *)
 
-(* Explicit modifier only - no empty production *)
-set_modifier_explicit:
-  | CLOSED { SetClosed }
-  | OPEN { SetOpen }
-  ;
-set_rules:
-  | WHICH ABSORBS rule = absorption_rule { rule }
-  | ABSORBS rule = absorption_rule { rule }
-  
+(* set_modifier and set_rules removed in favor of inlined logic in type_or_set_suffix *)
+
 absorption_rule:
   | CONSTRUCTOR { AbsorbConstructor }
   | VALUE { AbsorbValue }
@@ -260,11 +313,12 @@ set_element:
     }
 
 set_element_value:
-  | WHICH t = type_primary { (Some t, None) }
-  | WHICH t = type_primary LPAREN args = separated_nonempty_list(COMMA, type_expr) RPAREN
-      (* Tuple type: which (Int, Int) *)
-      { (Some (mk_type (TyGeneric (t, args)) $startpos $endpos), None) }
-  | WHICH e = expr { (None, Some e) }
+  | WHICH e = expr 
+    { 
+      match expr_to_type e with
+      | Some t -> (Some t, None)
+      | None -> (None, Some e)
+    }
 external_abstraction_rhs:
   | FUNCTION params = function_params ret = option(preceded(ARROW, type_expr))
     { AbstExternalFn { ext_params = params; ext_return_type = ret } }
@@ -286,23 +340,8 @@ implements_clause:
   | ABSTRACTS ifaces = separated_nonempty_list(COMMA, TYPE_IDENT) newlines { ifaces }
   ;
 
-type_abstraction:
-  | ty = type_expr 
-    (* Handle init (struct) or value (expr) *)
-    init_val = init_or_value
-    contracts = list(contract) 
-    (* EQ value is secondary or fallback if init_val didn't provide value *)
-    eq_val = option(preceded(EQ, expr))
-    { 
-      let (init, val1) = init_val in
-      let value = match val1, eq_val with
-        | Some v, _ -> Some v
-        | None, Some v -> Some v
-        | None, None -> None
-      in
-      { ta_type = ty; ta_init = init; ta_contracts = contracts; ta_value = value } 
-    }
-  ;
+(* type_abstraction removed (integrated into type_or_set_suffix) *)
+
 
 init_or_value:
   | (* Empty *) { (None, None) }
@@ -415,6 +454,16 @@ type_expr:
   | t = type_arrow { t }
   ;
 
+type_expr_no_pipe:
+  | t = type_arrow_no_pipe { t }
+  ;
+
+type_arrow_no_pipe:
+  | t1 = type_term ARROW t2 = type_arrow_no_pipe 
+    { loc $startpos $endpos (TyArrow (t1, t2)) }
+  | t = type_term { t }
+  ;
+
 type_arrow:
   | t1 = type_union ARROW t2 = type_arrow 
     { loc $startpos $endpos (TyArrow (t1, t2)) }
@@ -467,28 +516,7 @@ type_primary:
 (* We do this in the semantic action to avoid exploding the token list *)
 type_primary_ident:
   | name = TYPE_IDENT 
-    { loc $startpos $endpos 
-        (match name with
-         (* Standard Integers -> isize/usize *)
-         | "Int" -> TyInt 
-         | "UInt" -> TyUInt
-         (* Fixed-width Signed *)
-         | "Int8" -> TyInt8 | "Int16" -> TyInt16 | "Int32" -> TyInt32 | "Int64" -> TyInt64 | "Int128" -> TyInt128
-         (* Fixed-width Unsigned *)
-         | "UInt8" -> TyUInt8 | "UInt16" -> TyUInt16 | "UInt32" -> TyUInt32 | "UInt64" -> TyUInt64 | "UInt128" -> TyUInt128
-         (* Special Types *)
-         | "Bit" -> TyBit
-         | "UnitInt" -> TyUnitInt
-         | "ImpossibleInt" -> TyImpossibleInt
-         | "ConstInt" | "MetaInt" | "LiteralInt" -> TyComptimeInt
-         (* Floats *)
-         | "Float" -> TyFloat
-         (* Primitive Types *)
-         | "String" -> TyString 
-         | "Bool" -> TyBool
-         | "Any" -> TyAny
-         | "Unit" -> TyUnit
-         | _ -> TyIdent name) }
+    { mk_type_from_ident name $startpos $endpos }
 
 (* ═══════════════════════════════════════════════════════════════════════════ *)
 (* Statements                                                                  *)
