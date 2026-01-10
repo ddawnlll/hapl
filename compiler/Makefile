@@ -79,7 +79,10 @@ ctr-install: print-runtime ctr-build
 	@echo "Moving to /usr/bin/haplc (sudo required)..."
 	@sudo mv haplc-linux /usr/bin/haplc
 	@sudo chmod +x /usr/bin/haplc
-	@echo "Installed /usr/bin/haplc"
+	@echo "Installing stdlib to /usr/lib/haplstd..."
+	@sudo mkdir -p /usr/lib/haplstd
+	@sudo cp -r std/* /usr/lib/haplstd/
+	@echo "Installed /usr/bin/haplc and /usr/lib/haplstd"
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -255,6 +258,7 @@ ctr-run: print-runtime
 	@echo "Running $(PROJECT) in container..."
 	$(CTR) run --rm -it \
 	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
+	  -v "$$PWD/std:/usr/lib/haplstd:ro" \
 	  -w /home/opam/app \
 	  $(IMAGE) \
 	  sh -lc 'opam exec -- dune exec $(BIN) -- $(ARGS)' || echo "\nTip: Use 'make ctr-run ARGS=\"...\"' to pass arguments."

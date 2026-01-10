@@ -53,6 +53,7 @@ type config = {
   dump_optimized : bool;
   run_after_compile : bool;
   quiet : bool;
+  stdpath : string;  (* Path to HAPL standard library *)
 }
 
 let default_config = {
@@ -80,6 +81,7 @@ let default_config = {
   dump_optimized = false;
   run_after_compile = false;
   quiet = false;
+  stdpath = "/usr/lib/haplstd";  (* Default stdlib path *)
 }
 
 (* --------------------------------------------------------------------------- *)
@@ -200,17 +202,23 @@ let copy_file src dst =
     raise e
 
 (* Compile a single module and write to build folder *)
-let compile_module ~quiet ~build_dir ~source_dir module_path =
-  (* Try to find module: first relative to source_dir, then relative to project root (cwd) *)
+let compile_module ~quiet ~build_dir ~source_dir ~stdpath module_path =
+  (* Try to find module: 
+     1. Relative to source_dir
+     2. Relative to project root (cwd)
+     3. In stdpath (for std/* modules) *)
   let hapl_path_source = Filename.concat source_dir (module_path ^ ".hapl") in
   let hapl_path_root = module_path ^ ".hapl" in
+  let hapl_path_std = Filename.concat stdpath (module_path ^ ".hapl") in
   let hapl_path = 
     if Sys.file_exists hapl_path_source then hapl_path_source
     else if Sys.file_exists hapl_path_root then hapl_path_root
+    else if Sys.file_exists hapl_path_std then hapl_path_std
     else begin
       Printf.eprintf "error: module '%s' not found\n" module_path;
       Printf.eprintf "  searched: %s\n" hapl_path_source;
       Printf.eprintf "  searched: %s\n" hapl_path_root;
+      Printf.eprintf "  searched: %s\n" hapl_path_std;
       exit 1
     end
   in
@@ -1029,6 +1037,8 @@ let parse_args () =
         config := { !config with object_files = obj :: !config.object_files }; parse rest
     | "--list-targets" :: _ -> 
         config := { !config with list_targets = true }; parse []
+    | "--stdpath" :: path :: rest ->
+        config := { !config with stdpath = path }; parse rest
     | arg :: rest when not (String.starts_with ~prefix:"-" arg) ->
         config := { !config with file = Some arg }; parse rest
     | arg :: _ -> 
@@ -1136,7 +1146,7 @@ let () =
       let imports = collect_imports optimized in
       List.iter (function
         | HaplModule (_name, path) ->
-            compile_module ~quiet ~build_dir ~source_dir path
+            compile_module ~quiet ~build_dir ~source_dir ~stdpath:config.stdpath path
         | ZigFile (_name, zig_path) ->
             let src_path = Filename.concat source_dir zig_path in
             if not (Sys.file_exists src_path) then begin
