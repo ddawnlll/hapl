@@ -1,107 +1,106 @@
 # std/string_util.hapl
-# String Utility Functions for HAPL
+# String Utility Module for HAPL
 # Provides convenient wrappers around Zig slice operations
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# Basic String Operations
-# ═══════════════════════════════════════════════════════════════════════════════
+pub module string_util
+    # ═══════════════════════════════════════════════════════════════════════════════
+    # Basic String Operations
+    # ═══════════════════════════════════════════════════════════════════════════════
 
-# Get character code (byte value) at index
-# Usage: str |> StringUtil.char_code_at(0)
-abstraction char_code_at of function(str of String, index of Int) -> Int:
-    | return (@index str)
+    # Get character code (byte value) at index
+    | abstraction char_code_at of lambda s of String, index of Int:
+        (@index s)
 
-# Get string length
-# Usage: str |> StringUtil.len
-abstraction len of function(str of String) -> Int:
-    | return str->len
+    # Get string length
+    | abstraction len of lambda s of String:
+        s->len
 
-# Check if string is empty
-abstraction is_empty of function(str of String) -> Bool:
-    | return str->len == 0
+    # Check if string is empty
+    | abstraction is_empty of lambda s of String:
+        s->len == 0
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# Character Classification
-# ═══════════════════════════════════════════════════════════════════════════════
+    # ═══════════════════════════════════════════════════════════════════════════════
+    # Character Classification
+    # ═══════════════════════════════════════════════════════════════════════════════
 
-# Check if character is uppercase letter (A-Z)
-abstraction is_upper of function(c of Int) -> Bool:
-    | return c >= 65 and c <= 90
+    # Check if character is uppercase letter (A-Z)
+    | abstraction is_upper of lambda c of Int:
+        c >= 65 and c <= 90
 
-# Check if character is lowercase letter (a-z)  
-abstraction is_lower of function(c of Int) -> Bool:
-    | return c >= 97 and c <= 122
+    # Check if character is lowercase letter (a-z)  
+    | abstraction is_lower of lambda c of Int:
+        c >= 97 and c <= 122
 
-# Check if character is a digit (0-9)
-abstraction is_digit of function(c of Int) -> Bool:
-    | return c >= 48 and c <= 57
+    # Check if character is a digit (0-9)
+    | abstraction is_digit of lambda c of Int:
+        c >= 48 and c <= 57
 
-# Check if character is alphanumeric
-abstraction is_alnum of function(c of Int) -> Bool:
-    | return is_upper(c) or is_lower(c) or is_digit(c)
+    # Check if character is alphanumeric
+    | abstraction is_alnum of lambda c of Int:
+        is_upper(c) or is_lower(c) or is_digit(c)
 
-# Check if character is whitespace
-abstraction is_space of function(c of Int) -> Bool:
-    | return c == 32 or c == 9 or c == 10 or c == 13
+    # Check if character is whitespace
+    | abstraction is_space of lambda c of Int:
+        c == 32 or c == 9 or c == 10 or c == 13
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# Character Conversion
-# ═══════════════════════════════════════════════════════════════════════════════
+    # ═══════════════════════════════════════════════════════════════════════════════
+    # Character Conversion
+    # ═══════════════════════════════════════════════════════════════════════════════
 
-# Convert uppercase to lowercase (single char)
-abstraction to_lower_char of function(c of Int) -> Int:
-    | if is_upper(c) then return c + 32 else return c
+    # Convert uppercase to lowercase (single char)
+    | abstraction to_lower_char of lambda c of Int:
+        if is_upper(c) then c + 32 else c
 
-# Convert lowercase to uppercase (single char)
-abstraction to_upper_char of function(c of Int) -> Int:
-    | if is_lower(c) then return c - 32 else return c
+    # Convert lowercase to uppercase (single char)
+    | abstraction to_upper_char of lambda c of Int:
+        if is_lower(c) then c - 32 else c
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# String Search
-# ═══════════════════════════════════════════════════════════════════════════════
+    # ═══════════════════════════════════════════════════════════════════════════════
+    # String Search
+    # ═══════════════════════════════════════════════════════════════════════════════
 
-# Find first occurrence of character in string
-# Returns -1 if not found
-abstraction index_of of function(str of String, char of Int) -> Int:
-    | bind i: Int = 0
-    | loop i < str->len function ():
-        | if (@i str) == char then return i
-        | bind i = i + 1
-    | return -1
+    # Find first occurrence of character in string
+    # Returns -1 if not found
+    | abstraction index_of of function(str of String, char of Int) -> Int:
+        | bind i: Int = 0
+        | loop i < str->len function ():
+            | if (@i str) == char then return i
+            | bind i = i + 1
+        | return -1
 
-# Check if string contains character
-abstraction contains_char of function(str of String, char of Int) -> Bool:
-    | return index_of(str, char) != -1
+    # Check if string contains character
+    | abstraction contains_char of lambda str of String, char of Int:
+        index_of(str, char) != -1
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# String Comparison
-# ═══════════════════════════════════════════════════════════════════════════════
+    # ═══════════════════════════════════════════════════════════════════════════════
+    # String Comparison
+    # ═══════════════════════════════════════════════════════════════════════════════
 
-# Compare two strings for equality
-abstraction equals of function(a of String, b of String) -> Bool:
-    | if a->len != b->len then return false
-    | bind i: Int = 0
-    | loop i < a->len function ():
-        | if (@i a) != (@i b) then return false
-        | bind i = i + 1
-    | return true
+    # Compare two strings for equality
+    | abstraction equals of function(a of String, b of String) -> Bool:
+        | if a->len != b->len then return false
+        | bind i: Int = 0
+        | loop i < a->len function ():
+            | if (@i a) != (@i b) then return false
+            | bind i = i + 1
+        | return true
 
-# Check if string starts with prefix
-abstraction starts_with of function(str of String, prefix of String) -> Bool:
-    | if prefix->len > str->len then return false
-    | bind i: Int = 0
-    | loop i < prefix->len function ():
-        | if (@i str) != (@i prefix) then return false
-        | bind i = i + 1
-    | return true
+    # Check if string starts with prefix
+    | abstraction starts_with of function(str of String, prefix of String) -> Bool:
+        | if prefix->len > str->len then return false
+        | bind i: Int = 0
+        | loop i < prefix->len function ():
+            | if (@i str) != (@i prefix) then return false
+            | bind i = i + 1
+        | return true
 
-# Check if string ends with suffix
-abstraction ends_with of function(str of String, suffix of String) -> Bool:
-    | if suffix->len > str->len then return false
-    | bind offset: Int = str->len - suffix->len
-    | bind i: Int = 0
-    | loop i < suffix->len function ():
-        | if (@(offset + i) str) != (@i suffix) then return false
-        | bind i = i + 1
-    | return true
+    # Check if string ends with suffix
+    | abstraction ends_with of function(str of String, suffix of String) -> Bool:
+        | if suffix->len > str->len then return false
+        | bind offset: Int = str->len - suffix->len
+        | bind i: Int = 0
+        | loop i < suffix->len function ():
+            | if (@(offset + i) str) != (@i suffix) then return false
+            | bind i = i + 1
+        | return true
 

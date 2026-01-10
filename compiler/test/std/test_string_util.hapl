@@ -1,46 +1,37 @@
 # test/std/test_string_util.hapl
-# Tests for StringUtil library
+# Tests for StringUtil module
 
-from "std/string_util" use char_code_at
-from "std/string_util" use len
-from "std/string_util" use is_upper
-from "std/string_util" use is_lower
-from "std/string_util" use is_digit
-from "std/string_util" use to_lower_char
-from "std/string_util" use to_upper_char
-from "std/string_util" use index_of
-from "std/string_util" use equals
-from "std/string_util" use starts_with
+abstraction StringUtil of module from "std/string_util"
 
 # Test char_code_at
 abstraction test_char_code_at of function() -> Bool:
     | bind str: String = "Hello"
-    | bind h_code: Int = char_code_at(str, 0)  # Should be 72 (ASCII 'H')
-    | bind e_code: Int = char_code_at(str, 1)  # Should be 101 (ASCII 'e')
+    | bind h_code: Int = str |> 0 |> StringUtil.char_code_at  # Should be 72 (ASCII 'H')
+    | bind e_code: Int = str |> 1 |> StringUtil.char_code_at  # Should be 101 (ASCII 'e')
     | return h_code == 72 and e_code == 101
 
 # Test len
 abstraction test_len of function() -> Bool:
     | bind str: String = "Hello"
-    | return len(str) == 5
+    | return str |> StringUtil.len == 5
 
 # Test character classification
 abstraction test_char_class of function() -> Bool:
     | bind upper_a: Int = 65  # 'A'
     | bind lower_a: Int = 97  # 'a'
     | bind digit_5: Int = 53  # '5'
-    | return is_upper(upper_a) and is_lower(lower_a) and is_digit(digit_5)
+    | return upper_a |> StringUtil.is_upper and lower_a |> StringUtil.is_lower and digit_5 |> StringUtil.is_digit
 
 # Test character conversion
 abstraction test_char_convert of function() -> Bool:
     | bind upper_a: Int = 65  # 'A'
     | bind lower_a: Int = 97  # 'a'
-    | return to_lower_char(upper_a) == 97 and to_upper_char(lower_a) == 65
+    | return upper_a |> StringUtil.to_lower_char == 97 and lower_a |> StringUtil.to_upper_char == 65
 
 # Test index_of
 abstraction test_index_of of function() -> Bool:
     | bind str: String = "Hello World"
-    | bind space_idx: Int = index_of(str, 32)  # Space is ASCII 32
+    | bind space_idx: Int = str |> 32 |> StringUtil.index_of  # Space is ASCII 32
     | return space_idx == 5
 
 # Test equals
@@ -48,12 +39,12 @@ abstraction test_equals of function() -> Bool:
     | bind a: String = "Hello"
     | bind b: String = "Hello"
     | bind c: String = "World"
-    | return equals(a, b) and (equals(a, c) == false)
+    | return a |> b |> StringUtil.equals and (a |> c |> StringUtil.equals == false)
 
 # Test starts_with
 abstraction test_starts_with of function() -> Bool:
     | bind str: String = "Hello World"
-    | return starts_with(str, "Hello") and (starts_with(str, "World") == false)
+    | return str |> "Hello" |> StringUtil.starts_with and (str |> "World" |> StringUtil.starts_with == false)
 
 # Main test runner
 abstraction main of function() -> Void:

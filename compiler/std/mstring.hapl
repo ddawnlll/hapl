@@ -1,75 +1,64 @@
 # std/mstring.hapl
-# MString - Modern Heap-Allocated String for HAPL
+# MString - Modern Heap-Allocated String Module for HAPL
 # Uses Zig's ArrayList(u8) for dynamic string operations
 
 abstraction Allocator of module Zig from "std/mem"
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# MString Type Definition
-# ═══════════════════════════════════════════════════════════════════════════════
-
 # MString is backed by Zig's ArrayList(u8) for dynamic allocation
 external "std.ArrayList" abstraction ArrayList of function(T of Type) -> Type
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# MString Operations
-# ═══════════════════════════════════════════════════════════════════════════════
+pub module mstring
+    # ═══════════════════════════════════════════════════════════════════════════════
+    # MString Creation
+    # ═══════════════════════════════════════════════════════════════════════════════
 
-# Create a new empty MString
-abstraction new of function(allocator of Any) -> Any:
-    | return ArrayList(UInt8).init(allocator)
+    # Create a new empty MString
+    | abstraction new of lambda allocator of Any:
+        ArrayList(UInt8).init(allocator)
 
-# Create MString from string literal
-abstraction from of function(str of String, allocator of Any) -> Any:
-    | bind result = ArrayList(UInt8).init(allocator)
-    | result->appendSlice(str)
-    | return result
+    # Create MString from string literal
+    | abstraction from of function(str of String, allocator of Any) -> Any:
+        | bind result = ArrayList(UInt8).init(allocator)
+        | result->appendSlice(str)
+        | return result
 
-# Get length of MString
-abstraction len of function(self of Any) -> Int:
-    | return self->items->len
+    # ═══════════════════════════════════════════════════════════════════════════════
+    # MString Operations
+    # ═══════════════════════════════════════════════════════════════════════════════
 
-# Get character at index
-abstraction char_at of function(self of Any, index of Int) -> Int:
-    | return (@index self->items)
+    # Get length of MString
+    | abstraction len of lambda self of Any:
+        self->items->len
 
-# Append a string literal to MString
-abstraction append of function(self of Any, str of String) -> Void:
-    | self->appendSlice(str)
-    | return
+    # Get character at index
+    | abstraction char_at of lambda self of Any, index of Int:
+        (@index self->items)
 
-# Append a single character
-abstraction append_char of function(self of Any, c of Int) -> Void:
-    | self->append(c)
-    | return
+    # Append a string literal to MString
+    | abstraction append of function(self of Any, str of String) -> Void:
+        | self->appendSlice(str)
+        | return
 
-# Clear the string (keep allocated memory)
-abstraction clear of function(self of Any) -> Void:
-    | self->clearRetainingCapacity()
-    | return
+    # Append a single character
+    | abstraction append_char of function(self of Any, c of Int) -> Void:
+        | self->append(c)
+        | return
 
-# Free all memory
-abstraction deinit of function(self of Any) -> Void:
-    | self->deinit()
-    | return
+    # Clear the string (keep allocated memory)
+    | abstraction clear of function(self of Any) -> Void:
+        | self->clearRetainingCapacity()
+        | return
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# Conversion Operations  
-# ═══════════════════════════════════════════════════════════════════════════════
+    # Free all memory
+    | abstraction deinit of function(self of Any) -> Void:
+        | self->deinit()
+        | return
 
-# Convert MString to slice for use with functions expecting String
-abstraction to_slice of function(self of Any) -> String:
-    | return self->items
+    # ═══════════════════════════════════════════════════════════════════════════════
+    # Conversion Operations  
+    # ═══════════════════════════════════════════════════════════════════════════════
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# String Building
-# ═══════════════════════════════════════════════════════════════════════════════
-
-# Append integer as decimal string
-abstraction append_int of function(self of Any, value of Int) -> Void:
-    | # Use Zig's std.fmt for formatting
-    | bind buffer: [32]UInt8 = undefined
-    | bind written = std.fmt.bufPrint(buffer, "{}", .{value})
-    | self->appendSlice(written)
-    | return
+    # Convert MString to slice for use with functions expecting String
+    | abstraction to_slice of lambda self of Any:
+        self->items
 
