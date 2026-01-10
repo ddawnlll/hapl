@@ -28,6 +28,7 @@
 %token LOOP WHILE FOR IN BREAK CONTINUE RETURN RUNTIME END
 %token ENSURES REQUIRES STATIC CONST VOLATILE
 %token MODULE FROM USE PUB
+%token SET ABSORBS CLOSED OPEN CONSTRUCTOR VALUE
 
 (* Literals *)
 %token <int> INT
@@ -398,6 +399,13 @@ type_primary:
     { loc $startpos $endpos (TySemanticType name) }
   | LPAREN t = type_expr RPAREN { t }
   | CONST t = type_primary { t } (* Allow const prefix, ignore for now/bind to type *)
+  (* Set types: Set[T], closed Set[T], open Set[T] *)
+  | SET LBRACKET t = type_expr RBRACKET
+    { loc $startpos $endpos (TySet (t, SetClosed)) }
+  | CLOSED SET LBRACKET t = type_expr RBRACKET
+    { loc $startpos $endpos (TySet (t, SetClosed)) }
+  | OPEN SET LBRACKET t = type_expr RBRACKET
+    { loc $startpos $endpos (TySet (t, SetOpen)) }
   ;
 
 (* ═══════════════════════════════════════════════════════════════════════════ *)

@@ -28,6 +28,9 @@
       (* Module system keywords *)
       ("module", MODULE); ("from", FROM); ("use", USE); ("pub", PUB);
       ("runtime", RUNTIME);
+      (* Set abstraction keywords *)
+      ("set", SET); ("absorbs", ABSORBS); ("closed", CLOSED); ("open", OPEN);
+      ("constructor", CONSTRUCTOR); ("value", VALUE);
     ]
 
     let lookup_ident s =
@@ -40,6 +43,7 @@
     let () = List.iter (fun (k, v) -> Hashtbl.add type_keywords k v) [
       ("Module", MODULE);
       ("Any", TYPE_IDENT "Any");  (* Any type for Zig anytype interop *)
+      ("Set", SET);               (* Set[T] type *)
     ]
 
     let lookup_type_ident s =

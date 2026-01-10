@@ -109,6 +109,20 @@ and type_expr_desc =
   | TyUnion of type_expr list                   (** Union type: Int | String | Bool *)
   | TyGeneric of type_expr * type_expr list     (** Generic: Option[Int] *)
   | TySemanticType of string                    (** Semantic type: @Optional *)
+  | TySet of type_expr * set_modifier           (** Set[T]: closed/open set of abstractions *)
+
+(** Set openness: closed requires exhaustive match, open allows extension *)
+and set_modifier = SetClosed | SetOpen
+
+(** Absorption rule: how elements relate to underlying type *)
+and absorption_rule = AbsorbConstructor | AbsorbValue | AbsorbNone
+
+(** Set element (variant) declaration *)
+and set_element = {
+  se_name: string;                              (** Element name: Red, Green, Blue *)
+  se_type: type_expr option;                    (** Optional explicit type *)
+  se_value: expr option;                        (** Optional value: (255, 0, 0) *)
+}
 
 and type_param = {
   tp_name : string;
@@ -267,6 +281,15 @@ and abstraction_rhs =
   | AbstModule of string                        (** Module import: abstraction X of Module from "path" *)
   | AbstZigModule of string                     (** Zig module import: abstraction X of Zigmodule from "std/time" *)
   | AbstExpr of expr                            (** Expression abstraction: abstraction x of Math.add(1, 2) *)
+  | AbstSet of set_abstraction                  (** Set abstraction: abstraction Colors of Set[Color] *)
+
+and set_abstraction = {
+  sa_element_type: type_expr;                   (** Set[T]: the element type T *)
+  sa_modifier: set_modifier;                    (** closed or open *)
+  sa_absorption: absorption_rule;               (** absorbs constructor/value/none *)
+  sa_elements: set_element list;                (** | R | G | B elements *)
+}
+
 
 and external_fn_signature = {
   ext_params : param list;
