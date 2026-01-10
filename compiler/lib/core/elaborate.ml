@@ -33,6 +33,8 @@ let rec elaborate_type_expr (ty : Parsed.type_expr) : Core.type_expr =
     | Parsed.TyAny -> Core.TyAny
     | Parsed.TyIdent s -> Core.TyIdent s
     | Parsed.TyVar s -> Core.TyVar' s
+    | Parsed.TyPointer (t, is_vol) -> 
+        Core.TyPointer (elaborate_type_expr t, is_vol)
     | Parsed.TyArrow (t1, t2) -> 
         Core.TyArrow (elaborate_type_expr t1, elaborate_type_expr t2)
     | Parsed.TyArray (t, e) -> 
@@ -310,6 +312,7 @@ let rec elaborate_stmt (s : Parsed.stmt) : Core.stmt =
     | Parsed.SReturn e_opt ->
         Core.SReturn (Option.map elaborate_expr e_opt)
     | Parsed.SBreak -> Core.SBreak
+    | Parsed.SEnd -> Core.SEnd
     | Parsed.SContinue -> Core.SContinue
     | Parsed.SExpr e -> Core.SExpr (elaborate_expr e)
     | Parsed.SLoop { loop_condition; loop_body } ->

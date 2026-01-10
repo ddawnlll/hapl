@@ -13,6 +13,7 @@ type t =
   | TString                           (** String type *)
   | TBool                             (** Boolean type *)
   | TUnit                             (** Unit type *)
+  | TPointer of t * bool              (** Pointer type: *T or *volatile T *)
   | TVar of int                       (** Type variable for unification *)
   | TArrow of t * t                   (** Function type: T1 -> T2 *)
   | TArray of t * int option          (** Array with optional size: [T : n] *)
@@ -38,7 +39,7 @@ type classification =
   | Abstraction of string
 
 let classify = function
-  | TInt | TFloat | TString | TBool | TUnit -> Primitive
+  | TInt | TFloat | TString | TBool | TUnit | TPointer _ -> Primitive
   | TAbstraction (name, _) -> Abstraction name
   | _ -> Primitive  (* Arrays, tuples, etc. are structurally primitive *)
 
@@ -83,6 +84,7 @@ let reset_tvar_counter () =
 let rec free_tvars = function
   | TUnknown -> []
   | TInt | TFloat | TString | TBool | TUnit -> []
+  | TPointer (t, _) -> free_tvars t
   | TVar id -> [id]
   | TArrow (t1, t2) -> free_tvars t1 @ free_tvars t2
   | TArray (t, _) -> free_tvars t
@@ -117,6 +119,7 @@ let rec apply_subst (s : subst) = function
   | TString -> TString
   | TBool -> TBool
   | TUnit -> TUnit
+  | TPointer (t, is_vol) -> TPointer (apply_subst s t, is_vol)
   | TVar id -> 
       (match List.assoc_opt id s with
        | Some t -> apply_subst s t
@@ -154,6 +157,7 @@ let rec occurs id = function
   | TVar id' -> id = id'
   | TArrow (t1, t2) -> occurs id t1 || occurs id t2
   | TArray (t, _) -> occurs id t
+  | TPointer (t, _) -> occurs id t
   | TList t -> occurs id t
   | TVector (t, _) -> occurs id t
   | TTuple ts -> List.exists (occurs id) ts
@@ -175,6 +179,7 @@ let rec unify t1 t2 : subst =
   | TString, TString -> empty_subst
   | TBool, TBool -> empty_subst
   | TUnit, TUnit -> empty_subst
+  | TPointer (t1, v1), TPointer (t2, v2) when v1 = v2 -> unify t1 t2
   
   (* Type variables *)
   | TVar id, t | t, TVar id ->
@@ -250,6 +255,8 @@ let rec pp = function
   | TString -> "String"
   | TBool -> "Bool"
   | TUnit -> "Unit"
+  | TPointer (t, true) -> Printf.sprintf "*volatile %s" (pp t)
+  | TPointer (t, false) -> Printf.sprintf "*%s" (pp t)
   | TVar id -> Printf.sprintf "'t%d" id
   | TArrow (t1, t2) -> Printf.sprintf "(%s -> %s)" (pp t1) (pp t2)
   | TArray (t, Some n) -> Printf.sprintf "[%s : %d]" (pp t) n

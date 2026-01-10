@@ -151,6 +151,11 @@ let infer_unop op t =
       | _ -> Error { loc = Parsed.dummy_loc; message = "Numeric operator requires numeric type" }
       end
   | Parsed.OpIndex -> Ok (Ty.fresh_tvar ())  (* @ returns element type *)
+  | Parsed.OpDeref ->
+      begin match Ty.underlying t with
+      | Ty.TPointer (inner, _) -> Ok inner
+      | _ -> Error { loc = Parsed.dummy_loc; message = "Dereference requires a pointer type" }
+      end
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Pattern Type Inference                                                       *)
@@ -478,7 +483,7 @@ let rec infer_stmt (ctx : Ctx.t) (stmt : Core.stmt) : (Ctx.t * Ty.subst) result 
   | Core.SReturn None ->
       Ok (ctx, Ty.empty_subst)
   
-  | Core.SBreak | Core.SContinue ->
+  | Core.SBreak | Core.SContinue | Core.SEnd ->
       Ok (ctx, Ty.empty_subst)
   
   | Core.SExpr e ->

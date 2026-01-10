@@ -58,6 +58,7 @@ and type_expr_desc =
   | TyAny
   | TyIdent of string
   | TyVar' of string                             (* TyVar conflicts with sem_ty *)
+  | TyPointer of type_expr * bool                (** Pointer: *T or *volatile T, bool=is_volatile *)
   | TyArrow of type_expr * type_expr
   | TyArray of type_expr * expr
   | TyList of type_expr
@@ -214,6 +215,7 @@ and stmt_desc =
   | SBind of binding
   | SReturn of expr option
   | SBreak
+  | SEnd
   | SContinue
   | SExpr of expr
   | SLoop of { condition: expr; body: block }
