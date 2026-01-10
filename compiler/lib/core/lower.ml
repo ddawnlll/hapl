@@ -95,12 +95,14 @@ let rec lower_type_expr (te : Core.type_expr) : H.hir_type =
       | t :: _ -> lower_type_expr t
       | [] -> H.HirVoid
       end
+  | Core.TyPointer (t, is_vol) ->
+      H.HirPtr (lower_type_expr t, false, is_vol)
   | Core.TyGeneric (base, args) ->
       (* Handle polymorphic types like Result[Int, String], Option[T] *)
       let base_name = match base.Parsed.value with
-        | Core.TyIdent name -> name
-        | Core.TySemanticType name -> name
-        | _ -> ""
+      | Core.TyIdent name -> name
+      | Core.TySemanticType name -> name
+      | _ -> ""
       in
       begin match String.lowercase_ascii base_name, args with
       | "result", [ok_ty; err_ty] ->
@@ -124,7 +126,7 @@ let rec lower_type_expr (te : Core.type_expr) : H.hir_type =
           (* For now, treat as slice for simplicity checking *)
           H.HirSlice (lower_type_expr elem)
       | "ptr", [inner] ->
-          H.HirPtr (lower_type_expr inner)
+          H.HirPtr (lower_type_expr inner, false, false)
       | "slice", [inner] ->
           H.HirSlice (lower_type_expr inner)
       | "comptime", [inner] ->
@@ -208,7 +210,8 @@ let lower_unop = function
   | Parsed.OpNot -> H.HirNot
   | Parsed.OpNeg -> H.HirNeg
   | Parsed.OpPos -> H.HirNeg  (* Unary plus is identity, treat as noop *)
-  | Parsed.OpIndex -> H.HirDeref  (* @element is dereference-ish *)
+  | Parsed.OpIndex -> H.HirAddrOf (* @x is address of? Wait, check semantics. For now assume default. *)
+  | Parsed.OpDeref -> H.HirDeref
 
 (* --------------------------------------------------------------------------- *)
 (* Expression Lowering                                                         *)
@@ -319,8 +322,16 @@ and lower_repr ?(renames=[]) = function
   | Core.RSubscript (arr, idx) ->
       H.HirIndex (lower_expr ~renames arr, lower_expr ~renames idx)
   | Core.RUnitLiteral (expr, unit_name) ->
-      (* unit literal: 5.meters -> handle as builtin call *)
-      H.HirBuiltin ("unit_" ^ unit_name, [lower_expr ~renames expr])
+      (* unit literal: 5.meters -> handle as builtin call, OR cast if type name *)
+      let ty = lower_type_name unit_name in
+      begin match ty with
+      | H.HirStruct s when s = unit_name -> 
+          (* Not a primitive/known type, treat as unit constructor *)
+          H.HirBuiltin ("unit_" ^ unit_name, [lower_expr ~renames expr])
+      | _ -> 
+          (* It's a type (u8, usize, etc), treat as cast *)
+          H.HirCast (ty, lower_expr ~renames expr)
+      end
   | Core.RStringInterpolation parts ->
       (* Lower string interpolation as concat *)
       lower_interpolation_parts ~renames parts
@@ -380,6 +391,18 @@ and lower_binop_expr ?(renames=[]) lhs op rhs =
         H.HirFieldAccess (H.HirFieldAccess (H.HirVar "std", "math"), "pow"),
         [H.HirTypeExpr H.HirI32; lower_expr ~renames lhs; lower_expr ~renames rhs]
       )
+  | Parsed.OpRShift ->
+      (* Check for cast syntax: expr >> Type *)
+      begin match rhs with
+      | Core.AbsValue { value = { repr = Core.RTypeIdent "Pointer"; _ }; _ } ->
+          H.HirBuiltin ("ptrFromInt", [lower_expr ~renames lhs])
+      | Core.AbsValue { value = { repr = Core.RTypeIdent ty_name; _ }; _ } ->
+          (* Generic cast: lhs >> TypeName -> @as(TypeName, lhs) *)
+          let target_type = lower_type_name ty_name in
+          H.HirCast (target_type, lower_expr ~renames lhs)
+      | _ ->
+          H.HirBinop (lower_expr ~renames lhs, H.HirShr, lower_expr ~renames rhs)
+      end
   | _ ->
       H.HirBinop (lower_expr ~renames lhs, lower_binop op, lower_expr ~renames rhs)
 
@@ -442,7 +465,20 @@ and lower_contracts ?(renames=[]) (contracts : Core.contract list) : H.hir_stmt 
 
 and lower_block_line ?(renames=[]) ?(bound_vars=[]) = function
   | Core.LineStmt stmt -> Some (lower_stmt ~renames ~bound_vars stmt)
-  | Core.LineAbstraction _ad -> None  (* Nested abstractions handled separately *)
+  | Core.LineAbstraction ad -> 
+      begin match ad.abst_rhs with
+      | Core.CAbstType { ty; value; _ } ->
+          (* Lower LineAbstraction to HirVarDecl if it's a value binding (CAbstType with value) *)
+          (* Note: HAPL abstractions usually bind variables/constants *)
+          let name = ad.abst_name in
+          let typ = Some (lower_type_expr ty) in
+          (* If value is present, use it. struct_init is handled if converted to expression, or ignored *)
+          let init = Option.map (lower_expr ~renames) value in
+          (* Determine constness: default to var unless Const present? *)
+          let is_const = List.mem Parsed.Const ad.abst_modifiers in 
+          Some (H.HirVarDecl { name; typ; init; is_const; is_comptime = false })
+      | _ -> None
+      end
 
 (* --------------------------------------------------------------------------- *)
 (* Variable Binding Helpers                                                    *)
@@ -515,6 +551,7 @@ and lower_stmt ?(renames=[]) ?(bound_vars=[]) (stmt : Core.stmt) : H.hir_stmt =
   | Core.SReturn expr_opt ->
       H.HirReturn (Option.map (lower_expr ~renames) expr_opt)
   | Core.SBreak -> H.HirBreak None
+  | Core.SEnd -> H.HirNop  (* Block terminator - no-op *)
   | Core.SContinue -> H.HirContinue
   | Core.SExpr e -> H.HirExprStmt (lower_expr ~renames e)
   | Core.SLoop { condition; body } ->

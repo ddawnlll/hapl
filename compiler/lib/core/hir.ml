@@ -30,7 +30,7 @@ type hir_type =
   | HirVoid
   | HirType  (* The "type" type itself *)
   (* Compound types *)
-  | HirPtr of hir_type
+  | HirPtr of hir_type * bool * bool (* type, is_const, is_volatile *)
   | HirSlice of hir_type
   | HirArray of hir_type * int
   | HirOptional of hir_type
@@ -118,6 +118,7 @@ and hir_stmt =
   | HirDefer of hir_expr
   (* Contract check - emitted as if (builtin.mode == .Debug) { if (!cond) @panic(msg) } *)
   | HirContractCheck of { kind: contract_kind; condition: hir_expr; message: string }
+  | HirNop  (* No-op statement, used for block terminators *)
 
 and contract_kind = Precondition | Postcondition | Invariant
 
@@ -277,7 +278,10 @@ let rec type_to_string = function
   | HirBool -> "bool"
   | HirVoid -> "void"
   | HirType -> "type"
-  | HirPtr t -> "*" ^ type_to_string t
+  | HirPtr (t, is_const, is_vol) -> 
+      (if is_const then "const " else "") ^
+      (if is_vol then "volatile " else "") ^
+      "*" ^ type_to_string t
   | HirSlice t -> "[]" ^ type_to_string t
   | HirArray (t, n) -> Printf.sprintf "[%d]%s" n (type_to_string t)
   | HirOptional t -> "?" ^ type_to_string t
