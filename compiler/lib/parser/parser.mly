@@ -16,6 +16,9 @@
 
   let mk_expr desc startpos endpos =
     Ast.mk_expr desc (mk_loc startpos endpos)
+
+  let mk_type desc startpos endpos =
+    loc startpos endpos desc
 %}
 
 (* ═══════════════════════════════════════════════════════════════════════════ *)
@@ -200,9 +203,54 @@ abstraction_rhs:
   (* Zig module import: abstraction Time of module Zig from "std/time" *)
   | MODULE id = TYPE_IDENT FROM path = STRING
     { if id = "Zig" then AbstZigModule path else failwith "Invalid module type" }
+  (* Set abstraction: abstraction X of [closed/open] Set[T] which [absorbs ...] | E1 | E2 ... *)
+  | modifier = set_modifier SET t = option(delimited(LBRACKET, type_expr, RBRACKET))
+    rules = option(set_rules)
+    elements = list(set_element)
+    { 
+      let absorption = match rules with Some r -> r | None -> AbsorbNone in
+      let modifier = match modifier with Some m -> m | None -> SetClosed in
+      let elem_type = match t with Some t -> t | None -> mk_type TyAny $startpos $endpos in
+      AbstSet {
+        sa_element_type = elem_type;
+        sa_modifier = modifier;
+        sa_absorption = absorption;
+        sa_elements = elements;
+      }
+    }
   ;
 
 (* External abstraction RHS - signature only, no body *)
+
+set_modifier:
+  | CLOSED { Some SetClosed }
+  | OPEN { Some SetOpen }
+  | /* empty */ { None }
+
+set_rules:
+  | WHICH ABSORBS rule = absorption_rule { rule }
+  | ABSORBS rule = absorption_rule { rule }
+  
+absorption_rule:
+  | CONSTRUCTOR { AbsorbConstructor }
+  | VALUE { AbsorbValue }
+
+set_element:
+  | PIPE name = IDENT v = option(set_element_value)
+    { 
+      let (ty, value) = match v with
+        | Some (t, v) -> (t, v)
+        | None -> (None, None)
+      in
+      { se_name = name; se_type = ty; se_value = value } 
+    }
+
+set_element_value:
+  | WHICH t = type_primary { (Some t, None) }
+  | WHICH t = type_primary LPAREN args = separated_nonempty_list(COMMA, type_expr) RPAREN
+      (* Tuple type: which (Int, Int) *)
+      { (Some (mk_type (TyGeneric (t, args)) $startpos $endpos), None) }
+  | WHICH e = expr { (None, Some e) }
 external_abstraction_rhs:
   | FUNCTION params = function_params ret = option(preceded(ARROW, type_expr))
     { AbstExternalFn { ext_params = params; ext_return_type = ret } }
@@ -604,7 +652,12 @@ primary_expr:
   | name = IDENT { mk_expr (EIdent name) $startpos $endpos }
   | name = TYPE_IDENT { mk_expr (ETypeIdent name) $startpos $endpos }
   | LPAREN RPAREN { mk_expr (ELiteral LitUnit) $startpos $endpos }
-  | LPAREN e = expr RPAREN { mk_expr (EGrouped e) $startpos $endpos }
+  | LPAREN es = separated_nonempty_list(COMMA, expr) RPAREN 
+    { 
+      match es with
+      | [e] -> mk_expr (EGrouped e) $startpos $endpos
+      | es -> mk_expr (ETuple es) $startpos $endpos
+    }
   | LBRACKET es = separated_list(COMMA, expr) RBRACKET
     { mk_expr (EArray es) $startpos $endpos }
   | LAMBDA params = lambda_params ret = option(preceded(ARROW, type_expr)) COLON body = expr

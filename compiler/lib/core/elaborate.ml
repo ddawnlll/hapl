@@ -407,9 +407,33 @@ and elaborate_abstraction_rhs (rhs : Parsed.abstraction_rhs) : Core.abstraction_
         | Parsed.AbsorbNone -> Core.CAbsorbNone
       in
       let core_elems = List.map (fun (e : Parsed.set_element) ->
+        (* Heuristic: if type is missing but value is present, try to interpret value as type
+           This handles cases like "| Variant which (Int, Int)" where parser sees an expression tuple *)
+        let rec try_expr_as_type (expr : Parsed.expr) : Core.type_expr option =
+          match expr.expr_desc with
+          | Parsed.ETypeIdent s -> Some (Core.located expr.expr_loc (Core.TyIdent s))
+          | Parsed.ETuple es -> 
+              let ts = List.map try_expr_as_type es in
+              if List.for_all Option.is_some ts then
+                let args = List.map Option.get ts in
+                let tuple_ty = Core.located expr.expr_loc (Core.TyIdent "Tuple") in
+                Some (Core.located expr.expr_loc (Core.TyGeneric (tuple_ty, args)))
+              else None
+          | Parsed.EGrouped e' -> try_expr_as_type e'
+          | _ -> None
+        in
+
+        let (ty, value) = match (e.se_type, e.se_value) with
+          | (Some t, v) -> (Some (elaborate_type_expr t), Option.map elaborate_expr v)
+          | (None, Some v) -> 
+              (match try_expr_as_type v with
+               | Some t -> (Some t, None) (* Successfully interpreted as type *)
+               | None -> (None, Some (elaborate_expr v))) (* It is likely a value *)
+          | (None, None) -> (None, None)
+        in
         { Core.cse_name = e.se_name;
-          Core.cse_type = Option.map elaborate_type_expr e.se_type;
-          Core.cse_value = Option.map elaborate_expr e.se_value }
+          Core.cse_type = ty;
+          Core.cse_value = value }
       ) sa.sa_elements in
       Core.CAbstSet {
         csa_element_type = elaborate_type_expr sa.sa_element_type;

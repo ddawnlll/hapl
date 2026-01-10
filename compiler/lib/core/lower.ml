@@ -158,6 +158,7 @@ and lower_type_name name =
   | "string" -> H.HirSlice H.HirU8
   | "any" | "anytype" -> H.HirAnytype
   | "type" -> H.HirType
+  | "pointer" -> H.HirPtr (H.HirU8, false, false) (* void* maps to u8* in Zig *)
   (* User-defined type *)
   | other -> H.HirStruct other
 
