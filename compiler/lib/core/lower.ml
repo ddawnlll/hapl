@@ -483,16 +483,25 @@ and lower_binding ?(renames=[]) ?(bound_vars=[]) binding : H.hir_stmt =
 
   let init = lower_expr ~renames binding.Core.bind_rhs in
   
-  (* Check if this variable was already bound in this scope *)
-  if List.mem name bound_vars then
-    (* Rebinding: emit assignment *)
+  (* Count how many times this variable appears in bound_vars *)
+  let occurrence_count = List.length (List.filter (fun n -> n = name) bound_vars) in
+  
+  (* If variable is bound more than once, it needs to be var and subsequent bindings are assignments *)
+  let will_be_rebound = occurrence_count > 1 in
+  
+  (* First occurrence has type annotation, subsequent ones don't *)
+  let has_type_annotation = binding.Core.bind_declared_type <> None in
+  
+  if will_be_rebound && not has_type_annotation then
+    (* Rebinding (second+ occurrence): emit assignment *)
     H.HirAssign (H.HirVar name, init)
   else begin
-    (* First binding: emit declaration *)
-    (* Check if binding is marked mutable; if not, generate const *)
+    (* First binding or only binding: emit declaration *)
+    (* Use var if it will be rebound (more than 1 occurrence), or if marked mutable *)
     let is_mutable = List.mem Parsed.Mutable binding.Core.bind_modifiers in
+    let use_var = is_mutable || will_be_rebound in
     let typ = Option.map lower_type_expr binding.Core.bind_declared_type in
-    H.HirVarDecl { name; typ; init = Some init; is_const = not is_mutable; is_comptime = false }
+    H.HirVarDecl { name; typ; init = Some init; is_const = not use_var; is_comptime = false }
   end
 
 (* --------------------------------------------------------------------------- *)
@@ -679,7 +688,9 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
         let params = List.map lower_param fa.params in
         let renames = build_param_renames fa.params in
         let ret_type = infer_return_type_from_params params fa.ret_ty in
-        let body_stmts = List.filter_map (lower_block_line ~renames) fa.body in
+        (* Collect all bound variable names from the function body for rebinding detection *)
+        let body_bound_vars = collect_bound_names_from_block fa.body in
+        let body_stmts = List.filter_map (lower_block_line ~renames ~bound_vars:body_bound_vars) fa.body in
         let contract_stmts = lower_contracts ~renames fa.contracts in
         (* Prepend contract checks to body *)
         let body_stmts = contract_stmts @ body_stmts in
