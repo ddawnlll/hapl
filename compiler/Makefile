@@ -61,7 +61,26 @@ CTR_MOUNT_SUFFIX ?= :Z
         test-preprocessor test-lexer test-parser test-haplc test-codegen debug-preprocessor debug-lexer debug-parser \
         ctr-build ctr-test ctr-test-verbose ctr-run ctr-shell ctr-clean \
         ctr-test-preprocessor ctr-test-lexer ctr-test-parser ctr-test-haplc ctr-test-codegen ctr-test-debug ctr-debug-lexer ctr-debug-parser \
-        build test clean
+        build test clean install ctr-install
+
+# ═══════════════════════════════════════════════════════════════════════════
+#                                   INSTALL
+# ═══════════════════════════════════════════════════════════════════════════
+install: local-install
+
+# Install binary built in container to /usr/bin/haplc (requires sudo)
+ctr-install: print-runtime ctr-build
+	@echo "Installing haplc from container to /usr/bin/..."
+	$(CTR) run --rm \
+	  -v "$$PWD:/home/opam/app$(CTR_MOUNT_SUFFIX)" \
+	  -w /home/opam/app \
+	  $(IMAGE) \
+	  sh -lc 'opam exec -- dune build && cp _build/default/bin/main.exe haplc-linux'
+	@echo "Moving to /usr/bin/haplc (sudo required)..."
+	@sudo mv haplc-linux /usr/bin/haplc
+	@sudo chmod +x /usr/bin/haplc
+	@echo "Installed /usr/bin/haplc"
+
 
 # ═══════════════════════════════════════════════════════════════════════════
 #                                   HELP
@@ -112,6 +131,8 @@ help:
 	@echo "  make build                Alias for local-build"
 	@echo "  make test                 Alias for local-test"
 	@echo "  make clean                Alias for local-clean"
+	@echo "  make install              Alias for local-install (requires opam)"
+	@echo "  make ctr-install          Install linux binary from container to /usr/bin/haplc"
 	@echo ""
 	@echo "Overrides:"
 	@echo "  make CTR=docker ctr-build"

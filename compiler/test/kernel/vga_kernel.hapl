@@ -1,0 +1,30 @@
+# VGA X86 KERNEL
+
+# Import memory helper (expects mem.zig in build dir)
+abstraction Mem of module Zig from "mem.zig"
+
+abstraction VGA_BASE of Int = 0xB8000
+abstraction WIDTH of Int = 80
+
+abstraction WHITE_ON_BLACK of Int = 0x0F
+
+# Write char and color
+abstraction vga_putc of function(c of Int, color of Int, x of Int, y of Int) -> Void:
+    | bind offset: Int = (y * WIDTH + x) * 2
+    | bind addr: Int = VGA_BASE + offset
+    | Mem.write_volatile(addr, c)
+    | Mem.write_volatile(addr + 1, color)
+    | return
+
+# Clear screen using helper
+abstraction clear_screen of function(color of Int) -> Void:
+    | Mem.fill_memory(VGA_BASE, 2000, 0, 2)
+    | Mem.fill_memory(VGA_BASE + 1, 2000, color, 2)
+    | return
+
+abstraction kmain of function() -> Void:
+    | clear_screen(WHITE_ON_BLACK)
+    
+    | vga_putc(72, WHITE_ON_BLACK, 0, 0)  # H
+    | vga_putc(105, WHITE_ON_BLACK, 1, 0) # i
+    | return

@@ -73,6 +73,7 @@ let token_to_string = function
   | Parser.PIPE_MUTATE -> "PIPE_MUTATE"
   | Parser.PIPE_MUTATE_LEFT -> "PIPE_MUTATE_LEFT"
   | Parser.BIDIRECTIONAL -> "BIDIRECTIONAL"
+  | Parser.PIPE_STMT -> "PIPE_STMT"
   | Parser.EQ -> "EQ"
   | Parser.PLUS_EQ -> "PLUS_EQ"
   | Parser.MINUS_EQ -> "MINUS_EQ"

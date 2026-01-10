@@ -228,6 +228,25 @@ The Core IR separates atomic literals from abstraction values:
 
 ---
 
+## Release Notes
+ 
+### New in 0.2.0
+- **Inline assembly support**
+- **Zig Compiler Arguments (`ZGARGS`)**:
+    - You can now pass arguments directly to the Zig backend via the `ZGARGS` environment variable.
+    - Example: `ZGARGS="-target x86_64-freestanding" haplc kernel.hapl`
+- **Installation**:
+    - added `make install` (aliases `local-install`)
+    - added `make ctr-install` (installs binary from container to `/usr/bin/haplc`)
+- **VGA Kernel Example**:
+    - Added `test/kernel/vga_kernel.hapl` demonstrating a bare-metal kernel writing to VGA memory.
+- **Fixes**:
+    - Fixed parser precedence for pipe `|` operators.
+    - Fixed `comptime const` emission in Zig backend.
+    - Added `make ctr-install` support for system-wide installation via docker.
+
+---
+
 ## License
 
 See LICENSE file.

@@ -20,7 +20,7 @@ module SemTypes = Haplc_core.Semantic_types
 (* Version                                                                     *)
 (* --------------------------------------------------------------------------- *)
 
-let version = "0.1.0"
+let version = "0.2.0"
 let version_string = Printf.sprintf "haplc %s" version
 
 (* --------------------------------------------------------------------------- *)
@@ -273,7 +273,8 @@ let compile_module ~quiet ~build_dir ~source_dir module_path =
 
 let compile_with_zig ~quiet zig_path output_path =
   step_start_msg ~quiet "Compile Zig";
-  let cmd = Printf.sprintf "zig build-exe %s -femit-bin=%s 2>&1" zig_path output_path in
+  let zig_args = try Sys.getenv "ZGARGS" with Not_found -> "" in
+  let cmd = Printf.sprintf "zig build-exe %s -femit-bin=%s %s 2>&1" zig_path output_path zig_args in
   let ic = Unix.open_process_in cmd in
   let output = Buffer.create 256 in
   begin try
