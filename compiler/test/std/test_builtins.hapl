@@ -1,0 +1,33 @@
+# Test for Zig Builtins
+# Uses generated std/builtins.hapl
+
+external "std.debug.print" abstraction dbg_print of function(fmt of String, args of Any) -> Unit
+
+# Import specific builtin
+from "std/builtins.hapl" use wasm_memory_size
+from "std/builtins.hapl" use size_of
+from "std/builtins.hapl" use max
+
+abstraction main of function() -> Unit:
+    | dbg_print("Testing builtins...\n", [])
+    
+    # Test @max
+    | bind m = max(10, 20)
+    | if m == 20:
+        | dbg_print("max(10, 20) = 20 [OK]\n", [])
+    else
+        | dbg_print("max(10, 20) failed\n", [])
+        
+    # Test @sizeOf
+    # Note: size_of returns comptime_int, verify compilation
+    | bind sz = size_of(Int)
+    | dbg_print("size_of(Int) compiled [OK]\n", [])
+
+    # Test @wasmMemorySize (compilation only, runtime might panic if not wasm)
+    # Just checking if symbol resolves
+    # | bind w = wasm_memory_size(0) 
+    # Commented out because running on host usage might fail if not checked context
+    
+    | dbg_print("Builtins test completed.\n", [])
+
+main()

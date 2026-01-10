@@ -793,6 +793,16 @@ let type_info_bindings =
       ~doc:(Some "Check if type has a declaration")
       ();
 
+    (* @Type *)
+    mk_binding
+      ~hapl_name:"type"
+      ~zig_path:"@Type"
+      ~params:[mk_param ~is_comptime:true "info" (ty_ident "TypeInfo")]
+      ~return_type:ty_type
+      ~is_comptime:true
+      ~doc:(Some "Reify type from TypeInfo")
+      ();
+
     (* @field *)
     mk_binding
       ~hapl_name:"field"
