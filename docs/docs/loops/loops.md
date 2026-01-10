@@ -17,10 +17,12 @@ loop <condition> (lambda <params>: <expression>)
 
 ### Loop with Function Block
 ```hapl
-loop <condition> function
+loop <condition> function ():
 | <statement>
 | <statement>
 ```
+
+**Note**: The `function ():` syntax with parentheses is the recommended format. The older `function` syntax without parentheses is also supported for backward compatibility.
 
 ## Examples
 
@@ -40,9 +42,9 @@ loop n < 5 (lambda n of Int -> Int:
 
 ```hapl
 # Counter loop using function style
-abstraction n of Int which 0
+bind n: Int = 0
 
-loop n < 5 function
+loop n < 5 function ():
 | n |> print
 | bind n = n + 1
 ```
@@ -63,10 +65,10 @@ loop n < 5 (lambda n of Int -> Int:
 
 ```hapl
 # Calculate sum using loop
-abstraction sum of Int which 0
-abstraction i of Int which 1
+bind sum: Int = 0
+bind i: Int = 1
 
-loop i <= 10 function
+loop i <= 10 function ():
 | bind sum = sum + i
 | bind i = i + 1
 
@@ -77,13 +79,13 @@ loop i <= 10 function
 
 ```hapl
 # Fibonacci sequence
-abstraction a of Int which 0
-abstraction b of Int which 1
-abstraction count of Int which 0
+bind a: Int = 0
+bind b: Int = 1
+bind count: Int = 0
 
-loop count < 10 function
+loop count < 10 function ():
 | a |> print
-| const temp of Int which a
+| bind temp: Int = a
 | bind a = b
 | bind b = temp + b
 | bind count = count + 1
@@ -93,11 +95,11 @@ loop count < 10 function
 
 ```hapl
 # Multiplication table
-abstraction i of Int which 1
+bind i: Int = 1
 
-loop i <= 5 function
-| abstraction j of Int which 1
-| loop j <= 5 function
+loop i <= 5 function ():
+| bind j: Int = 1
+| loop j <= 5 function ():
     | (i |> multiply <| j) |> printf <| "%d\t"
     | bind j = j + 1
 | "\n" |> print
@@ -108,9 +110,9 @@ loop i <= 5 function
 
 ```hapl
 # Print only even numbers
-abstraction n of Int which 0
+bind n: Int = 0
 
-loop n < 10 function
+loop n < 10 function ():
 | if n % 2 == 0 then n |> print else ()
 | bind n = n + 1
 ```
@@ -119,10 +121,10 @@ loop n < 10 function
 
 ```hapl
 # Build list using loop
-abstraction numbers of MutableList[Int] which []
-abstraction i of Int which 0
+bind numbers: MutableList[Int] = []
+bind i: Int = 0
 
-loop i < 5 function
+loop i < 5 function ():
 | i |> multiply <| 2 |> numbers.append
 | bind i = i + 1
 
