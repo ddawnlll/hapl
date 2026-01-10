@@ -16,15 +16,25 @@ abstraction vga_putc of function(c of Int, color of Int, x of Int, y of Int) -> 
     | Mem.write_volatile(addr + 1, color)
     | return
 
+abstraction vga_putstr of function(str of String, x of Int, y of Int) -> Void:
+    | bind i: Int = 0
+    | loop i < str.len function ():  
+        | vga_putc(i |> str.charCodeAt, WHITE_ON_BLACK, x + i, y)
+        | bind i = i + 1 
+    | return
+
 # Clear screen using helper
 abstraction clear_screen of function(color of Int) -> Void:
     | Mem.fill_memory(VGA_BASE, 2000, 0, 2)
     | Mem.fill_memory(VGA_BASE + 1, 2000, color, 2)
     | return
 
+
+
 abstraction kmain of function() -> Void:
     | clear_screen(WHITE_ON_BLACK)
     
     | vga_putc(72, WHITE_ON_BLACK, 0, 0)  # H
     | vga_putc(105, WHITE_ON_BLACK, 1, 0) # i
+    | vga_putstr("Allah yok!", 0, 1)
     | return

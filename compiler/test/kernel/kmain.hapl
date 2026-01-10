@@ -1,0 +1,1 @@
+abstraction VGA_BUFFER of static const 0xb8000
