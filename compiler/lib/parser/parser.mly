@@ -204,12 +204,26 @@ abstraction_rhs:
   | MODULE id = TYPE_IDENT FROM path = STRING
     { if id = "Zig" then AbstZigModule path else failwith "Invalid module type" }
   (* Set abstraction: abstraction X of [closed/open] Set[T] which [absorbs ...] | E1 | E2 ... *)
-  | modifier = set_modifier SET t = option(delimited(LBRACKET, type_expr, RBRACKET))
+  (* Case 1: No modifier *)
+  | SET t = option(delimited(LBRACKET, type_expr, RBRACKET))
     rules = option(set_rules)
     elements = list(set_element)
     { 
       let absorption = match rules with Some r -> r | None -> AbsorbNone in
-      let modifier = match modifier with Some m -> m | None -> SetClosed in
+      let elem_type = match t with Some t -> t | None -> mk_type TyAny $startpos $endpos in
+      AbstSet {
+        sa_element_type = elem_type;
+        sa_modifier = SetClosed; (* Default *)
+        sa_absorption = absorption;
+        sa_elements = elements;
+      }
+    }
+  (* Case 2: Explicit modifier *)
+  | modifier = set_modifier_explicit SET t = option(delimited(LBRACKET, type_expr, RBRACKET))
+    rules = option(set_rules)
+    elements = list(set_element)
+    { 
+      let absorption = match rules with Some r -> r | None -> AbsorbNone in
       let elem_type = match t with Some t -> t | None -> mk_type TyAny $startpos $endpos in
       AbstSet {
         sa_element_type = elem_type;
@@ -222,11 +236,11 @@ abstraction_rhs:
 
 (* External abstraction RHS - signature only, no body *)
 
-set_modifier:
-  | CLOSED { Some SetClosed }
-  | OPEN { Some SetOpen }
-  | /* empty */ { None }
-
+(* Explicit modifier only - no empty production *)
+set_modifier_explicit:
+  | CLOSED { SetClosed }
+  | OPEN { SetOpen }
+  ;
 set_rules:
   | WHICH ABSORBS rule = absorption_rule { rule }
   | ABSORBS rule = absorption_rule { rule }
@@ -236,7 +250,7 @@ absorption_rule:
   | VALUE { AbsorbValue }
 
 set_element:
-  | PIPE name = IDENT v = option(set_element_value)
+  | PIPE name = any_ident v = option(set_element_value)
     { 
       let (ty, value) = match v with
         | Some (t, v) -> (t, v)
