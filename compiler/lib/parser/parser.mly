@@ -258,25 +258,26 @@ abstraction_rhs:
       let access_expr = mk_expr (EMemberAccess (obj_expr, member)) $startpos $endpos in
       AbstExpr access_expr }
   (* Unified Set/Type Abstraction *)
-  | ty = type_expr_no_pipe newlines suffix = type_or_set_suffix 
+  | ty = type_expr_no_pipe suffix = type_or_set_suffix 
     { suffix ty }
   ;
 
 type_or_set_suffix:
   (* Set Syntax: WHICH ABSORBS ... *)
-  | WHICH ABSORBS rule = absorption_rule 
-    elements = separated_list(NEWLINE, set_element)
+  | newlines WHICH ABSORBS rule = absorption_rule 
+    elements = set_elements_head
     { fun ty -> let (elem, modif) = extract_set_info ty in 
       AbstSet { sa_element_type = elem; sa_modifier = modif; sa_absorption = rule; sa_elements = elements } }
   
   (* Set Syntax: ABSORBS ... *)
-  | ABSORBS rule = absorption_rule 
-    elements = separated_list(NEWLINE, set_element)
+  | newlines ABSORBS rule = absorption_rule 
+    elements = set_elements_head
     { fun ty -> let (elem, modif) = extract_set_info ty in 
       AbstSet { sa_element_type = elem; sa_modifier = modif; sa_absorption = rule; sa_elements = elements } }
       
   (* Set Syntax: PIPE elements ... (implies set) *)
-  | elements = separated_nonempty_list(NEWLINE, set_element) 
+  (* Consumes newlines before PIPE to handle multi-line *)
+  | elements = set_elements_head
     { fun ty -> let (elem, modif) = extract_set_info ty in 
       AbstSet { sa_element_type = elem; sa_modifier = modif; sa_absorption = AbsorbNone; sa_elements = elements } }
 
@@ -302,8 +303,17 @@ absorption_rule:
   | CONSTRUCTOR { AbsorbConstructor }
   | VALUE { AbsorbValue }
 
-set_element:
-  | PIPE name = any_ident v = option(set_element_value)
+set_elements_head:
+  | newlines PIPE body = set_element_body tail = set_elements_tail { body :: tail }
+  ;
+
+set_elements_tail:
+  | newlines PIPE body = set_element_body tail = set_elements_tail { body :: tail }
+  | (* empty *) { [] }
+  ;
+
+set_element_body:
+  | name = any_ident v = option(set_element_value)
     { 
       let (ty, value) = match v with
         | Some (t, v) -> (t, v)
@@ -311,6 +321,10 @@ set_element:
       in
       { se_name = name; se_type = ty; se_value = value } 
     }
+
+set_element: (* Kept for reference or other uses if any *)
+  | PIPE body = set_element_body { body }
+  ;
 
 set_element_value:
   | WHICH e = expr 
@@ -506,6 +520,8 @@ type_primary:
   (* Set types: Set[T], closed Set[T], open Set[T] *)
   | SET LBRACKET t = type_expr RBRACKET
     { loc $startpos $endpos (TySet (t, SetClosed)) }
+  | SET
+    { loc $startpos $endpos (TySet (mk_type TyAny $startpos $endpos, SetClosed)) }
   | CLOSED SET LBRACKET t = type_expr RBRACKET
     { loc $startpos $endpos (TySet (t, SetClosed)) }
   | OPEN SET LBRACKET t = type_expr RBRACKET
