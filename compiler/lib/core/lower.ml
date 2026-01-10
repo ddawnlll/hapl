@@ -292,8 +292,8 @@ and lower_repr ?(renames=[]) = function
   | Core.RBinop (lhs, op, rhs) ->
       lower_binop_expr ~renames lhs op rhs
   | Core.RAssign (lhs, _op, rhs) ->
-      (* Assignment as expression returns the rhs value *)
-      H.HirBlock ([H.HirAssign (lower_expr ~renames lhs, lower_expr ~renames rhs)], Some (lower_expr ~renames rhs))
+      (* Assignment as statement - no return value to avoid orphan expression *)
+      H.HirBlock ([H.HirAssign (lower_expr ~renames lhs, lower_expr ~renames rhs)], None)
   | Core.RCall (fn, args) ->
       (* Check for built-in print functions *)
       let is_builtin_print name = 
@@ -330,7 +330,15 @@ and lower_repr ?(renames=[]) = function
           H.HirBuiltin ("unit_" ^ unit_name, [lower_expr ~renames expr])
       | _ -> 
           (* It's a type (u8, usize, etc), treat as cast *)
-          H.HirCast (ty, lower_expr ~renames expr)
+          (* Use @intCast for unsigned targets (handles signed->unsigned conversion) *)
+          let is_unsigned = match String.lowercase_ascii unit_name with
+            | "usize" | "u8" | "u16" | "u32" | "u64" -> true
+            | _ -> false
+          in
+          if is_unsigned then
+            H.HirIntCast (ty, lower_expr ~renames expr)
+          else
+            H.HirCast (ty, lower_expr ~renames expr)
       end
   | Core.RStringInterpolation parts ->
       (* Lower string interpolation as concat *)
@@ -395,11 +403,20 @@ and lower_binop_expr ?(renames=[]) lhs op rhs =
       (* Check for cast syntax: expr >> Type *)
       begin match rhs with
       | Core.AbsValue { value = { repr = Core.RTypeIdent "Pointer"; _ }; _ } ->
+          (* Pointer cast: just @ptrFromInt - previous >> Usize handles int conversion *)
           H.HirBuiltin ("ptrFromInt", [lower_expr ~renames lhs])
       | Core.AbsValue { value = { repr = Core.RTypeIdent ty_name; _ }; _ } ->
-          (* Generic cast: lhs >> TypeName -> @as(TypeName, lhs) *)
+          (* Generic cast: lhs >> TypeName *)
           let target_type = lower_type_name ty_name in
-          H.HirCast (target_type, lower_expr ~renames lhs)
+          (* Use @intCast for unsigned targets (handles signed->unsigned conversion) *)
+          let is_unsigned = match String.lowercase_ascii ty_name with
+            | "usize" | "u8" | "u16" | "u32" | "u64" -> true
+            | _ -> false
+          in
+          if is_unsigned then
+            H.HirIntCast (target_type, lower_expr ~renames lhs)
+          else
+            H.HirCast (target_type, lower_expr ~renames lhs)
       | _ ->
           H.HirBinop (lower_expr ~renames lhs, H.HirShr, lower_expr ~renames rhs)
       end

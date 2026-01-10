@@ -91,9 +91,9 @@ let rec translate_expr = function
       Z.ZigCall (translate_expr fn, List.map translate_expr args)
   | H.HirCast (ty, e) ->
       Z.ZigCast (translate_type ty, translate_expr e)
-  | H.HirIntCast (_ty, e) ->
-      (* @intCast(e) *)
-      Z.ZigBuiltin ("intCast", [translate_expr e])
+  | H.HirIntCast (ty, e) ->
+      (* Zig 0.11+: @as(T, @intCast(e)) - @intCast needs result type via @as *)
+      Z.ZigCast (translate_type ty, Z.ZigBuiltin ("intCast", [translate_expr e]))
   | H.HirFieldAccess (e, field) ->
       Z.ZigFieldAccess (translate_expr e, field)
   | H.HirIndex (arr, idx) ->
