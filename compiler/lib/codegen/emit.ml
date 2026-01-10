@@ -140,7 +140,8 @@ let rec emit_expr = function
   | ZigDeref e -> Printf.sprintf "%s.*" (emit_expr e)
   | ZigAddressOf e -> Printf.sprintf "&%s" (emit_expr e)
   | ZigBuiltin (name, args) ->
-      Printf.sprintf "@%s(%s)" name (String.concat ", " (List.map emit_expr args))
+      let name = if String.length name > 0 && name.[0] = '@' then name else "@" ^ name in
+      Printf.sprintf "%s(%s)" name (String.concat ", " (List.map emit_expr args))
 
 and emit_switch_cases indent cases =
   String.concat "" (List.map (emit_switch_case indent) cases)

@@ -440,37 +440,100 @@ and lower_contracts ?(renames=[]) (contracts : Core.contract list) : H.hir_stmt 
           None
   ) contracts
 
-and lower_block_line ?(renames=[]) = function
-  | Core.LineStmt stmt -> Some (lower_stmt ~renames stmt)
+and lower_block_line ?(renames=[]) ?(bound_vars=[]) = function
+  | Core.LineStmt stmt -> Some (lower_stmt ~renames ~bound_vars stmt)
   | Core.LineAbstraction _ad -> None  (* Nested abstractions handled separately *)
+
+(* --------------------------------------------------------------------------- *)
+(* Variable Binding Helpers                                                    *)
+(* --------------------------------------------------------------------------- *)
+
+(** Collect all variable names that are bound in a block *)
+and collect_bound_names_from_block (block : Core.block) : string list =
+  List.concat_map (function
+    | Core.LineStmt stmt -> collect_bound_names_from_stmt stmt
+    | Core.LineAbstraction _ -> []
+  ) block
+
+and collect_bound_names_from_stmt (stmt : Core.stmt) : string list =
+  match stmt.Parsed.value with
+  | Core.SBind binding ->
+      begin match binding.Core.bind_pattern.Parsed.value with
+      | Core.PatIdent n -> [n]
+      | Core.PatConstructor (n, [], _) -> [n]
+      | _ -> []
+      end
+  | Core.SLoop { body; _ } | Core.SWhile (_, body) | Core.SFor (_, _, body) ->
+      collect_bound_names_from_block body
+  | Core.SIf (_, then_block, else_block_opt) ->
+      let then_names = collect_bound_names_from_block then_block in
+      let else_names = match else_block_opt with
+        | Some else_block -> collect_bound_names_from_block else_block
+        | None -> []
+      in
+      then_names @ else_names
+  | _ -> []
+
+and lower_binding ?(renames=[]) ?(bound_vars=[]) binding : H.hir_stmt =
+  let name = match binding.Core.bind_pattern.Parsed.value with
+    | Core.PatIdent n -> n
+    | Core.PatConstructor (n, [], _) -> n  (* Uppercase identifier without args is a variable name *)
+    | _ -> "_"
+  in
+
+  let init = lower_expr ~renames binding.Core.bind_rhs in
+  
+  (* Check if this variable was already bound in this scope *)
+  if List.mem name bound_vars then
+    (* Rebinding: emit assignment *)
+    H.HirAssign (H.HirVar name, init)
+  else begin
+    (* First binding: emit declaration *)
+    (* Check if binding is marked mutable; if not, generate const *)
+    let is_mutable = List.mem Parsed.Mutable binding.Core.bind_modifiers in
+    let typ = Option.map lower_type_expr binding.Core.bind_declared_type in
+    H.HirVarDecl { name; typ; init = Some init; is_const = not is_mutable; is_comptime = false }
+  end
 
 (* --------------------------------------------------------------------------- *)
 (* Statement Lowering                                                          *)
 (* --------------------------------------------------------------------------- *)
 
-and lower_stmt ?(renames=[]) (stmt : Core.stmt) : H.hir_stmt =
+and lower_stmt ?(renames=[]) ?(bound_vars=[]) (stmt : Core.stmt) : H.hir_stmt =
   match stmt.Parsed.value with
   | Core.SBind binding ->
-      lower_binding ~renames binding
+      lower_binding ~renames ~bound_vars binding
   | Core.SReturn expr_opt ->
       H.HirReturn (Option.map (lower_expr ~renames) expr_opt)
   | Core.SBreak -> H.HirBreak None
   | Core.SContinue -> H.HirContinue
   | Core.SExpr e -> H.HirExprStmt (lower_expr ~renames e)
-  | Core.SLoop { condition; body = _ } ->
-      (* While loop *)
-      H.HirWhile (lower_expr ~renames condition, [])
+  | Core.SLoop { condition; body } ->
+      (* While loop - collect bound vars from body for rebinding detection *)
+      let body_bound_vars = collect_bound_names_from_block body in
+      let all_bound_vars = bound_vars @ body_bound_vars in
+      let body_stmts = List.filter_map (lower_block_line ~renames ~bound_vars:all_bound_vars) body in
+      H.HirWhile (lower_expr ~renames condition, body_stmts)
   | Core.SWhile (cond, body) ->
-      let body_stmts = List.filter_map (lower_block_line ~renames) body in
+      let body_bound_vars = collect_bound_names_from_block body in
+      let all_bound_vars = bound_vars @ body_bound_vars in
+      let body_stmts = List.filter_map (lower_block_line ~renames ~bound_vars:all_bound_vars) body in
       H.HirWhile (lower_expr ~renames cond, body_stmts)
   | Core.SFor (_pat, iter, body) ->
       (* For loop - simplified *)
-      let body_stmts = List.filter_map (lower_block_line ~renames) body in
+      let body_bound_vars = collect_bound_names_from_block body in
+      let all_bound_vars = bound_vars @ body_bound_vars in
+      let body_stmts = List.filter_map (lower_block_line ~renames ~bound_vars:all_bound_vars) body in
       H.HirFor ("_", lower_expr ~renames iter, body_stmts)
   | Core.SIf (cond, then_block, else_block_opt) ->
-      let then_stmts = List.filter_map (lower_block_line ~renames) then_block in
+      let then_bound_vars = collect_bound_names_from_block then_block in
+      let then_all_bound = bound_vars @ then_bound_vars in
+      let then_stmts = List.filter_map (lower_block_line ~renames ~bound_vars:then_all_bound) then_block in
       let else_stmts = match else_block_opt with
-        | Some else_block -> Some (List.filter_map (lower_block_line ~renames) else_block)
+        | Some else_block ->
+            let else_bound_vars = collect_bound_names_from_block else_block in
+            let else_all_bound = bound_vars @ else_bound_vars in
+            Some (List.filter_map (lower_block_line ~renames ~bound_vars:else_all_bound) else_block)
         | None -> None
       in
       H.HirIfStmt (lower_expr ~renames cond, then_stmts, else_stmts)
@@ -503,18 +566,7 @@ and lower_binding_with_ctx ?(renames=[]) ctx binding : H.hir_stmt =
     H.HirVarDecl { name; typ; init = Some init; is_const = not should_be_var; is_comptime = false }
   end
 
-and lower_binding ?(renames=[]) binding : H.hir_stmt =
-  let name = match binding.Core.bind_pattern.Parsed.value with
-    | Core.PatIdent n -> n
-    | Core.PatConstructor (n, [], _) -> n  (* Uppercase identifier without args is a variable name *)
-    | _ -> "_"
-  in
 
-  (* Check if binding is marked mutable; if not, generate const *)
-  let is_mutable = List.mem Parsed.Mutable binding.Core.bind_modifiers in
-  let typ = Option.map lower_type_expr binding.Core.bind_declared_type in
-  let init = lower_expr ~renames binding.Core.bind_rhs in
-  H.HirVarDecl { name; typ; init = Some init; is_const = not is_mutable; is_comptime = false }
 
 (* --------------------------------------------------------------------------- *)
 (* Parameter Lowering                                                          *)
