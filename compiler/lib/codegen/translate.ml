@@ -16,6 +16,7 @@ module Z = Zig_ast
 let rec translate_type = function
   | H.HirI8 -> Z.ZigI8 | H.HirI16 -> Z.ZigI16 | H.HirI32 -> Z.ZigI32 | H.HirI64 -> Z.ZigI64
   | H.HirI128 -> Z.ZigI128 | H.HirIsize -> Z.ZigIsize
+  | H.HirU0 -> Z.ZigU0 | H.HirU1 -> Z.ZigU1
   | H.HirU8 -> Z.ZigU8 | H.HirU16 -> Z.ZigU16 | H.HirU32 -> Z.ZigU32 | H.HirU64 -> Z.ZigU64
   | H.HirU128 -> Z.ZigU128 | H.HirUsize -> Z.ZigUsize
   | H.HirF16 -> Z.ZigF16 | H.HirF32 -> Z.ZigF32 | H.HirF64 -> Z.ZigF64 | H.HirF128 -> Z.ZigF128

@@ -51,6 +51,15 @@ type type_expr = type_expr_desc located
 and type_expr_desc =
   | TyInt
   | TyUInt
+  (* Fixed-width signed integers *)
+  | TyInt8 | TyInt16 | TyInt32 | TyInt64 | TyInt128
+  (* Fixed-width unsigned integers *)
+  | TyUInt8 | TyUInt16 | TyUInt32 | TyUInt64 | TyUInt128
+  (* Special integer types *)
+  | TyBit              (* u1 *)
+  | TyUnitInt          (* u0 *)
+  | TyImpossibleInt    (* i0 - technically doesn't exist in Zig but good for completeness *)
+  | TyComptimeInt      (* comptime_int *)
   | TyFloat
   | TyString
   | TyBool

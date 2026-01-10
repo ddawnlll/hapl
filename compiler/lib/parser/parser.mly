@@ -441,16 +441,7 @@ type_primary:
   | STAR t = type_primary
     { loc $startpos $endpos (TyPointer (t, false)) }
   (* Primitive types as identifiers *)
-  | name = TYPE_IDENT 
-    { loc $startpos $endpos 
-        (match name with
-         | "Int" -> TyInt 
-         | "UInt" -> TyUInt 
-         | "Float" -> TyFloat
-         | "String" -> TyString 
-         | "Bool" -> TyBool
-         | "Any" -> TyAny
-         | _ -> TyIdent name) }
+  | t = type_primary_ident { t }
   | FORALL vars = separated_nonempty_list(COMMA, TYPE_IDENT) DOT t = type_expr
     { loc $startpos $endpos (TyForall (List.map (fun name -> { tp_name = name; tp_constraints = [] }) vars, t)) }
   | LBRACKET t = type_expr RBRACKET
@@ -469,6 +460,33 @@ type_primary:
   | OPEN SET LBRACKET t = type_expr RBRACKET
     { loc $startpos $endpos (TySet (t, SetOpen)) }
   ;
+
+(* Helper for looking up type identifiers *)
+(* We do this in the semantic action to avoid exploding the token list *)
+type_primary_ident:
+  | name = TYPE_IDENT 
+    { loc $startpos $endpos 
+        (match name with
+         (* Standard Integers -> isize/usize *)
+         | "Int" -> TyInt 
+         | "UInt" -> TyUInt
+         (* Fixed-width Signed *)
+         | "Int8" -> TyInt8 | "Int16" -> TyInt16 | "Int32" -> TyInt32 | "Int64" -> TyInt64 | "Int128" -> TyInt128
+         (* Fixed-width Unsigned *)
+         | "UInt8" -> TyUInt8 | "UInt16" -> TyUInt16 | "UInt32" -> TyUInt32 | "UInt64" -> TyUInt64 | "UInt128" -> TyUInt128
+         (* Special Types *)
+         | "Bit" -> TyBit
+         | "UnitInt" -> TyUnitInt
+         | "ImpossibleInt" -> TyImpossibleInt
+         | "ConstInt" | "MetaInt" | "LiteralInt" -> TyComptimeInt
+         (* Floats *)
+         | "Float" -> TyFloat
+         (* Primitive Types *)
+         | "String" -> TyString 
+         | "Bool" -> TyBool
+         | "Any" -> TyAny
+         | "Unit" -> TyUnit
+         | _ -> TyIdent name) }
 
 (* ═══════════════════════════════════════════════════════════════════════════ *)
 (* Statements                                                                  *)

@@ -41,6 +41,7 @@ let rec emit_type = function
   | ZigBool -> "bool"
   | ZigI8 -> "i8" | ZigI16 -> "i16" | ZigI32 -> "i32" | ZigI64 -> "i64" | ZigI128 -> "i128"
   | ZigU8 -> "u8" | ZigU16 -> "u16" | ZigU32 -> "u32" | ZigU64 -> "u64" | ZigU128 -> "u128"
+  | ZigU0 -> "u0" | ZigU1 -> "u1"
   | ZigF16 -> "f16" | ZigF32 -> "f32" | ZigF64 -> "f64" | ZigF80 -> "f80" | ZigF128 -> "f128"
   | ZigUsize -> "usize" | ZigIsize -> "isize"
   | ZigComptime t -> "comptime " ^ emit_type t

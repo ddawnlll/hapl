@@ -22,7 +22,7 @@ type hir_type =
   (* Signed integers *)
   | HirI8 | HirI16 | HirI32 | HirI64 | HirI128 | HirIsize
   (* Unsigned integers *)
-  | HirU8 | HirU16 | HirU32 | HirU64 | HirU128 | HirUsize
+  | HirU0 | HirU1 | HirU8 | HirU16 | HirU32 | HirU64 | HirU128 | HirUsize
   (* Floating point *)
   | HirF16 | HirF32 | HirF64 | HirF128
   (* Other primitives *)
@@ -272,6 +272,7 @@ let add_main_stmt module_ stmt =
 let rec type_to_string = function
   | HirI8 -> "i8" | HirI16 -> "i16" | HirI32 -> "i32" | HirI64 -> "i64"
   | HirI128 -> "i128" | HirIsize -> "isize"
+  | HirU0 -> "u0" | HirU1 -> "u1"
   | HirU8 -> "u8" | HirU16 -> "u16" | HirU32 -> "u32" | HirU64 -> "u64"
   | HirU128 -> "u128" | HirUsize -> "usize"
   | HirF16 -> "f16" | HirF32 -> "f32" | HirF64 -> "f64" | HirF128 -> "f128"

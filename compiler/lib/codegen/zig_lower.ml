@@ -27,6 +27,8 @@ let rec lower_type (zty : Z.zig_type) : H.hir_type =
   | Z.ZigIsize -> H.HirIsize
   
   (* Unsigned integers *)
+  | Z.ZigU0 -> H.HirU0
+  | Z.ZigU1 -> H.HirU1
   | Z.ZigU8 -> H.HirU8
   | Z.ZigU16 -> H.HirU16
   | Z.ZigU32 -> H.HirU32

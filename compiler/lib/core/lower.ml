@@ -63,13 +63,25 @@ let mark_var_bound ctx name =
 
 let rec lower_type_expr (te : Core.type_expr) : H.hir_type =
   match te.Parsed.value with
-  | Core.TyInt -> H.HirI64
-  | Core.TyUInt -> H.HirU64
+  | Core.TyInt -> H.HirIsize      (* Semantic change: Int is now pointer-sized *)
+  | Core.TyUInt -> H.HirUsize     (* Semantic change: UInt is now pointer-sized *)
+  (* Fixed-width signed *)
+  | Core.TyInt8 -> H.HirI8 | Core.TyInt16 -> H.HirI16 | Core.TyInt32 -> H.HirI32 
+  | Core.TyInt64 -> H.HirI64 | Core.TyInt128 -> H.HirI128
+  (* Fixed-width unsigned *)
+  | Core.TyUInt8 -> H.HirU8 | Core.TyUInt16 -> H.HirU16 | Core.TyUInt32 -> H.HirU32 
+  | Core.TyUInt64 -> H.HirU64 | Core.TyUInt128 -> H.HirU128
+  (* Special integer types *)
+  | Core.TyBit -> H.HirU1
+  | Core.TyUnitInt -> H.HirU0
+  | Core.TyImpossibleInt -> H.HirStruct "i0" (* Will likely error in Zig, but preserves intent *)
+  | Core.TyComptimeInt -> H.HirStruct "comptime_int"
+  
   | Core.TyFloat -> H.HirF64
   | Core.TyString -> H.HirSlice H.HirU8
   | Core.TyBool -> H.HirBool
   | Core.TyUnit -> H.HirVoid
-  | Core.TyAny -> H.HirStruct "anytype"  (* Maps to Zig's anytype *)
+  | Core.TyAny -> H.HirAnytype      (* Maps to Zig's anytype *)
   | Core.TyIdent name -> lower_type_name name
   | Core.TySemanticType name -> lower_type_name name
   | Core.TyVar' name -> H.HirStruct name  (* Type variable as struct *)
@@ -142,13 +154,17 @@ let rec lower_type_expr (te : Core.type_expr) : H.hir_type =
 and lower_type_name name =
   match String.lowercase_ascii name with
   (* Signed integers *)
-  | "int" | "i64" -> H.HirI64
+  | "int" -> H.HirIsize | "i64" -> H.HirI64
   | "i8" -> H.HirI8 | "i16" -> H.HirI16 | "i32" -> H.HirI32
   | "i128" -> H.HirI128 | "isize" -> H.HirIsize
   (* Unsigned integers *)
-  | "uint" | "u64" | "uint64" -> H.HirU64
+  | "uint" -> H.HirUsize | "u64" | "uint64" -> H.HirU64
   | "u8" | "byte" -> H.HirU8 | "u16" -> H.HirU16 | "u32" | "uint32" -> H.HirU32
   | "u128" -> H.HirU128 | "usize" -> H.HirUsize
+  (* Special *)
+  | "bit" | "u1" -> H.HirU1
+  | "unitint" | "u0" -> H.HirU0
+  | "comptime_int" -> H.HirStruct "comptime_int"
   (* Floats *)
   | "float" | "f64" -> H.HirF64
   | "f16" -> H.HirF16 | "f32" -> H.HirF32 | "f128" -> H.HirF128

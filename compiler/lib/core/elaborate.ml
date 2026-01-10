@@ -26,6 +26,19 @@ let rec elaborate_type_expr (ty : Parsed.type_expr) : Core.type_expr =
   let desc = match ty.value with
     | Parsed.TyInt -> Core.TyInt
     | Parsed.TyUInt -> Core.TyUInt
+    (* Fixed-width signed integers *)
+    | Parsed.TyInt8 -> Core.TyInt8 | Parsed.TyInt16 -> Core.TyInt16
+    | Parsed.TyInt32 -> Core.TyInt32 | Parsed.TyInt64 -> Core.TyInt64
+    | Parsed.TyInt128 -> Core.TyInt128
+    (* Fixed-width unsigned integers *)
+    | Parsed.TyUInt8 -> Core.TyUInt8 | Parsed.TyUInt16 -> Core.TyUInt16
+    | Parsed.TyUInt32 -> Core.TyUInt32 | Parsed.TyUInt64 -> Core.TyUInt64
+    | Parsed.TyUInt128 -> Core.TyUInt128
+    (* Special integer types *)
+    | Parsed.TyBit -> Core.TyBit
+    | Parsed.TyUnitInt -> Core.TyUnitInt
+    | Parsed.TyImpossibleInt -> Core.TyImpossibleInt
+    | Parsed.TyComptimeInt -> Core.TyComptimeInt
     | Parsed.TyFloat -> Core.TyFloat
     | Parsed.TyString -> Core.TyString
     | Parsed.TyBool -> Core.TyBool

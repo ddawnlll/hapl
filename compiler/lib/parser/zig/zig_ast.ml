@@ -26,12 +26,13 @@ type zig_type =
   (* Primitives *)
   | ZigVoid | ZigBool
   | ZigI8 | ZigI16 | ZigI32 | ZigI64 | ZigI128 | ZigIsize
-  | ZigU8 | ZigU16 | ZigU32 | ZigU64 | ZigU128 | ZigUsize
+  | ZigU0 | ZigU1 | ZigU8 | ZigU16 | ZigU32 | ZigU64 | ZigU128 | ZigUsize
   | ZigF16 | ZigF32 | ZigF64 | ZigF80 | ZigF128
   (* Compound *)
   | ZigPointer of zig_type * pointer_kind * bool * bool (* type, kind, is_const, is_volatile *)
   | ZigArray of zig_type * int option
   | ZigSlice of zig_type
+  | ZigTuple of zig_type list
   | ZigOptional of zig_type
   | ZigError of zig_type
   (* Named *)
