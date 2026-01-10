@@ -1,0 +1,13 @@
+# Set (Union) of ColorTypes
+abstraction Color of Set which
+| RGBColor which (Int, Int, Int)
+| IntColor which Int
+| StringColor which String
+
+# Closed set of colors (exhaustive matching required)
+abstraction Colors of Set[Color] which 
+| Red which (255, 0, 0)   |>> Color.RGBColor    |>> Color
+| Green which (0, 255, 0) |>> Color.RGBColor    |>> Color
+| Blue which (0, 0, 255)  |>> Color.RGBColor    |>> Color
+| Yellow which "Yellow"   |>> Color.StringColor |>> Color
+| Orange which 255        |>> Color.IntColor    |>> Color
