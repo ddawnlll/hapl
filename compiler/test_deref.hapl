@@ -1,0 +1,3 @@
+abstraction test of function(addr of Int) -> Void:
+    | abstraction ptr of const *volatile U8 which addr >> Usize >> Pointer
+    | ptr.* = 0

@@ -36,11 +36,14 @@ sed -i 's/pub fn kmain/export fn kmain/' ${BUILD_DIR}/vga_kernel.zig
 # 4. Compile Zig to Object (vga_kernel.o) inside Container
 echo "[*] Compiling Zig to Object (in container)..."
 # Target x86-freestanding (32-bit)
+# -fno-stack-check: Disable stack probing (no __zig_probe_stack)
+# -OReleaseSafe or -OReleaseSmall: Avoid debug code that needs memset/memcpy
+# -fno-builtin: Don't use builtin libc functions
 docker run --rm \
     -v "$PWD:/home/opam/app:Z" \
     -w /home/opam/app \
     haplc:dev \
-    zig build-obj ${BUILD_DIR}/vga_kernel.zig -target x86-freestanding -I ${BUILD_DIR} -femit-bin=${BUILD_DIR}/vga_kernel.o
+    zig build-obj ${BUILD_DIR}/vga_kernel.zig -target x86-freestanding -I ${BUILD_DIR} -femit-bin=${BUILD_DIR}/vga_kernel.o -fno-stack-check -OReleaseSmall
 
 # 5. Link Kernel (kernel.bin)
 echo "[*] Linking kernel.bin (32-bit)..."

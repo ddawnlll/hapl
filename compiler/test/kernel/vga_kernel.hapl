@@ -1,12 +1,23 @@
 # VGA X86 KERNEL
 
 # Import memory helper (expects mem.zig in build dir)
-abstraction Mem of module Zig from "mem.zig"
 
 abstraction VGA_BASE of Int = 0xB8000
 abstraction WIDTH of Int = 80
 
 abstraction WHITE_ON_BLACK of Int = 0x0F
+
+
+abstraction write_volatile of function(addr of Int, val of Int) -> Void:
+    | abstraction ptr of const *volatile U8 which addr >> Usize >> Pointer 
+    | ptr.* = (val |>> U8)
+
+abstraction fill_memory of function(base of Int, count of Int, val of Int, step of Int) -> Void:
+    | bind i: Int = 0
+    | loop i < count function ():
+        | Mem.write_volatile(base + (i * step), val)
+        | bind i = i + 1
+    | return
 
 # Write char and color
 abstraction vga_putc of function(c of Int, color of Int, x of Int, y of Int) -> Void:
@@ -16,7 +27,7 @@ abstraction vga_putc of function(c of Int, color of Int, x of Int, y of Int) -> 
     | Mem.write_volatile(addr + 1, color)
     | return
 
-# String helper functions (inline for now until imports work)
+# String helper functions (inline until module imports work)
 abstraction str_len of function(s of String) -> USize:
     | return s->len
 
@@ -25,10 +36,9 @@ abstraction str_char_at of function(s of String, idx of USize) -> Int:
 
 abstraction vga_putstr of function(str of String, x of Int, y of Int) -> Void:
     | bind i: USize = 0
-    | loop i < str_len(str) function ():  
+    | loop i < str_len(str) function ():
         | vga_putc(str_char_at(str, i), WHITE_ON_BLACK, x + i, y)
-        | bind i = i + 1 
-    | return
+        | bind i = i + 1
 
 # Clear screen using helper
 abstraction clear_screen of function(color of Int) -> Void:
@@ -43,5 +53,5 @@ abstraction kmain of function() -> Void:
     
     | vga_putc(72, WHITE_ON_BLACK, 0, 0)  # H
     | vga_putc(105, WHITE_ON_BLACK, 1, 0) # i
-    | vga_putstr("Allah yok!", 0, 1)
+    | vga_putstr("Hello world!", 0, 1)
     | return
