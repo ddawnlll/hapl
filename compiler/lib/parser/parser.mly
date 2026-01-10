@@ -25,8 +25,8 @@
 (* Keywords *)
 %token ABSTRACTION ABSTRACTS OF WHICH WITH BIND LAMBDA FUNCTION TYPE EXTERNAL
 %token MATCH WHEN IF THEN ELSE FORALL
-%token LOOP WHILE FOR IN BREAK CONTINUE RETURN RUNTIME
-%token ENSURES REQUIRES STATIC CONST
+%token LOOP WHILE FOR IN BREAK CONTINUE RETURN RUNTIME END
+%token ENSURES REQUIRES STATIC CONST VOLATILE
 %token MODULE FROM USE PUB
 
 (* Literals *)
@@ -74,7 +74,7 @@
 %token ARROW ARROW_LEFT FAT_ARROW
 
 (* Special *)
-%token UNDERSCORE NEWLINE EOF
+%token UNDERSCORE NEWLINE EOF DOT_STAR
 
 (* Documentation comments *)
 %token <string> DOC_COMMENT
@@ -224,14 +224,30 @@ implements_clause:
   ;
 
 type_abstraction:
-  | ty = type_expr init = option(struct_init_clause) 
-    contracts = list(contract) value = option(preceded(EQ, expr))
-    { { ta_type = ty; ta_init = init; ta_contracts = contracts; ta_value = value } }
+  | ty = type_expr 
+    (* Handle init (struct) or value (expr) *)
+    init_val = init_or_value
+    contracts = list(contract) 
+    (* EQ value is secondary or fallback if init_val didn't provide value *)
+    eq_val = option(preceded(EQ, expr))
+    { 
+      let (init, val1) = init_val in
+      let value = match val1, eq_val with
+        | Some v, _ -> Some v
+        | None, Some v -> Some v
+        | None, None -> None
+      in
+      { ta_type = ty; ta_init = init; ta_contracts = contracts; ta_value = value } 
+    }
   ;
 
-struct_init_clause:
-  | WHICH fields = struct_init { fields }
-  ;
+init_or_value:
+  | (* Empty *) { (None, None) }
+  | WHICH fields = struct_init { (Some fields, None) }
+  | WHICH e = expr { (None, Some e) }
+
+
+
 
 struct_init:
   | fs = list(preceded(PIPE, field_init)) { fs }
@@ -356,6 +372,11 @@ type_term:
   ;
 
 type_primary:
+  (* Pointer types: *T or *volatile T *)
+  | STAR VOLATILE t = type_primary
+    { loc $startpos $endpos (TyPointer (t, true)) }
+  | STAR t = type_primary
+    { loc $startpos $endpos (TyPointer (t, false)) }
   (* Primitive types as identifiers *)
   | name = TYPE_IDENT 
     { loc $startpos $endpos 
@@ -376,6 +397,7 @@ type_primary:
   | AT name = TYPE_IDENT
     { loc $startpos $endpos (TySemanticType name) }
   | LPAREN t = type_expr RPAREN { t }
+  | CONST t = type_primary { t } (* Allow const prefix, ignore for now/bind to type *)
   ;
 
 (* ═══════════════════════════════════════════════════════════════════════════ *)
@@ -389,6 +411,7 @@ stmt:
     { loc $startpos $endpos (SReturn e) }
   | BREAK { loc $startpos $endpos SBreak }
   | CONTINUE { loc $startpos $endpos SContinue }
+  | END { loc $startpos $endpos SEnd }
   | LOOP cond = expr FUNCTION LPAREN RPAREN COLON newlines body = block
     { loc $startpos $endpos (SLoop { loop_condition = cond; loop_body = body }) }
   | LOOP cond = expr FUNCTION option(COLON) newlines body = block
@@ -555,6 +578,8 @@ postfix_expr:
     { mk_expr (ESubscript (e, idx)) $startpos $endpos }
   | e = postfix_expr PIPE_ENHANCE name = TYPE_IDENT
     { mk_expr (EUnitLiteral (e, name)) $startpos $endpos }
+  | e = postfix_expr DOT_STAR
+    { mk_expr (EUnop (OpDeref, e)) $startpos $endpos }
   | e = primary_expr { e }
   ;
 

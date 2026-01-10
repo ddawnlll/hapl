@@ -373,6 +373,7 @@ and pp_binop = function
 and pp_unop = function
   | Parsed.OpNot -> "!" | Parsed.OpNeg -> "-"
   | Parsed.OpPos -> "+" | Parsed.OpIndex -> "@"
+  | Parsed.OpDeref -> ".*"
 
 let rec pp_pattern pat = 
   match pat.Parsed.value with
@@ -438,6 +439,8 @@ let pp_top_level = function
       Printf.printf "for ...\n"
   | Core.TopStmt { value = Core.SIf _; _ } ->
       Printf.printf "if ...\n"
+  | Core.TopStmt { value = Core.SEnd; _ } ->
+      ()  (* End block marker - no output *)
   | Core.TopBind b ->
       Printf.printf "bind %s = %s\n"
         (pp_pattern b.bind_pattern)
@@ -618,6 +621,9 @@ let parse_source ?(verbose=false) filename source =
           | Parser.UNDERSCORE -> "UNDERSCORE"
           | Parser.NEWLINE -> "NEWLINE"
           | Parser.RUNTIME -> "RUNTIME"
+          | Parser.END -> "END"
+          | Parser.VOLATILE -> "VOLATILE"
+          | Parser.DOT_STAR -> "DOT_STAR"
           | Parser.EOF -> "EOF"
         in
         
@@ -760,6 +766,9 @@ let compile config filename source =
         | Parser.UNDERSCORE -> "UNDERSCORE"
         | Parser.NEWLINE -> "NEWLINE"
         | Parser.RUNTIME -> "RUNTIME"
+        | Parser.END -> "END"
+        | Parser.VOLATILE -> "VOLATILE"
+        | Parser.DOT_STAR -> "DOT_STAR"
         | Parser.EOF -> "EOF"
       );
       if tok <> Parser.EOF then dump_all ()

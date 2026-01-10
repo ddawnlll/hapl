@@ -73,6 +73,7 @@ type unop =
   | OpNeg      (** -42 *)
   | OpPos      (** +42 *)
   | OpIndex    (** @element *)
+  | OpDeref    (** ptr.* *)
 
 type assign_op =
   | AssignSimple             (** x = 5 *)
@@ -99,6 +100,7 @@ and type_expr_desc =
   | TyAny                                       (** Any type: maps to Zig anytype *)
   | TyIdent of string                           (** User-defined type *)
   | TyVar of string                             (** Type variable: 'a *)
+  | TyPointer of type_expr * bool               (** Pointer: *T or *volatile T, bool=is_volatile *)
   | TyArrow of type_expr * type_expr            (** Function type: Int -> String *)
   | TyArray of type_expr * expr                 (** Array: [Int : 10] *)
   | TyList of type_expr                         (** List: [String] *)
@@ -219,6 +221,7 @@ and stmt_desc =
   | SBind of pattern * type_expr option * expr  (** bind pattern: Type = expr *)
   | SReturn of expr option                      (** return result *)
   | SBreak
+  | SEnd  (* Block termination marker *)
   | SContinue
   | SExpr of expr                               (** expression statement *)
   | SLoop of loop_stmt

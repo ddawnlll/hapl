@@ -21,9 +21,9 @@
       ("lambda", LAMBDA); ("function", FUNCTION); ("type", TYPE);
       ("match", MATCH); ("when", WHEN); ("if", IF); ("then", THEN);
       ("else", ELSE); ("forall", FORALL); ("loop", LOOP); ("while", WHILE);
-      ("for", FOR); ("in", IN); ("break", BREAK); ("continue", CONTINUE);
+      ("for", FOR); ("in", IN); ("break", BREAK); ("continue", CONTINUE); ("end", END);
       ("return", RETURN); ("ensures", ENSURES); ("requires", REQUIRES);
-      ("static", STATIC); ("const", CONST);
+      ("static", STATIC); ("const", CONST); ("volatile", VOLATILE);
       ("true", TRUE); ("false", FALSE); ("null", NULL);
       (* Module system keywords *)
       ("module", MODULE); ("from", FROM); ("use", USE); ("pub", PUB);
@@ -234,6 +234,16 @@
     | "^="          { CARET_EQ }
     | "|="          { PIPE_EQ }
     
+    (* Pipe operators *)
+    | "|>"          { PIPE_RIGHT }
+    | "|>>"         { PIPE_ENHANCE }
+    | "|=>"         { PIPE_CONVERT }
+    | "|->"         { PIPE_PRESERVE }
+    | "<|"          { PIPE_LEFT }
+    | "<<|"         { PIPE_ENHANCE_LEFT }
+    | "<=|"         { PIPE_CONVERT_LEFT }
+    | "<-|"         { PIPE_PRESERVE_LEFT }
+    
     (* Alternative compound assignment (right-to-left) *)
     | "=+"          { EQ_PLUS }
     | "=-"          { EQ_MINUS }
@@ -278,6 +288,7 @@
     | ';'           { SEMICOLON }
     | ':'           { COLON }
     | '|'           { if is_at_line_start lexbuf && peek_stmt_keyword lexbuf then PIPE_STMT else PIPE }
+    | ".*"          { DOT_STAR }
     | '.'           { DOT }
     | '@'           { AT }
     | '_'           { UNDERSCORE }
