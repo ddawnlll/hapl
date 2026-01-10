@@ -38,9 +38,11 @@ test/std/_haplbuild/
 # Test binaries
 test_time
 test_zigmodule
-
-# Kernel artifacts
-test/kernel/_haplbuild/
-test/kernel/iso/
-*.iso
-*.bin
+arr_access
+test/ints
+test/kernel/vga_kernel
+test/test
+test_all_semantic_types
+test_builtins
+test/general/_haplbuild/
+test/zigtest/_haplbuild/

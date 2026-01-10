@@ -5,11 +5,17 @@ Set abstractions unify enums, ADTs, and symbolic constants under one abstraction
 ## Basic Syntax
 
 ```hapl
+# Set (Union) of ColorTypes
+abstraction Color of Set which absorbs constructor
+| RGBColor which (Int, Int, Int)
+| IntColor which Int
+| StringColor which String
+
 # Closed set of colors (exhaustive matching required)
 abstraction Colors of closed Set[Color] which absorbs constructor
-| Red which (255, 0, 0) |>> RGBColor
-| Green which (0, 255, 0) |>> RGBColor
-| Blue which (0, 0, 255) |>> RGBColor
+| Red which (255, 0, 0) |>> Color.RGBColor |>> Color
+| Green which (0, 255, 0) |>> Color.RGBColor |>> Color
+| Blue which (0, 0, 255) |>> Color.RGBColor |>> Color
 ```
 
 ## Set Types
