@@ -389,6 +389,8 @@ stmt:
     { loc $startpos $endpos (SReturn e) }
   | BREAK { loc $startpos $endpos SBreak }
   | CONTINUE { loc $startpos $endpos SContinue }
+  | LOOP cond = expr FUNCTION LPAREN RPAREN COLON newlines body = block
+    { loc $startpos $endpos (SLoop { loop_condition = cond; loop_body = body }) }
   | LOOP cond = expr FUNCTION option(COLON) newlines body = block
     { loc $startpos $endpos (SLoop { loop_condition = cond; loop_body = body }) }
   | WHILE cond = expr option(COLON) newlines body = block
