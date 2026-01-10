@@ -28,6 +28,7 @@ type t =
   | TError of string                  (** Error type for recovery *)
   | TGeneric of string * t list       (** Applied generic type: Result[Int, String] *)
   | TSemantic of string * t list      (** Semantic type: @Optional[Int] *)
+  | TSet of t * string list           (** Set abstraction: Set[T] with element names *)
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Classification                                                               *)
@@ -100,6 +101,7 @@ let rec free_tvars = function
   | TError _ -> []
   | TGeneric (_, args) -> List.concat_map free_tvars args
   | TSemantic (_, args) -> List.concat_map free_tvars args
+  | TSet (t, _) -> free_tvars t
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Substitution                                                                 *)
@@ -140,6 +142,7 @@ let rec apply_subst (s : subst) = function
   | TError msg -> TError msg
   | TGeneric (name, args) -> TGeneric (name, List.map (apply_subst s) args)
   | TSemantic (name, args) -> TSemantic (name, List.map (apply_subst s) args)
+  | TSet (t, elems) -> TSet (apply_subst s t, elems)
 
 (** Compose two substitutions: apply s2 then s1 *)
 let compose_subst (s1 : subst) (s2 : subst) : subst =
@@ -285,6 +288,8 @@ let rec pp = function
       Printf.sprintf "%s[%s]" name (String.concat ", " (List.map pp args))
   | TSemantic (name, args) ->
       Printf.sprintf "@%s[%s]" name (String.concat ", " (List.map pp args))
+  | TSet (t, elems) ->
+      Printf.sprintf "Set[%s] { %s }" (pp t) (String.concat ", " elems)
 
 (** Detailed pretty-print including abstraction's underlying type *)
 let pp_detailed = function

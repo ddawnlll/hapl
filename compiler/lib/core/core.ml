@@ -67,6 +67,20 @@ and type_expr_desc =
   | TyUnion of type_expr list
   | TyGeneric of type_expr * type_expr list
   | TySemanticType of string
+  | TySet of type_expr * set_modifier           (** Set[T]: closed/open set of abstractions *)
+
+(** Set openness modifier *)
+and set_modifier = CSetClosed | CSetOpen
+
+(** Absorption rule for Set elements *)
+and absorption_rule = CAbsorbConstructor | CAbsorbValue | CAbsorbNone
+
+(** Set element declaration *)
+and set_element = {
+  cse_name: string;
+  cse_type: type_expr option;
+  cse_value: expr option;
+}
 
 and type_param = {
   tp_name : string;
@@ -280,6 +294,16 @@ and abstraction_rhs =
   | CAbstModule of string                       (** Module import path *)
   | CAbstZigModule of string                    (** Zig stdlib import path *)
   | CAbstExpr of expr                           (** Expression abstraction *)
+  | CAbstSet of c_set_abstraction               (** Set abstraction *)
+
+(** Core Set abstraction *)
+and c_set_abstraction = {
+  csa_element_type: type_expr;                  (** Set[T]: the element type T *)
+  csa_modifier: set_modifier;                   (** closed or open *)
+  csa_absorption: absorption_rule;              (** absorbs constructor/value/none *)
+  csa_elements: set_element list;               (** | R | G | B elements *)
+}
+
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Abstraction Declaration (binder for top-level abstractions)                 *)
