@@ -1,5 +1,5 @@
 # Set (Union) of ColorTypes
-abstraction Color of Set which
+abstraction Color of Set 
 | RGBColor which (Int, Int, Int)
 | IntColor which Int
 | StringColor which String

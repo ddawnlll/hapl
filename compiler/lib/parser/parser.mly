@@ -132,6 +132,11 @@
 %token BIDIRECTIONAL
 %token PIPE_STMT
 
+(* ... *)
+
+%type <unit> any_pipe
+
+
 (* Assignment operators *)
 %token EQ
 %token PLUS_EQ MINUS_EQ STAR_EQ SLASH_EQ PERCENT_EQ
@@ -208,6 +213,11 @@ top_level_item:
 newlines:
   | (* empty *) { () }
   | NEWLINE newlines { () }
+  ;
+
+any_pipe:
+  | PIPE { () }
+  | PIPE_STMT { () }
   ;
 
 (* ═══════════════════════════════════════════════════════════════════════════ *)
@@ -304,11 +314,12 @@ absorption_rule:
   | VALUE { AbsorbValue }
 
 set_elements_head:
-  | newlines PIPE body = set_element_body tail = set_elements_tail { body :: tail }
+  | newlines any_pipe body = set_element_body tail = set_elements_tail { body :: tail }
   ;
 
 set_elements_tail:
-  | newlines PIPE body = set_element_body tail = set_elements_tail { body :: tail }
+  | any_pipe body = set_element_body tail = set_elements_tail { body :: tail }
+  | NEWLINE tail = set_elements_tail { tail }
   | (* empty *) { [] }
   ;
 
@@ -366,7 +377,7 @@ init_or_value:
 
 
 struct_init:
-  | fs = list(preceded(PIPE, field_init)) { fs }
+  | fs = list(preceded(any_pipe, field_init)) { fs }
   ;
 
 field_init:
@@ -421,7 +432,7 @@ contract:
   ;
 
 struct_body:
-  | fields = list(preceded(PIPE, field_decl)) { fields }
+  | fields = list(preceded(any_pipe, field_decl)) { fields }
   ;
 
 field_decl:
@@ -449,7 +460,7 @@ type_params:
   ;
 
 type_body:
-  | variants = separated_nonempty_list(PIPE, variant) { TBodySum variants }
+  | variants = separated_nonempty_list(any_pipe, variant) { TBodySum variants }
   | WHICH body = struct_body { TBodyProduct body }
   | ty = type_expr { TBodyAlias ty }
   ;
@@ -485,7 +496,7 @@ type_arrow:
   ;
 
 type_union:
-  | ts = separated_nonempty_list(PIPE, type_term) 
+  | ts = separated_nonempty_list(any_pipe, type_term) 
     { match ts with
       | [t] -> t
       | ts -> loc $startpos $endpos (TyUnion ts) }
