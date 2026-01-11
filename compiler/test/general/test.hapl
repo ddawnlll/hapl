@@ -16,22 +16,22 @@
 
 # Debug and assertion functions
 external "std.debug.print" abstraction dbg_print of function(fmt of String, args of Any)
-external "std.debug.assert" abstraction assert which function(ok of Bool)
+external "std.debug.assert" abstraction assert of function(ok of Bool)
 
 # Math functions
-external "std.math.sqrt" abstraction sqrt which function(x of Float) -> Float
-external "std.math.pow" abstraction pow which function(base of Float, exp of Float) -> Float
-external "std.math.floor" abstraction floor which function(x of Float) -> Float
-external "std.math.ceil" abstraction ceil which function(x of Float) -> Float
+external "std.math.sqrt" abstraction sqrt of function(x of Float) -> Float
+external "std.math.pow" abstraction pow of function(base of Float, exp of Float) -> Float
+external "std.math.floor" abstraction floor of function(x of Float) -> Float
+external "std.math.ceil" abstraction ceil of function(x of Float) -> Float
 
 # Arithmetic builtins
-external "@max" abstraction max which function(a of Int, b of Int) -> Int
-external "@min" abstraction min which function(a of Int, b of Int) -> Int
-external "@abs" abstraction abs which function(x of Int) -> Int
-external "@divTrunc" abstraction div_trunc which function(a of Int, b of Int) -> Int
+external "@max" abstraction max of function(a of Int, b of Int) -> Int
+external "@min" abstraction min of function(a of Int, b of Int) -> Int
+external "@abs" abstraction abs of function(x of Int) -> Int
+external "@divTrunc" abstraction div_trunc of function(a of Int, b of Int) -> Int
 
 # Bit manipulation builtins
-external "@popCount" abstraction pop_count which function(x of UInt) -> UInt
+external "@popCount" abstraction pop_count of function(x of UInt) -> UInt
 
 # ──────────────────────────────────────────────────────────────────────────────
 # PART 2: VALUE ABSTRACTIONS AND VARIABLES
@@ -52,49 +52,48 @@ abstraction VERSION of static const String = "1.0.0"
 # ──────────────────────────────────────────────────────────────────────────────
 
 # Single argument lambda
-# Single argument lambda
-abstraction square of (Int -> Int) which lambda (x of Int) -> Int: x * x
+abstraction square of lambda (x of Int) -> Int: x * x
 
 # Multiple arguments lambda
-abstraction multiply of ((Int, Int) -> Int) which lambda (a of Int, b of Int) -> Int: a * b
+abstraction multiply of lambda (a of Int, b of Int) -> Int: a * b
 
 # Add function
-abstraction add of ((Int, Int) -> Int) which lambda (a of Int, b of Int) -> Int: a + b
+abstraction add of lambda (a of Int, b of Int) -> Int: a + b
 
 # Higher-order function
-abstraction apply_twice of (((Int -> Int), Int) -> Int) which lambda (f of (Int -> Int), x of Int) -> Int:
+abstraction apply_twice of lambda (f of (Int -> Int), x of Int) -> Int:
     x |> f |> f
 
 # Lambda with float operations
-abstraction to_celsius of (Float -> Float) which lambda (f of Float) -> Float: (f - 32.0) * 5.0 / 9.0
+abstraction to_celsius of lambda (f of Float) -> Float: (f - 32.0) * 5.0 / 9.0
 
 # Identity lambda
-abstraction identity_int of (Int -> Int) which lambda (x of Int) -> Int: x
+abstraction identity_int of lambda (x of Int) -> Int: x
 
 # Boolean lambdas
-abstraction is_positive of (Int -> Bool) which lambda (x of Int) -> Bool: x > 0
-abstraction is_even of (Int -> Bool) which lambda (x of Int) -> Bool: x % 2 == 0
-abstraction is_zero of (Int -> Bool) which lambda (x of Int) -> Bool: x == 0
+abstraction is_positive of lambda (x of Int) -> Bool: x > 0
+abstraction is_even of lambda (x of Int) -> Bool: x % 2 == 0
+abstraction is_zero of lambda (x of Int) -> Bool: x == 0
 
 # Comparison lambdas
-abstraction greater_than of ((Int, Int) -> Bool) which lambda (a of Int, b of Int) -> Bool: a > b
-abstraction less_than of ((Int, Int) -> Bool) which lambda (a of Int, b of Int) -> Bool: a < b
+abstraction greater_than of lambda (a of Int, b of Int) -> Bool: a > b
+abstraction less_than of lambda (a of Int, b of Int) -> Bool: a < b
 
 # Increment and double
-abstraction increment of (Int -> Int) which lambda (x of Int) -> Int: x + 1
-abstraction double of (Int -> Int) which lambda (x of Int) -> Int: x * 2
+abstraction increment of lambda (x of Int) -> Int: x + 1
+abstraction double of lambda (x of Int) -> Int: x * 2
 
 # ──────────────────────────────────────────────────────────────────────────────
 # PART 4: TURING FUNCTIONS (Imperative, Statement-based)
 # ──────────────────────────────────────────────────────────────────────────────
 
 # Basic turing function with const binding
-abstraction compute_sum of ((Int, Int) -> Int) which function (a of Int, b of Int) -> Int:
+abstraction compute_sum of function (a of Int, b of Int) -> Int:
 | bind result: Int = a + b
 | return result
 
 # Function with mutable variable
-abstraction factorial of (UInt -> UInt) which function (n of UInt) -> UInt:
+abstraction factorial of function (n of UInt) -> UInt:
 # | bind result: UInt = 1
 # | bind i: UInt = n
 # | loop i > 1 function:
@@ -107,26 +106,26 @@ else
     | return n * (n - 1 |> factorial)
 
 # Function with multiple local bindings
-abstraction compute_complex which function (x of Int, y of Int) -> Int:
+abstraction compute_complex of function (x of Int, y of Int) -> Int:
 | bind doubled = x * 2
 | bind tripled = y * 3
 | bind combined = doubled + tripled
 | return combined
 
 # Function with early return via conditionals
-abstraction safe_divide which function (a of Int, b of Int) -> Int:
+abstraction safe_divide of function (a of Int, b of Int) -> Int:
 | if b == 0:
     | return 0
 else
     | return a |> div_trunc <| b
 
 # Void function (side effects only)
-abstraction log_value which function (msg of String) -> Void:
+abstraction log_value of function (msg of String) -> Void:
 | "Testing: {s}\n" |> dbg_print <| [msg]
 | return
 
 # Recursive sum function
-abstraction recursive_sum which function (n of Int) -> Int:
+abstraction recursive_sum of function (n of Int) -> Int:
 | if n <= 0:
     | return 0
 else
@@ -136,7 +135,7 @@ else
 # PART 5: CONTROL FLOW - IF-ELSE EXPRESSIONS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_if_else which function () -> Void:
+abstraction test_if_else of function () -> Void:
 | "Testing if-else expressions...\n" |> dbg_print <| []
 
 # Simple if-else
@@ -155,7 +154,7 @@ abstraction test_if_else which function () -> Void:
 # PART 6: CONTROL FLOW - PATTERN MATCHING
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_pattern_matching which function () -> Void:
+abstraction test_pattern_matching of function () -> Void:
 | "Testing pattern matching...\n" |> dbg_print <| []
 
 # Literal pattern matching
@@ -179,7 +178,7 @@ abstraction test_pattern_matching which function () -> Void:
 # PART 7: CONTROL FLOW - PATTERN MATCHING WITH OPTIONAL
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_option_matching which function () -> Void:
+abstraction test_option_matching of function () -> Void:
 | "Testing Option pattern matching...\n" |> dbg_print <| []
 
 # Match on Some
@@ -202,7 +201,7 @@ abstraction test_option_matching which function () -> Void:
 # PART 8: CONTROL FLOW - PATTERN MATCHING WITH RESULT
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_result_matching which function () -> Void:
+abstraction test_result_matching of function () -> Void:
 | "Testing Result pattern matching...\n" |> dbg_print <| []
 
 # Match on Ok
@@ -225,7 +224,7 @@ abstraction test_result_matching which function () -> Void:
 # PART 9: LOOPS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_loops which function () -> Void:
+abstraction test_loops of function () -> Void:
 | "Testing loop loops...\n" |> dbg_print <| []
 
 # Simple loop loop - count to 5
@@ -248,7 +247,7 @@ abstraction test_loops which function () -> Void:
 # PART 10: LOOPS - ITERATION PATTERNS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_for_iteration which function () -> Void:
+abstraction test_for_iteration of function () -> Void:
 | "Testing iteration patterns...\n" |> dbg_print <| []
 
 # Manual iteration simulation
@@ -265,7 +264,7 @@ abstraction test_for_iteration which function () -> Void:
 # PART 11: ARITHMETIC OPERATORS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_arithmetic which function () -> Void:
+abstraction test_arithmetic of function () -> Void:
 | "Testing arithmetic operators...\n" |> dbg_print <| []
 
 # Addition
@@ -295,7 +294,7 @@ abstraction test_arithmetic which function () -> Void:
 # PART 12: COMPARISON OPERATORS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_comparison which function () -> Void:
+abstraction test_comparison of function () -> Void:
 | "Testing comparison operators...\n" |> dbg_print <| []
 
 # Equality
@@ -330,7 +329,7 @@ abstraction test_comparison which function () -> Void:
 # PART 13: LOGICAL OPERATORS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_logical which function () -> Void:
+abstraction test_logical of function () -> Void:
 | "Testing logical operators...\n" |> dbg_print <| []
 
 # AND
@@ -359,7 +358,7 @@ abstraction test_logical which function () -> Void:
 # PART 14: BITWISE OPERATORS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_bitwise which function () -> Void:
+abstraction test_bitwise of function () -> Void:
 | "Testing bitwise operators...\n" |> dbg_print <| []
 
 # Bitwise AND (&)
@@ -399,7 +398,7 @@ abstraction test_bitwise which function () -> Void:
 # PART 15: PIPE OPERATORS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_pipes which function () -> Void:
+abstraction test_pipes of function () -> Void:
 | "Testing pipe operators...\n" |> dbg_print <| []
 
 # Basic forward pipe |> with single arg
@@ -420,7 +419,7 @@ abstraction test_pipes which function () -> Void:
 # PART 16: LAMBDA FUNCTION TESTS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_lambdas which function () -> Void:
+abstraction test_lambdas of function () -> Void:
 | "Testing lambda functions...\n" |> dbg_print <| []
 
 # Simple lambda
@@ -457,7 +456,7 @@ abstraction test_lambdas which function () -> Void:
 # PART 17: TURING FUNCTION TESTS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_turing_functions which function () -> Void:
+abstraction test_turing_functions of function () -> Void:
 | "Testing turing functions...\n" |> dbg_print <| []
 
 # Basic turing function
@@ -482,7 +481,7 @@ abstraction test_turing_functions which function () -> Void:
 # PART 18: HIGHER-ORDER FUNCTIONS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_higher_order which function () -> Void:
+abstraction test_higher_order of function () -> Void:
 | "Testing higher-order functions...\n" |> dbg_print <| []
 
 # Apply twice
@@ -501,7 +500,7 @@ abstraction test_higher_order which function () -> Void:
 # PART 19: EXTERNAL ZIG FUNCTION TESTS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_external_functions which function () -> Void:
+abstraction test_external_functions of function () -> Void:
 | "Testing external Zig functions...\n" |> dbg_print <| []
 
 # Math builtins using pipes
@@ -530,7 +529,7 @@ abstraction test_external_functions which function () -> Void:
 # PART 20: RECURSION
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_recursion which function () -> Void:
+abstraction test_recursion of function () -> Void:
 | "Testing recursion...\n" |> dbg_print <| []
 
 | (5 |> recursive_sum) == 15 |> assert
@@ -543,7 +542,7 @@ abstraction test_recursion which function () -> Void:
 # PART 21: SEMANTIC TYPES (Optional, Result, etc.)
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_semantic_types which function () -> Void:
+abstraction test_semantic_types of function () -> Void:
 | "Testing semantic types...\n" |> dbg_print <| []
 
 # Optional type
@@ -576,7 +575,7 @@ abstraction test_semantic_types which function () -> Void:
 # PART 22: COMPOUND ASSIGNMENTS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_compound_assignments which function () -> Void:
+abstraction test_compound_assignments of function () -> Void:
 | "Testing compound assignments...\n" |> dbg_print <| []
 
 # | bind x: Int = 10
@@ -603,7 +602,7 @@ abstraction test_compound_assignments which function () -> Void:
 # PART 23: NESTED CONTROL STRUCTURES
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_nested_control which function () -> Void:
+abstraction test_nested_control of function () -> Void:
 | "Testing nested control structures...\n" |> dbg_print <| []
 
 # Nested if-else
@@ -630,7 +629,7 @@ abstraction test_nested_control which function () -> Void:
 # PART 24: EXPRESSION PRECEDENCE
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_precedence which function () -> Void:
+abstraction test_precedence of function () -> Void:
 | "Testing operator precedence...\n" |> dbg_print <| []
 
 # Arithmetic precedence
@@ -654,7 +653,7 @@ abstraction test_precedence which function () -> Void:
 # PART 25: STRING OPERATIONS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_strings which function () -> Void:
+abstraction test_strings of function () -> Void:
 | "Testing string operations...\n" |> dbg_print <| []
 
 # | bind hello: String = "Hello"
@@ -674,7 +673,7 @@ abstraction test_strings which function () -> Void:
 # PART 26: FLOAT OPERATIONS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_floats which function () -> Void:
+abstraction test_floats of function () -> Void:
 | "Testing float operations...\n" |> dbg_print <| []
 
 # Basic float arithmetic
@@ -702,7 +701,7 @@ abstraction test_floats which function () -> Void:
 # PART 27: BOOLEAN OPERATIONS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_booleans which function () -> Void:
+abstraction test_booleans of function () -> Void:
 | "Testing boolean operations...\n" |> dbg_print <| []
 
 | bind t: Bool = true
@@ -732,7 +731,7 @@ abstraction test_booleans which function () -> Void:
 # PART 28: CONSTANT ABSTRACTIONS
 # ──────────────────────────────────────────────────────────────────────────────
 
-abstraction test_constants which function () -> Void:
+abstraction test_constants of function () -> Void:
 | "Testing constant abstractions...\n" |> dbg_print <| []
 
 # Test predefined constants
@@ -749,7 +748,7 @@ abstraction test_constants which function () -> Void:
 # MAIN FUNCTION - Run All Tests
 # ══════════════════════════════════════════════════════════════════════════════
 
-abstraction main which function () -> Void:
+abstraction main of function () -> Void:
 # | "═══════════════════════════════════════════════════════════════════\n" |> dbg_print <| []
 | "         HAPL Comprehensive Language Test Suite\n" |> dbg_print <| []
 # | "═══════════════════════════════════════════════════════════════════\n" |> dbg_print <| []

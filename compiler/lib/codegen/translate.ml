@@ -9,6 +9,13 @@
 module H = Haplc_core.Hir
 module Z = Zig_ast
 
+(* Unique block label generation to avoid shadowing in nested blocks *)
+let blk_counter = ref 0
+let next_blk_label () =
+  let id = !blk_counter in
+  blk_counter := id + 1;
+  "blk" ^ string_of_int id
+
 (* --------------------------------------------------------------------------- *)
 (* Type Translation                                                            *)
 (* --------------------------------------------------------------------------- *)
@@ -105,9 +112,16 @@ let rec translate_expr = function
                Option.map translate_expr else_e)
   | H.HirBlock (stmts, result) ->
       let zig_stmts = translate_stmts stmts in
-      let result_expr = Option.map translate_expr result in
-      Z.ZigBlock (None, zig_stmts @ 
-        (match result_expr with Some e -> [Z.ZigExpr e] | None -> []))
+      begin match result with
+      | Some r ->
+          (* For expression blocks, use a unique labeled block to return the result *)
+          let label = next_blk_label () in
+          let translated_result = translate_expr r in
+          let break_stmt = Z.ZigBreak (Some label, Some translated_result) in
+          Z.ZigBlock (Some label, zig_stmts @ [break_stmt])
+      | None ->
+          Z.ZigBlock (None, zig_stmts)
+      end
   | H.HirArrayInit elems ->
       Z.ZigArrayInit (List.map translate_expr elems)
   | H.HirStructInit (name, fields) ->
@@ -434,6 +448,7 @@ let translate_module (hir_mod : H.hir_module) : Z.zig_module =
   let has_user_main = List.exists (fun decl ->
     match decl with
     | H.HirFnDecl { name; _ } -> name = "main"
+    | H.HirConstDecl { name; _ } -> name = "main"
     | _ -> false
   ) hir_mod.decls in
   

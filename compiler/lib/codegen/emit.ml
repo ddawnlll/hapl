@@ -116,6 +116,8 @@ let is_unit_expr = function
 
 let rec emit_expr = function
   | ZigLiteral lit -> emit_literal lit
+  (* Handle unit literal "()" specially - convert to correct Zig void value *)
+  | ZigIdent "()" -> "void{}"
   | ZigIdent name -> escape_ident name
   | ZigFieldAccess (obj, field) -> Printf.sprintf "%s.%s" (emit_expr obj) field
   | ZigArrayAccess (arr, idx) -> Printf.sprintf "%s[%s]" (emit_expr arr) (emit_expr idx)
@@ -196,16 +198,22 @@ and emit_stmt indent = function
         body_str (indent_str indent)
 
 and emit_var_decl indent decl =
-  let const_or_var = if decl.var_is_const then "const" else "var" in
-  let comptime_str = if decl.var_is_comptime then "comptime " else "" in
-  let type_str = match decl.var_type with 
-    | Some t -> 
-        let s = emit_type t in
-        if s = "" then "" else ": " ^ s
-    | None -> "" 
-  in
-  let init_str = match decl.var_init with Some e -> " = " ^ emit_expr e | None -> " = undefined" in
-  Printf.sprintf "%s%s%s %s%s%s;\n" (indent_str indent) comptime_str const_or_var decl.var_name type_str init_str
+  (* Handle discard variable "_" specially: emit as assignment "_ = expr" *)
+  if decl.var_name = "_" then
+    match decl.var_init with
+    | Some e -> Printf.sprintf "%s_ = %s;\n" (indent_str indent) (emit_expr e)
+    | None -> "" (* Discarding undefined/nothing is a no-op *)
+  else
+    let const_or_var = if decl.var_is_const then "const" else "var" in
+    let comptime_str = if decl.var_is_comptime then "comptime " else "" in
+    let type_str = match decl.var_type with 
+      | Some t -> 
+          let s = emit_type t in
+          if s = "" then "" else ": " ^ s
+      | None -> "" 
+    in
+    let init_str = match decl.var_init with Some e -> " = " ^ emit_expr e | None -> " = undefined" in
+    Printf.sprintf "%s%s%s %s%s%s;\n" (indent_str indent) comptime_str const_or_var decl.var_name type_str init_str
 
 and emit_stmts indent stmts =
   String.concat "" (List.map (emit_stmt indent) stmts)

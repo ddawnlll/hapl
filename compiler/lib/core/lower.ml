@@ -838,6 +838,25 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
     | Core.CAbstZigModule path ->
         (* Direct Zig module import: abstraction Time of Zigmodule from "std/time" *)
         ctx.decls <- H.HirZigImport { name; zig_path = path } :: ctx.decls
+    | Core.CAbstExpr (Core.AbsValue { value = { repr = Core.RLambda (params, ret_ty, body); _ }; _ }) ->
+        (* Expression abstraction is a Lambda: abstraction inc = lambda(x) x+1 *)
+        (* Lower as a function declaration equivalent to CAbstLambda *)
+        let lowered_params = List.map lower_param params in
+        let renames = build_param_renames params in
+        let ret_type = infer_return_type_from_params lowered_params ret_ty in
+        let body_expr = lower_expr ~renames body in
+        (* ELambda doesn't carry contracts in current AST, assumes empty *)
+        
+        ctx.decls <- H.HirFnDecl {
+          name;
+          visibility = H.HirPub;
+          params = lowered_params;
+          return_type = ret_type;
+          body = [H.HirReturn (Some body_expr)];
+          is_inline = true; (* Lambdas are typically inline *)
+          is_extern = false;
+        } :: ctx.decls
+
     | Core.CAbstExpr e ->
         (* Expression abstraction: abstraction result of Math.add(10, 5) *)
         let value_expr = lower_expr e in

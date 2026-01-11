@@ -92,13 +92,6 @@
     match ty.value with
     | TySet (elem, modif) -> (elem, modif)
     | _ -> (ty, SetClosed)
-  let stmt_to_expr (s : Ast.stmt) : Ast.expr =
-    match s.value with
-    | SExpr e -> e
-    | SReturn (Some e) -> e
-    | SReturn None -> Ast.mk_expr (ELiteral LitUnit) s.loc
-    | _ -> Ast.mk_expr (ELiteral LitUnit) s.loc (* Loop/If statements return Unit *)
-
   (* Helper to extract value from abstraction declaration *)
   let get_value_from_decl (decl : Ast.abstraction_decl) : (string * Ast.type_expr option * Ast.expr) option =
     let name = decl.value.abst_name in
@@ -108,22 +101,48 @@
         (* Default value Unit if distinct *)
         Some (name, Some ty, Ast.mk_expr (ELiteral LitUnit) decl.loc) 
     | AbstLambda { la_body = body; la_return_type = ret; _ } -> Some (name, ret, body)
+    | AbstExpr e -> Some (name, None, e)
     | _ -> None
 
-  let rec block_to_expr (items : Ast.line_item list) endpos : Ast.expr =
+  let rec stmt_to_expr (s : Ast.stmt) : Ast.expr =
+    match s.value with
+    | SExpr e -> e
+    | SReturn (Some e) -> e
+    | SReturn None -> Ast.mk_expr (ELiteral LitUnit) s.loc
+    | SIf (cond, then_block, else_block_opt) ->
+        let then_expr = block_to_expr then_block s.loc in
+        let else_expr = match else_block_opt with
+          | Some else_block -> block_to_expr else_block s.loc
+          | None -> Ast.mk_expr (ELiteral LitUnit) s.loc
+        in
+        Ast.mk_expr (EIf (cond, then_expr, else_expr)) s.loc
+    | _ -> Ast.mk_expr (ELiteral LitUnit) s.loc (* Loop statements return Unit *)
+
+  and block_to_expr (items : Ast.line_item list) (default_loc : Ast.loc) : Ast.expr =
     match items with
-    | [] -> Ast.mk_expr (ELiteral LitUnit) (mk_loc endpos endpos)
+    | [] -> Ast.mk_expr (ELiteral LitUnit) default_loc
     | LineStmt { value = SReturn (Some e); _ } :: [] -> e
     | LineStmt { value = SExpr e; _ } :: [] -> e
+    (* Last statement is an If statement - convert to If expression to preserve return value *)
+    | LineStmt ({ value = SIf _; loc = _ } as s) :: [] -> stmt_to_expr s
     | LineAbstraction decl :: rest ->
          (match get_value_from_decl decl with
           | Some (name, ty, value) ->
-              let body = block_to_expr rest endpos in
+              let body = block_to_expr rest default_loc in
               (* Use decl.loc covering the abstraction declaration *)
               Ast.mk_expr (ELocalAbst (name, ty, value, body)) decl.loc
-          | None -> block_to_expr rest endpos)
+          | None -> block_to_expr rest default_loc)
+    | LineStmt ({ value = SBind (pat, ty, value); _ } as s) :: rest ->
+         (* Handle 'bind x = ...' or 'let x = ...' *)
+         let name = (match pat.value with
+           | PatIdent n -> n
+           | PatConstructor (n, [], _) -> n
+           | _ -> "_") (* Complex patterns not supported in expr blocks yet *)
+         in
+         let body = block_to_expr rest default_loc in
+         Ast.mk_expr (ELocalAbst (name, ty, value, body)) s.loc
     | LineStmt s :: rest ->
-         let body = block_to_expr rest endpos in
+         let body = block_to_expr rest default_loc in
          let dummy_val = stmt_to_expr s in
          (* Use statement loc *)
          Ast.mk_expr (ELocalAbst ("_", None, dummy_val, body)) s.loc
@@ -309,19 +328,8 @@ abstraction_decl:
     { loc $startpos $endpos { abst_name = name; abst_rhs = rhs; abst_visibility = Public; 
       abst_modifiers = mods; abst_implements = []; abst_doc = None; abst_attributes = [];
       abst_is_external = false; abst_external_path = None } }
-  (* Implicit type abstraction: abstraction x which 10 *)
-  | ABSTRACTION name = any_ident mods = list(modifier) WHICH rhs = expr
-    { loc $startpos $endpos { abst_name = name; 
-      abst_rhs = AbstType { ta_type = mk_type TyAny $startpos $endpos; ta_init = None; ta_contracts = []; ta_value = Some rhs };
-      abst_visibility = Public; abst_modifiers = mods; abst_implements = [];
-      abst_doc = None; abst_attributes = []; abst_is_external = false; abst_external_path = None } }
   (* External abstraction with optional path - uses external_abstraction_rhs *)
   | EXTERNAL path = external_path ABSTRACTION name = any_ident OF mods = list(modifier) rhs = external_abstraction_rhs
-    { loc $startpos $endpos { abst_name = name; abst_rhs = rhs; abst_visibility = Public;
-      abst_modifiers = mods; abst_implements = []; abst_doc = None; abst_attributes = [];
-      abst_is_external = true; abst_external_path = path } }
-  (* External implicit type abstraction *)
-  | EXTERNAL path = external_path ABSTRACTION name = any_ident mods = list(modifier) WHICH rhs = external_abstraction_rhs
     { loc $startpos $endpos { abst_name = name; abst_rhs = rhs; abst_visibility = Public;
       abst_modifiers = mods; abst_implements = []; abst_doc = None; abst_attributes = [];
       abst_is_external = true; abst_external_path = path } }
@@ -345,6 +353,17 @@ abstraction_rhs:
   (* Unified Set/Type Abstraction *)
   | ty = type_expr_no_pipe suffix = type_or_set_suffix 
     { suffix ty }
+  (* Explicit Lambda/Function as abstraction body (bypassing strict type check) *)
+  | l = lambda_abstraction
+    { let e = mk_expr (ELambda (l.la_params, l.la_return_type, l.la_body)) $startpos $endpos in
+      AbstExpr e }
+  | f = function_abstraction
+    { let e_body = block_to_expr f.fa_body (mk_loc $endpos $endpos) in
+      let e = mk_expr (ELambda (f.fa_params, f.fa_return_type, e_body)) $startpos $endpos in
+      AbstExpr e }
+  (* Module import: abstraction X of Module from "path" *)
+  | MODULE FROM path = STRING
+    { AbstModule path }
   ;
 
 type_or_set_suffix:
@@ -465,24 +484,10 @@ field_init:
   ;
 
 lambda_abstraction:
-  (* lambda(x, y): body - multiple params with parentheses *)
-  | LAMBDA params = param_list ret = option(preceded(ARROW, type_expr)) 
-    contracts = list(contract) COLON body = expr
+  (* lambda params -> ret: body *)
+  | LAMBDA params = lambda_params ret = option(preceded(ARROW, type_expr)) 
+    contracts = list(contract) COLON body = expr_or_block
     { { la_params = params; la_return_type = ret; la_body = body; la_contracts = contracts; la_hints = [] } }
-  (* lambda x of Int -> RetType: body - typed single param with simple type *)
-  | LAMBDA name = IDENT OF ty = type_union ret = option(preceded(ARROW, type_expr))
-    contracts = list(contract) COLON body = expr
-    { { la_params = [{ param_name = name; param_type = Some ty; param_default = None }]; 
-        la_return_type = ret; la_body = body; la_contracts = contracts; la_hints = [] } }
-  (* lambda x of (A -> B) -> RetType: body - typed single param with parenthesized complex type *)
-  | LAMBDA name = IDENT OF LPAREN ty = type_expr RPAREN ret = option(preceded(ARROW, type_expr))
-    contracts = list(contract) COLON body = expr
-    { { la_params = [{ param_name = name; param_type = Some ty; param_default = None }]; 
-        la_return_type = ret; la_body = body; la_contracts = contracts; la_hints = [] } }
-  (* lambda x: body - single param without type *)
-  | LAMBDA name = IDENT contracts = list(contract) COLON body = expr
-    { { la_params = [{ param_name = name; param_type = None; param_default = None }]; 
-        la_return_type = None; la_body = body; la_contracts = contracts; la_hints = [] } }
   ;
 
 function_abstraction:
@@ -927,15 +932,15 @@ primary_expr:
   
   (* Function block expression *)
   | FUNCTION body = function_block
-    { block_to_expr body $endpos }
+    { block_to_expr body (mk_loc $startpos $endpos) }
   | FUNCTION LPAREN body = function_block RPAREN
-    { block_to_expr body $endpos }
+    { block_to_expr body (mk_loc $startpos $endpos) }
   | FUNCTION COLON body = function_block
-    { block_to_expr body $endpos }
-  | FUNCTION params = function_params ret = option(preceded(ARROW, type_expr)) COLON body = function_block
+    { block_to_expr body (mk_loc $startpos $endpos) }
+  | FUNCTION params = function_params COLON body = function_block
     { 
-      let body_expr = block_to_expr body $endpos in
-      mk_expr (ELambda (params, ret, body_expr)) $startpos $endpos
+      let body_expr = block_to_expr body (mk_loc $startpos $endpos) in
+      mk_expr (ELambda (params, None, body_expr)) $startpos $endpos
     }
   | UNDERSCORE { mk_expr (EIdent "_") $startpos $endpos }
   ;
@@ -957,7 +962,7 @@ match_arm:
   
 expr_or_block:
   | e = expr { e }
-  | b = block { block_to_expr b $endpos }
+  | b = block { block_to_expr b (mk_loc $startpos $endpos) }
   ;
 
 match_guard:
