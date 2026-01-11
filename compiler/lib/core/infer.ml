@@ -693,7 +693,7 @@ and infer_abstraction_decl (ctx : Ctx.t) (ad : Core.abstraction_decl) : Ctx.t =
       (* Register each element as a sub-abstraction *)
       let ctx'' = List.fold_left (fun acc_ctx (e : Core.set_element) ->
         let full_name = Printf.sprintf "%s.%s" ad.abst_name e.cse_name in
-        in
+
          let e_ty = match e.cse_type with
            | Some t -> ty_of_core_type t
            | None -> Ty.TUnknown
