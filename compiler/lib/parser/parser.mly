@@ -319,7 +319,7 @@ modifier:
 any_ident:
   | name = IDENT { name }
   | name = TYPE_IDENT { name }
-  | VALUE { "value" }
+
   | CONSTRUCTOR { "constructor" }
   ;
 
@@ -415,7 +415,7 @@ type_or_set_suffix:
 
 absorption_rule:
   | CONSTRUCTOR { AbsorbConstructor }
-  | VALUE { AbsorbValue }
+  | name = IDENT { if name = "value" then AbsorbValue else failwith "Expected 'value'" }
 
 set_elements_head:
   | any_pipe body = set_element_body tail = set_elements_tail { body :: tail }

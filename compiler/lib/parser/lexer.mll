@@ -30,7 +30,7 @@
       ("runtime", RUNTIME);
       (* Set abstraction keywords *)
       ("set", SET); ("absorbs", ABSORBS); ("closed", CLOSED); ("open", OPEN);
-      ("constructor", CONSTRUCTOR); ("value", VALUE);
+      ("constructor", CONSTRUCTOR);
     ]
 
     let lookup_ident s =
