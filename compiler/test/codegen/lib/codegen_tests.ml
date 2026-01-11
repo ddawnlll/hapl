@@ -270,8 +270,8 @@ abstraction isOutlier of lambda (x of Int) -> Bool:
 
 let test_20_combined () =
   let hapl = {|
-abstraction clamp of lambda (value of Float, min of Float, max of Float) -> Float:
-    if value < min then min else if value > max then max else value
+abstraction clamp of lambda (value of Float, min_ of Float, max_ of Float) -> Float:
+    if value < min_ then min_ else if value > max_ then max_ else value
 |} in
   test_zig_compiles ~name:"combined" hapl;
   let zig = compile_to_zig hapl in

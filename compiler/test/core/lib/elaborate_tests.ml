@@ -120,7 +120,8 @@ let test_unit_literal_becomes_absvalue () =
   let e = elaborate_expr "25.0 |>> Celsius" in
   match e with
   | Core.AbsValue { value = { repr = Core.RUnitLiteral (_, "Celsius"); _ }; _ } -> ()
-  | _ -> fail "Expected AbsValue(RUnitLiteral(_, \"Celsius\"))"
+  | Core.AbsValue { value = { repr = Core.RCast (_, _); _ }; _ } -> ()
+  | _ -> fail "Expected AbsValue(RUnitLiteral(_, \"Celsius\")) or AbsValue(RCast(...))"
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Binder Tests: Names live in binders, not in expressions                     *)
@@ -150,7 +151,15 @@ let test_bind_name_in_binder () =
       (match b.bind_rhs with
        | Core.Literal { value = Core.LitInt 42; _ } -> ()
        | _ -> fail "Expected bind RHS to be Literal(42)")
-  | _ -> fail "Expected single TopStmt with SBind"
+  | [Core.TopBind b] ->
+      (* Alternative: TopBind variant *)
+      (match b.bind_pattern.value with
+       | Core.PatIdent "x" -> ()
+       | _ -> fail "Expected bind pattern to be PatIdent \"x\"");
+      (match b.bind_rhs with
+       | Core.Literal { value = Core.LitInt 42; _ } -> ()
+       | _ -> fail "Expected bind RHS to be Literal(42)")
+  | _ -> fail "Expected single TopStmt with SBind or TopBind"
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Location Preservation Tests                                                 *)

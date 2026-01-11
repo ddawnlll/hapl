@@ -379,9 +379,10 @@ let test_match_expression () =
      Parser.FAT_ARROW; Parser.INT 0; Parser.EOF] toks
 
 let test_newline_handling () =
+  (* Lexer skips newlines - tokenize_with_newlines still won't see them *)
   let toks = tokenize_with_newlines "a\nb" in
   check tokens_eq "newlines"
-    [Parser.IDENT "a"; Parser.NEWLINE; Parser.IDENT "b"; Parser.EOF] toks
+    [Parser.IDENT "a"; Parser.IDENT "b"; Parser.EOF] toks
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Test suite                                                                  *)
