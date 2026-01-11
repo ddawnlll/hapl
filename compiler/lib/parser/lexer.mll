@@ -26,11 +26,10 @@
       ("static", STATIC); ("const", CONST); ("volatile", VOLATILE);
       ("true", TRUE); ("false", FALSE); ("null", NULL);
       (* Module system keywords *)
-      ("module", MODULE); ("from", FROM); ("use", USE); ("pub", PUB);
+      ("module", MODULE); ("from", FROM); ("use", USE); ("pub", PUB); 
       ("runtime", RUNTIME);
       (* Set abstraction keywords *)
       ("set", SET); ("absorbs", ABSORBS); ("closed", CLOSED); ("open", OPEN);
-      ("constructor", CONSTRUCTOR);
     ]
 
     let lookup_ident s =
@@ -42,6 +41,7 @@
     let type_keywords = Hashtbl.create 8
     let () = List.iter (fun (k, v) -> Hashtbl.add type_keywords k v) [
       ("Module", MODULE);
+      ("Zig", ZIG);                 (* Zig module import marker *)
       ("Any", TYPE_IDENT "Any");  (* Any type for Zig anytype interop *)
       ("Set", SET);               (* Set[T] type *)
       ("Self", SELF);             (* Self type reference *)

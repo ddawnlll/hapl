@@ -695,6 +695,7 @@ let parse_source ?(verbose=false) filename source =
           | Parser.CONSTRUCTOR -> "CONSTRUCTOR"
           | Parser.VALUE -> "VALUE"
           | Parser.SELF -> "SELF"
+          | Parser.ZIG -> "ZIG"
           | Parser.EOF -> "EOF"
         in
         
@@ -847,6 +848,7 @@ let compile config filename source =
         | Parser.CONSTRUCTOR -> "CONSTRUCTOR"
         | Parser.VALUE -> "VALUE"
         | Parser.SELF -> "SELF"
+        | Parser.ZIG -> "ZIG"
         | Parser.EOF -> "EOF"
       );
       if tok <> Parser.EOF then dump_all ()

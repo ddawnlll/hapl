@@ -245,8 +245,13 @@ let emit_fn_decl fn =
   let name = escape_ident fn.fn_name in
   let params_str = String.concat ", " (List.map emit_fn_param fn.fn_params) in
   let body_str = emit_stmts 1 fn.fn_body in
+  (* Zig functions can't return 'anytype' - default to 'void' *)
+  let return_type_str = match fn.fn_return with
+    | ZigAnytype -> "void"
+    | t -> emit_type t
+  in
   Printf.sprintf "%s%s%sfn %s(%s) %s {\n%s}\n" 
-    vis extern_str inline_str name params_str (emit_type fn.fn_return) body_str
+    vis extern_str inline_str name params_str return_type_str body_str
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Struct Emission                                                             *)

@@ -164,7 +164,7 @@
 %token MATCH WHEN IF THEN ELSE FORALL
 %token LOOP WHILE FOR IN BREAK CONTINUE RETURN RUNTIME END
 %token ENSURES REQUIRES STATIC CONST VOLATILE
-%token MODULE FROM USE PUB
+%token MODULE FROM USE PUB ZIG
 %token SET SELF ABSORBS CLOSED OPEN CONSTRUCTOR VALUE
 
 (* Literals *)
@@ -372,8 +372,8 @@ abstraction_rhs:
   | MODULE FROM path = STRING
     { AbstModule path }
   (* Zig module import: abstraction X of Module Zig from "path" *)
-  | MODULE kind = IDENT FROM path = STRING
-    { if kind = "Zig" then AbstZigModule path else AbstModule path }
+  | MODULE ZIG FROM path = STRING
+    { AbstZigModule path }
   ;
 
 type_or_set_suffix:
@@ -958,13 +958,23 @@ primary_expr:
   ;
 
 lambda_params:
-  | params = separated_nonempty_list(COMMA, IDENT) 
-    { List.map (fun name -> { param_name = name; param_type = None; param_default = None }) params }
-  | LPAREN params = separated_list(COMMA, param) RPAREN { params }
+  | LPAREN params = separated_list(COMMA, lambda_param) RPAREN { params }
+  | params = separated_nonempty_list(COMMA, lambda_param) { params }
+  ;
+
+(* Lambda-specific param: uses OF syntax only, never COLON (which starts body) *)
+lambda_param:
   | name = IDENT OF ty = type_union
-    { [{ param_name = name; param_type = Some ty; param_default = None }] }
+    { { param_name = name; param_type = Some ty; param_default = None } }
   | name = IDENT OF LPAREN ty = type_expr RPAREN
-    { [{ param_name = name; param_type = Some ty; param_default = None }] }
+    { { param_name = name; param_type = Some ty; param_default = None } }
+  | name = IDENT
+    { { param_name = name; param_type = None; param_default = None } }
+  (* Parenthesized param form: (x of T) *)
+  | LPAREN name = IDENT OF ty = type_union RPAREN
+    { { param_name = name; param_type = Some ty; param_default = None } }
+  | LPAREN name = IDENT RPAREN
+    { { param_name = name; param_type = None; param_default = None } }
   ;
 
 match_arm:
