@@ -10,57 +10,59 @@ abstraction ZigPrint of Module Zig from "std/debug/print"
 # ============================================
 
 # Print a string with newline
-pub abstraction println of lambda s of String: 
-  ZigPrint("{any}\n", (s,))
+pub abstraction println of lambda x of Unit: 
+  ZigPrint("{any}\n", [x])
+
+pub abstraction printf of lambda fmt of String, args of Any:
+  fmt |> ZigPrint <| args
 
 # Print a string without newline
 pub abstraction print_str of lambda s of String:
-  ZigPrint("{s}", (s,))
+  "{s}" |> ZigPrint <| [s]
 
 # Print just a newline
 pub abstraction print_endline of lambda(): 
-  ZigPrint("\n", (,))
+  "\n" |> ZigPrint <| []
 
-# ... (other functions are fine as they have params)
 
 # ============================================
 # Integer Print Functions
 # ============================================
 
 pub abstraction print_int of lambda i of Int:
-  ZigPrint("{d}\n", (i,))
+  "{d}\n" |> ZigPrint <| [i]
 
 pub abstraction print_uint of lambda u of UInt:
-  ZigPrint("{d}\n", (u,))
+  "{d}\n" |> ZigPrint <| [u]
 
 pub abstraction print_hex of lambda u of UInt:
-  ZigPrint("0x{x}\n", (u,))
+  "0x{x}\n" |> ZigPrint <| [u]
 
 pub abstraction print_bin of lambda u of UInt:
-  ZigPrint("0b{b}\n", (u,))
+  "0b{b}\n" |> ZigPrint <| [u]
 
 # ============================================
 # Float Print Functions
 # ============================================
 
 pub abstraction print_float of lambda f of Float:
-  ZigPrint("{d}\n", (f,))
+  "{d}\n" |> ZigPrint <| [f]
 
 pub abstraction print_float2 of lambda f of Float:
-  ZigPrint("{d:.2}\n", (f,))
+  "{d:.2}\n" |> ZigPrint <| [f]
 
 # ============================================
 # Boolean/Char Print Functions
 # ============================================
 
 pub abstraction print_bool of lambda b of Bool:
-  ZigPrint("{}\n", (b,))
+  "{}\n" |> ZigPrint <| [b]
 
 pub abstraction print_char of lambda c of UInt8:
-  ZigPrint("{c}", (c,))
+  "{}\n" |> ZigPrint <| [c]
 
 pub abstraction print_charln of lambda c of UInt8:
-  ZigPrint("{c}\n", (c,))
+  "{}\n" |> ZigPrint <| [c]
 
 # ============================================
 # Debug/Any Print Functions
@@ -79,4 +81,4 @@ pub abstraction debug of lambda v of Any:
 # printf: takes format string and args tuple
 # Usage: printf("Hello {s}", ("World",))
 pub abstraction printf of lambda fmt of String, args of Any:
-  ZigPrint(fmt, args)
+  fmt |> ZigPrint <| args
