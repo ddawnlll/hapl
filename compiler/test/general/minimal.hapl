@@ -1,0 +1,9 @@
+
+bind abstraction Main -> Unit which
+  lambda args:
+    match 1:
+      | 1 -> function (
+          | abstraction i of Int which 2
+          | return i
+      )
+      | _ -> ()

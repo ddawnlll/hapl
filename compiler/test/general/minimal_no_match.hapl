@@ -1,0 +1,5 @@
+
+bind abstraction Main -> Unit which
+  function
+    | abstraction i of Int which 2
+    | return i

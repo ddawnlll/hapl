@@ -1,0 +1,5 @@
+
+bind abstraction test -> Int which
+  function c of Color:
+    | abstraction x of Int which 2
+    | return x

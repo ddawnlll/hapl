@@ -1,0 +1,5 @@
+
+bind abstraction Main -> Int which
+  match 1:
+    | 1 -> 1
+    | _ -> 0

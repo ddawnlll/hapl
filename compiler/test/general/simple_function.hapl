@@ -1,0 +1,6 @@
+
+bind abstraction test -> Int which
+  function (
+    | abstraction x of Int which 1
+    | return x
+  )

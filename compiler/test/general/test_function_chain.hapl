@@ -1,0 +1,7 @@
+
+bind abstraction Main -> Int which
+  match 1:
+    | 1 -> function:
+        | return 1
+    | 2 -> function:
+        | return 2

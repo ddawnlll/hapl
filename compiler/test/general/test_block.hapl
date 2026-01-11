@@ -1,0 +1,4 @@
+
+bind abstraction Main -> Unit which
+  loop true function:
+    | return ()
