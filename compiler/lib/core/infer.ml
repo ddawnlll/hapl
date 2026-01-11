@@ -30,6 +30,26 @@ let map_result f = function
   | Error e -> Error e
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
+(* Type Conversion Helper                                                       *)
+(* ─────────────────────────────────────────────────────────────────────────── *)
+
+let rec ty_of_core_type (ct : Core.type_expr) : Ty.t =
+  match ct.value with
+  | Core.TyIdent "Int" | Core.TyInt -> Ty.TInt
+  | Core.TyIdent "Float" | Core.TyFloat -> Ty.TFloat
+  | Core.TyIdent "String" | Core.TyString -> Ty.TString
+  | Core.TyIdent "Bool" | Core.TyBool -> Ty.TBool
+  | Core.TyIdent n -> Ty.TNamed n
+  | Core.TyTuple ts -> Ty.TTuple (List.map ty_of_core_type ts)
+  | Core.TyGeneric ({ value = Core.TyIdent "Tuple"; _ }, args) ->
+      Ty.TTuple (List.map ty_of_core_type args)
+  | Core.TyMatch _ -> Ty.TUnknown
+  | Core.TySelf -> Ty.TUnknown
+  | Core.TySelfMember _ -> Ty.TUnknown
+  | Core.TyPipe _ -> Ty.TUnknown
+  | _ -> Ty.TUnknown
+
+(* ─────────────────────────────────────────────────────────────────────────── *)
 (* Type Inference State                                                         *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
@@ -235,7 +255,10 @@ and infer_pattern_list ctx pats =
 (* Expression Type Inference                                                    *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
-(** Infer type of an expression *)
+(** Infer type of an expression
+    @param ctx The typing context containing variable and type bindings
+    @param expr The Core AST expression to infer
+    @return Result containing the inferred type and the generated substitution subst *)
 let rec infer_expr (ctx : Ctx.t) (expr : Core.expr) : (Ty.t * Ty.subst) result =
   match expr with
   | Core.Literal { value = lit; _ } ->
@@ -295,7 +318,7 @@ and infer_repr ctx loc repr =
       (* Create fresh type vars for parameters *)
       let param_tys = List.map (fun (p : Core.param) ->
         match p.param_type with
-        | Some _ty -> Ty.fresh_tvar ()  (* TODO: convert type_expr to Ty.t *)
+        | Some ty -> ty_of_core_type ty
         | None -> Ty.fresh_tvar ()
       ) params in
       (* Extend context with parameter bindings *)
@@ -492,7 +515,10 @@ and infer_arms ctx subst scrutinee_ty arms =
 (* Statement Type Inference                                                     *)
 (* ─────────────────────────────────────────────────────────────────────────── *)
 
-(** Infer types in a statement, returning updated context *)
+(** Infer types in a statement, returning updated context
+    @param ctx The current typing context
+    @param stmt The statement to check
+    @return Result containing the updated context (for variable bindings) and substitution *)
 let rec infer_stmt (ctx : Ctx.t) (stmt : Core.stmt) : (Ctx.t * Ty.subst) result =
   match stmt.value with
   | Core.SBind binding ->
@@ -667,26 +693,11 @@ and infer_abstraction_decl (ctx : Ctx.t) (ad : Core.abstraction_decl) : Ctx.t =
       (* Register each element as a sub-abstraction *)
       let ctx'' = List.fold_left (fun acc_ctx (e : Core.set_element) ->
         let full_name = Printf.sprintf "%s.%s" ad.abst_name e.cse_name in
-        let rec convert_core_ty (ct : Core.type_expr) =
-          match ct.value with
-          | Core.TyIdent "Int" | Core.TyInt -> Ty.TInt
-          | Core.TyIdent "Float" | Core.TyFloat -> Ty.TFloat
-          | Core.TyIdent "String" | Core.TyString -> Ty.TString
-          | Core.TyIdent "Bool" | Core.TyBool -> Ty.TBool
-          | Core.TyIdent n -> Ty.TNamed n
-          | Core.TyTuple ts -> Ty.TTuple (List.map convert_core_ty ts)
-          | Core.TyGeneric ({ value = Core.TyIdent "Tuple"; _ }, args) ->
-              Ty.TTuple (List.map convert_core_ty args)
-          | Core.TyMatch _ -> Ty.TUnknown
-          | Core.TySelf -> Ty.TUnknown  (* Self resolved at type checking *)
-          | Core.TySelfMember _ -> Ty.TUnknown  (* Self.field resolved at type checking *)
-          | Core.TyPipe (_, _) -> Ty.TUnknown  (* Type-level pipe resolved at type checking *)
-          | _ -> Ty.TUnknown
         in
-        let e_ty = match e.cse_type with
-          | Some t -> convert_core_ty t
-          | None -> Ty.TUnknown
-        in
+         let e_ty = match e.cse_type with
+           | Some t -> ty_of_core_type t
+           | None -> Ty.TUnknown
+         in
         (* Element enhances its underlying type to itself, and conceptually to the parent Set *)
         Ctx.register_abstraction full_name e_ty acc_ctx
       ) ctx' sa.csa_elements in

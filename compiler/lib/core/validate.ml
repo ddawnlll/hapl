@@ -56,16 +56,29 @@ let pp_error = function
       Printf.sprintf "Undefined abstraction: %s" name
 
 type validation_warning =
-  | GenericWarning of { code : string; message : string }
-  | MixingAbstractionWithPrimitive of { abst : string; op : string }
-  | UnregisteredAbstraction of { target_name : string }
+  | GenericWarning of { loc : Core.loc option; code : string; message : string }
+  | MixingAbstractionWithPrimitive of { loc : Core.loc; abst : string; op : string }
+  | UnregisteredAbstraction of { loc : Core.loc; target_name : string }
 
 let pp_warning = function
-  | GenericWarning { code; message } -> (code, message)
-  | MixingAbstractionWithPrimitive { abst; op } ->
-      ("W0001", Printf.sprintf "Mixing abstraction %s with primitive in %s" abst op)
-  | UnregisteredAbstraction { target_name } ->
-      ("W0002", Printf.sprintf "Enhancing to unregistered abstraction: %s" target_name)
+  | GenericWarning { loc; code; message } ->
+      let loc_str = match loc with
+        | Some l -> Printf.sprintf " at %d:%d" l.start_line l.start_col
+        | None -> ""
+      in
+      (code, message ^ loc_str)
+  | MixingAbstractionWithPrimitive { loc; abst; op } ->
+      ("W0001", Printf.sprintf "Mixing abstraction %s with primitive in %s at %d:%d" 
+        abst op loc.start_line loc.start_col)
+  | UnregisteredAbstraction { loc; target_name } ->
+      ("W0002", Printf.sprintf "Enhancing to unregistered abstraction: %s at %d:%d" 
+        target_name loc.start_line loc.start_col)
+
+(** Extract location from a validation warning *)
+let warning_loc = function
+  | GenericWarning { loc; _ } -> loc
+  | MixingAbstractionWithPrimitive { loc; _ } -> Some loc
+  | UnregisteredAbstraction { loc; _ } -> Some loc
 
 type validation_result = {
   errors : validation_error list;
@@ -136,6 +149,11 @@ let check_binary_op (loc : Core.loc) (op : Parsed.binop) (t1 : Ty.t) (t2 : Ty.t)
           else
             add_error (NoTransformDefined { loc; from_abst = n1; to_abst = n2 }) empty_result
       
+      | Parsed.OpPipeRight | Parsed.OpPipeLeft ->
+          (* Regular pipe - allow for function application between abstractions *)
+          (* The RHS is a function, so this is valid: value |> function *)
+          empty_result
+      
       | Parsed.OpEq | Parsed.OpNe ->
           (* Comparison - allowed between different abstractions *)
           empty_result
@@ -168,7 +186,7 @@ let check_binary_op (loc : Core.loc) (op : Parsed.binop) (t1 : Ty.t) (t2 : Ty.t)
           empty_result
       | _ ->
           (* Other ops - produce warning but allow *)
-          add_warning (MixingAbstractionWithPrimitive { abst; op = binop_to_string op }) empty_result
+          add_warning (MixingAbstractionWithPrimitive { loc; abst; op = binop_to_string op }) empty_result
       end
   
   | None, None ->
@@ -217,7 +235,7 @@ let check_enhance (loc : Core.loc) (value_type : Ty.t) (target_name : string) (c
   
   | None ->
       (* Abstraction not registered - could be defined later or external *)
-      add_warning (UnregisteredAbstraction { target_name }) empty_result
+      add_warning (UnregisteredAbstraction { loc; target_name }) empty_result
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Transform Validation                                                         *)

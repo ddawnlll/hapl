@@ -1,0 +1,5 @@
+# test/general/print.hapl
+from "std/print" use println
+
+pub abstraction main of lambda():
+    println("Hello")

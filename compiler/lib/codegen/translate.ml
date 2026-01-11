@@ -414,23 +414,19 @@ let translate_decl = function
           Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit flat_path)])
         else
           match parts with
-          | ["std"; submod] ->
-              (* std/time -> @import("std").time *)
-              Z.ZigFieldAccess (
-                Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit "std")]),
-                submod
-              )
-          | [single_mod] ->
-              (* Single module name -> @import("single_mod") *)
-              Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit single_mod)])
-          | _ ->
-              (* Fallback: use path as-is with dots *)
-              let dotted = String.concat "." parts in
-              Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit dotted)])
+          | [] ->
+              (* Fallback for empty path *)
+              Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit zig_path)])
+          | root :: rest ->
+              (* "std/debug/print" -> @import("std").debug.print *)
+              let base = Z.ZigBuiltin ("import", [Z.ZigLiteral (Z.ZigStringLit root)]) in
+              List.fold_left (fun acc field ->
+                Z.ZigFieldAccess (acc, field)
+              ) base rest
       in
       Z.ZigConstDecl {
         Z.const_name = name;
-        Z.const_visibility = Z.ZigPrivate;
+        Z.const_visibility = Z.ZigPub;
         Z.const_type = None;
         Z.const_value = import_expr;
         Z.const_is_comptime = false;

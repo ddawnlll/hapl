@@ -108,3 +108,5 @@ abstraction colorInfo of String which myRed |>> String
 (colorDescription |>> String) |> Print->println
 (rgbValue |>> String) |> Print->println
 (colorInfo |>> String) |> Print->println
+
+"TEST" |> Print->println

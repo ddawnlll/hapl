@@ -108,8 +108,79 @@ let total_elapsed () =
 let green = "\027[32m"
 let cyan = "\027[36m"
 let yellow = "\027[33m"
+let red = "\027[31m"
 let reset = "\027[0m"
 let bold = "\027[1m"
+let dim = "\027[2m"
+
+(* --------------------------------------------------------------------------- *)
+(* Source Code Snippet Display                                                 *)
+(* --------------------------------------------------------------------------- *)
+
+(** Cache for source file contents to avoid re-reading *)
+let source_cache : (string, string array) Hashtbl.t = Hashtbl.create 16
+
+(** Read and cache source file lines *)
+let get_source_lines (filepath : string) : string array option =
+  match Hashtbl.find_opt source_cache filepath with
+  | Some lines -> Some lines
+  | None ->
+      try
+        let ic = open_in filepath in
+        let lines = ref [] in
+        (try
+          while true do
+            lines := input_line ic :: !lines
+          done
+        with End_of_file -> ());
+        close_in ic;
+        let arr = Array.of_list (List.rev !lines) in
+        Hashtbl.add source_cache filepath arr;
+        Some arr
+      with _ -> None
+
+(** Get a specific line from a source file (1-indexed) *)
+let read_source_line (filepath : string) (line_num : int) : string option =
+  match get_source_lines filepath with
+  | Some lines when line_num > 0 && line_num <= Array.length lines ->
+      Some lines.(line_num - 1)
+  | _ -> None
+
+(** Print a diagnostic with source code snippet *)
+let print_diagnostic ~filepath ~line ~col ~end_col ~color ~code ~message =
+  let line_str = Printf.sprintf "%d" line in
+  let gutter_width = String.length line_str + 1 in
+  let gutter_pad = String.make gutter_width ' ' in
+  
+  (* Print location and message *)
+  Printf.eprintf "%s%s--> %s:%d:%d%s\n" dim bold filepath line col reset;
+  Printf.eprintf "%s |%s\n" gutter_pad dim;
+  
+  (* Print the source line if available *)
+  begin match read_source_line filepath line with
+  | Some source_text ->
+      Printf.eprintf "%s%s |%s %s\n" bold line_str reset source_text;
+      
+      (* Print the caret pointer *)
+      let pointer_col = max 0 (col - 1) in
+      let pointer_len = max 1 (end_col - col) in
+      let spaces = String.make pointer_col ' ' in
+      let carets = String.make pointer_len '^' in
+      Printf.eprintf "%s |%s %s%s%s%s %s[%s]%s %s\n" 
+        gutter_pad dim spaces color carets reset color code reset message
+  | None ->
+      Printf.eprintf "%s | %s(source unavailable)%s\n" gutter_pad dim reset;
+      Printf.eprintf "%s |  %s[%s]%s %s\n" gutter_pad color code reset message
+  end;
+  Printf.eprintf "%s |%s\n" gutter_pad dim
+
+(** Print a warning with full context *)
+let print_warning_full ~filepath ~line ~col ~end_col ~code ~message =
+  print_diagnostic ~filepath ~line ~col ~end_col ~color:yellow ~code ~message
+
+(** Print an error with full context *)
+let[@warning "-32"] print_error_full ~filepath ~line ~col ~end_col ~code ~message =
+  print_diagnostic ~filepath ~line ~col ~end_col ~color:red ~code ~message
 
 let format_time dt =
   if dt < 1.0 then
@@ -228,18 +299,8 @@ let compile_module ~quiet ~build_dir ~source_dir ~stdpath module_path =
   close_in ic;
   let lexbuf = Lexing.from_string source in
   lexbuf.lex_curr_p <- { lexbuf.lex_curr_p with pos_fname = hapl_path };
-  (* Parse with error handling *)
-  (* Parse prelude first *)
-  let prelude_lexbuf = Lexing.from_string SemTypes.prelude_source in
-  prelude_lexbuf.lex_curr_p <- { prelude_lexbuf.lex_curr_p with pos_fname = "std/prelude.hapl" };
-  let prelude_parsed = 
-    try Parser.program Lexer.token prelude_lexbuf 
-    with Parser.Error ->
-      Printf.eprintf "error: internal error parsing prelude\n";
-      exit 1
-  in
-
-  (* Parse user code *)
+  
+  (* Parse user code directly - no prelude merging for simpler/faster compilation *)
   let parsed = 
     try Parser.program Lexer.token lexbuf 
     with Parser.Error ->
@@ -253,9 +314,7 @@ let compile_module ~quiet ~build_dir ~source_dir ~stdpath module_path =
       exit 1
   in
   
-  (* Merge prelude and user program *)
-  let combined_parsed = prelude_parsed @ parsed in
-  let core_ast = Elaborate.elaborate_program combined_parsed in
+  let core_ast = Elaborate.elaborate_program parsed in
   (* Handle Zig dependencies *)
   let imports = collect_imports core_ast in
   List.iter (function
@@ -838,14 +897,36 @@ let compile config filename source =
         (Analyze.error_count analysis)
   end;
   
-  (* Report warnings using step_warning *)
+  (* Report warnings using rich diagnostic display *)
   if Analyze.warning_count analysis > 0 then begin
+    (* Display validation warnings *)
     List.iter (fun w -> 
       let (code, msg) = Haplc_core.Validate.pp_warning w in
-      step_warning ~quiet (Printf.sprintf "[%s] %s" code msg)
+      let loc_opt = Haplc_core.Validate.warning_loc w in
+      match loc_opt with
+      | Some loc when config.verbose ->
+          let filepath = Option.value loc.source_file ~default:filename in
+          print_warning_full ~filepath ~line:loc.start_line ~col:loc.start_col 
+            ~end_col:(loc.end_col + 1) ~code ~message:msg
+      | Some loc ->
+          Printf.eprintf "%s⚠%s  [%s] %s at %s:%d:%d\n%!" yellow reset code msg 
+            (Option.value loc.source_file ~default:filename) loc.start_line loc.start_col
+      | None when not quiet ->
+          step_warning ~quiet (Printf.sprintf "[%s] %s" code msg)
+      | None -> ()
     ) analysis.validation_warnings;
+    
+    (* Display typecheck warnings *)
     List.iter (fun (w : Haplc_core.Typecheck.type_error) ->
-      step_warning ~quiet (Printf.sprintf "[%s] %s" w.error_code w.message)
+      if config.verbose then begin
+        let filepath = Option.value w.loc.source_file ~default:filename in
+        print_warning_full ~filepath ~line:w.loc.start_line ~col:w.loc.start_col
+          ~end_col:(w.loc.end_col + 1) ~code:w.error_code ~message:w.message
+      end else
+        Printf.eprintf "%s⚠%s  [%s] %s at %s:%d:%d\n%!" yellow reset 
+          w.error_code w.message 
+          (Option.value w.loc.source_file ~default:filename) 
+          w.loc.start_line w.loc.start_col
     ) analysis.type_check_result.warnings
   end;
 

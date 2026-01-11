@@ -1,15 +1,22 @@
+/// Returns the square root of x
 pub external "std.math.sqrt" abstraction sqrt of function x of Float -> Float
 
+/// Returns base raised to the power of exp
 pub external "std.math.pow" abstraction pow of function base of Float, exp of Float -> Float
 
+/// Returns the largest integer less than or equal to x
 pub external "std.math.floor" abstraction floor of function x of Float -> Float
 
+/// Returns the smallest integer greater than or equal to x
 pub external "std.math.ceil" abstraction ceil of function x of Float -> Float
 
+/// Rounds x to the nearest integer
 pub external "std.math.round" abstraction round of function x of Float -> Float
 
+/// Returns the integer part of x
 pub external "std.math.trunc" abstraction trunc of function x of Float -> Float
 
+/// Returns the absolute value of x
 pub external "std.math.fabs" abstraction abs of function x of Float -> Float
 
 pub external "std.math.sin" abstraction sin of function x of Float -> Float

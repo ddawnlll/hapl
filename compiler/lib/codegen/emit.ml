@@ -119,7 +119,14 @@ let rec emit_expr = function
   (* Handle unit literal "()" specially - convert to correct Zig void value *)
   | ZigIdent "()" -> "void{}"
   | ZigIdent name -> escape_ident name
-  | ZigFieldAccess (obj, field) -> Printf.sprintf "%s.%s" (emit_expr obj) field
+  | ZigFieldAccess (obj, field) ->
+      (* Numeric fields (tuple access) need @"0" syntax in Zig *)
+      let field_str = 
+        if String.length field > 0 && field.[0] >= '0' && field.[0] <= '9' 
+        then Printf.sprintf "@\"%s\"" field
+        else field
+      in
+      Printf.sprintf "%s.%s" (emit_expr obj) field_str
   | ZigArrayAccess (arr, idx) -> Printf.sprintf "%s[%s]" (emit_expr arr) (emit_expr idx)
   | ZigCall (func, args) ->
       (* Filter out unit () arguments *)

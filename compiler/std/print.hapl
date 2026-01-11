@@ -1,80 +1,82 @@
 # std/print.hapl
-# Simplified printing utilities wrapping Zig's std.debug.print and std.fmt
-# The print function is a builtin that automatically handles any number of arguments
+# Direct mapping to Zig's std.debug.print
 
-abstraction Debug of module Zig from "std/debug"
-abstraction Fmt of module Zig from "std/fmt"
+# Import std.debug.print function directly from Zig standard library
+# Path "std/debug/print" maps to @import("std").debug.print
+abstraction ZigPrint of Module Zig from "std/debug/print"
 
-# Import platform module for cross-platform argv
-import std/platform
+# ============================================
+# Basic Print Methods
+# ============================================
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# Core Print Function (builtin - supports variadic arguments)
-# ═══════════════════════════════════════════════════════════════════════════════
-# 
-# The `print` function is a compiler builtin that:
-# - Accepts any number of arguments: print(a), print(a, b), print(a, b, c), etc.
-# - Automatically generates format string based on argument count
-# - Inline expands to std.debug.print (no function call overhead)
-#
-# Usage:
-#   print(x)           -> prints "x\n"
-#   print(a, b)        -> prints "a b\n" 
-#   print(a, b, c)     -> prints "a b c\n"
-#   x |> print         -> prints "x\n" (pipe syntax)
-#
-# Variant builtins (also inline-expanded):
-#   print_int(n)       -> prints integer with {d} format
-#   print_float(f)     -> prints float with {d} format  
-#   print_string(s)    -> prints string with {s} format
-#   print_bool(b)      -> prints "true" or "false"
-#   println()          -> prints newline only
-#   debug(x)           -> prints "[DEBUG] x\n"
+# Print a string with newline
+pub abstraction println of lambda s of String: 
+  ZigPrint("{any}\n", (s,))
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# Formatted Print (printf-style) - requires explicit format string
-# ═══════════════════════════════════════════════════════════════════════════════
+# Print a string without newline
+pub abstraction print_str of lambda s of String:
+  ZigPrint("{s}", (s,))
 
-# Print with custom format string
-# Usage: printf("{d} + {d} = {d}\n", a, b, c)
-abstraction printf of function(format: String, args: Any...):
-  | Debug->print(format, args)
+# Print just a newline
+pub abstraction print_endline of lambda(): 
+  ZigPrint("\n", (,))
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# Buffer Print (sprintf-style)
-# ═══════════════════════════════════════════════════════════════════════════════
+# ... (other functions are fine as they have params)
 
-# Format into buffer, returns the formatted slice
-abstraction sprintf of function(buffer: [UInt8], format: String, args: Any...) -> [UInt8]:
-  | bind result = Fmt->bufPrint(buffer, format, args)
-  | return result
+# ============================================
+# Integer Print Functions
+# ============================================
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# Command Line Arguments (Cross-Platform via std/platform)
-# ═══════════════════════════════════════════════════════════════════════════════
+pub abstraction print_int of lambda i of Int:
+  ZigPrint("{d}\n", (i,))
 
-# Get command line arguments (cross-platform)
-# Uses std.process.argsAlloc on Windows/WASI, std.os.argv elsewhere
-abstraction get_args of function() -> [[UInt8]]:
-  | return platform->get_args()
+pub abstraction print_uint of lambda u of UInt:
+  ZigPrint("{d}\n", (u,))
 
-# Get argument count (cross-platform)
-abstraction get_argc of function() -> UInt:
-  | return platform->get_argc()
+pub abstraction print_hex of lambda u of UInt:
+  ZigPrint("0x{x}\n", (u,))
 
-# Free command line arguments (only needed on Windows/WASI)
-abstraction free_args of function(args: [[UInt8]]):
-  | platform->free_args(args)
+pub abstraction print_bin of lambda u of UInt:
+  ZigPrint("0b{b}\n", (u,))
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# Utility Functions
-# ═══════════════════════════════════════════════════════════════════════════════
+# ============================================
+# Float Print Functions
+# ============================================
 
-# Print with label: "label: value"
-abstraction print_labeled of function(label: String, value: Any):
-  | Debug->print("{s}: {any}\n", label, value)
+pub abstraction print_float of lambda f of Float:
+  ZigPrint("{d}\n", (f,))
 
-# Print array elements
-abstraction print_each of function(arr: [Any]):
-  | for item in arr:
-    | Debug->print("{any}\n", item)
+pub abstraction print_float2 of lambda f of Float:
+  ZigPrint("{d:.2}\n", (f,))
+
+# ============================================
+# Boolean/Char Print Functions
+# ============================================
+
+pub abstraction print_bool of lambda b of Bool:
+  ZigPrint("{}\n", (b,))
+
+pub abstraction print_char of lambda c of UInt8:
+  ZigPrint("{c}", (c,))
+
+pub abstraction print_charln of lambda c of UInt8:
+  ZigPrint("{c}\n", (c,))
+
+# ============================================
+# Debug/Any Print Functions
+# ============================================
+
+pub abstraction print_any of lambda v of Any:
+  ZigPrint("{any}\n", (v,))
+
+pub abstraction debug of lambda v of Any:
+  ZigPrint("[DEBUG] {any}\n", (v,))
+
+# ============================================
+# Formatted Print
+# ============================================
+
+# printf: takes format string and args tuple
+# Usage: printf("Hello {s}", ("World",))
+pub abstraction printf of lambda fmt of String, args of Any:
+  ZigPrint(fmt, args)

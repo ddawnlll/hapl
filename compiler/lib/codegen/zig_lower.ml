@@ -285,18 +285,3 @@ let lower_module (zmod : Z.zig_module) : H.hir_module =
 (** Lower a Zig AST module to HIR *)
 let lower = lower_module
 
-(* TODO: Add parsing once menhir parser is fully integrated
-(** Lower a Zig source file to HIR *)
-let lower_source source =
-  let lexbuf = Lexing.from_string source in
-  let zmod = Parser.zig_module Lexer.token lexbuf in
-  lower_module zmod
-
-(** Lower a Zig file to HIR *)
-let lower_file filename =
-  let ic = open_in filename in
-  let lexbuf = Lexing.from_channel ic in
-  let zmod = Parser.zig_module Lexer.token lexbuf in
-  close_in ic;
-  lower_module zmod
-*)

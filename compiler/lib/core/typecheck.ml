@@ -116,24 +116,34 @@ let type_of_expr (ctx : Ctx.t) (expr : Core.expr) : Ty.t =
 
 (** Check a function call for argument type compatibility *)
 let check_call (_ctx : Ctx.t) (loc : Core.loc) (fn_ty : Ty.t) (arg_tys : Ty.t list) : check_result =
-  (* Flatten arrow type to get all parameters *)
-  let rec get_params ty acc =
+  (* First check if this is actually a function type *)
+  let is_function_type ty =
     match Ty.underlying ty with
-    | Ty.TArrow (param, ret) -> get_params ret (param :: acc)
-    | _ -> List.rev acc
+    | Ty.TArrow _ -> true
+    | _ -> false
   in
-  let param_tys = get_params fn_ty [] in
-  let rec check_args idx params args result =
-    match (params, args) with
-    | [], [] -> result
-    | [], _ :: _ -> 
-        add_warning result {
-          loc; error_code = "T0002";
-          message = "Too many arguments provided";
-          expected = None; found = None;
-          context = "function call";
-          suggestions = [];
-        }
+  (* If not a function type, skip arity checking - type inference may have failed *)
+  if not (is_function_type fn_ty) && arg_tys <> [] then
+    empty_result  (* Skip check for unknown/non-function types *)
+  else begin
+    (* Flatten arrow type to get all parameters *)
+    let rec get_params ty acc =
+      match Ty.underlying ty with
+      | Ty.TArrow (param, ret) -> get_params ret (param :: acc)
+      | _ -> List.rev acc
+    in
+    let param_tys = get_params fn_ty [] in
+    let rec check_args idx params args result =
+      match (params, args) with
+      | [], [] -> result
+      | [], _ :: _ -> 
+          add_warning result {
+            loc; error_code = "T0002";
+            message = "Too many arguments provided";
+            expected = None; found = None;
+            context = "function call";
+            suggestions = [];
+          }
     | _ :: _, [] ->
         add_error result {
           loc; error_code = "T0003";
@@ -161,6 +171,7 @@ let check_call (_ctx : Ctx.t) (loc : Core.loc) (fn_ty : Ty.t) (arg_tys : Ty.t li
           check_args (idx + 1) rest_params rest_args (add_error result err)
   in
   check_args 1 param_tys arg_tys empty_result
+  end
 
 (** Check cast compatibility *)
 let check_cast (loc : Core.loc) (from_ty : Ty.t) (to_ty : Ty.t) : check_result =

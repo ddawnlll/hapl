@@ -4,6 +4,13 @@
 %{
   open Ast
 
+  (* Counter for generating unique bind conversion function names *)
+  let bind_convert_counter = ref 0
+  let next_bind_convert_name () =
+    let id = !bind_convert_counter in
+    bind_convert_counter := id + 1;
+    "_bind_convert_" ^ string_of_int id
+
   let mk_loc startpos endpos =
     { start_line = startpos.Lexing.pos_lnum;
       start_col = startpos.Lexing.pos_cnum - startpos.Lexing.pos_bol;
@@ -266,19 +273,19 @@ top_level_item:
   | t = type_decl
     { TopType (None, t) }
   | BIND ABSTRACTION ty1 = type_expr BIDIRECTIONAL ty2 = type_expr WHICH body = bidir_transform
-    { let ad = mk_abstraction "" (AbstBidirectional (ty1, ty2, body)) in
+    { let ad = mk_abstraction (next_bind_convert_name ()) (AbstBidirectional (ty1, ty2, body)) in
       TopAbstraction (None, loc $startpos $endpos ad) }
   | BIND ABSTRACTION _ty1 = type_union ARROW ty2 = type_term WHICH body = expr
     { (* Handle unidirectional conversion binding as a special abstraction *)
       let la = { la_params = []; la_return_type = Some ty2; la_body = body; 
                  la_contracts = []; la_hints = [] } in
-      let ad = mk_abstraction "" (AbstLambda la) in
+      let ad = mk_abstraction (next_bind_convert_name ()) (AbstLambda la) in
       TopAbstraction (None, loc $startpos $endpos ad) }
   | BIND ABSTRACTION _ty1 = type_union ARROW ty2 = type_term OF body = expr
     { (* Handle unidirectional conversion binding with OF keyword *)
       let la = { la_params = []; la_return_type = Some ty2; la_body = body; 
                  la_contracts = []; la_hints = [] } in
-      let ad = mk_abstraction "" (AbstLambda la) in
+      let ad = mk_abstraction (next_bind_convert_name ()) (AbstLambda la) in
       TopAbstraction (None, loc $startpos $endpos ad) }
   | BIND p = pattern ty = option(preceded(COLON, type_expr)) EQ e = expr
     { TopBind (p, ty, e) }
@@ -364,6 +371,9 @@ abstraction_rhs:
   (* Module import: abstraction X of Module from "path" *)
   | MODULE FROM path = STRING
     { AbstModule path }
+  (* Zig module import: abstraction X of Module Zig from "path" *)
+  | MODULE kind = IDENT FROM path = STRING
+    { if kind = "Zig" then AbstZigModule path else AbstModule path }
   ;
 
 type_or_set_suffix:
@@ -908,6 +918,8 @@ primary_expr:
   | name = IDENT { mk_expr (EIdent name) $startpos $endpos }
   | name = TYPE_IDENT { mk_expr (ETypeIdent name) $startpos $endpos }
   | LPAREN RPAREN { mk_expr (ELiteral LitUnit) $startpos $endpos }
+  | LPAREN COMMA RPAREN { mk_expr (ETuple []) $startpos $endpos }
+  | LPAREN e = expr COMMA RPAREN { mk_expr (ETuple [e]) $startpos $endpos }
   | LPAREN es = separated_nonempty_list(COMMA, expr) RPAREN 
     { 
       match es with

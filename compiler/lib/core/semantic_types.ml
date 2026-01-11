@@ -1,32 +1,8 @@
 (* lib/core/semantic_types.ml *)
 (** Registry of built-in Semantic Types *)
 
-(** Source code of the standard prelude *)
-let prelude_source = {|
-(* std/prelude.hapl - Built-in Semantic Types *)
-
-(* Optional type - maps to Zig's ?T *)
-type Optional[T] = @Optional[T]
-
-(* Result type - maps to Zig's error union or tagged union *)
-type Result[T, E] = @Result[T, E]
-
-(* Pinned type - ensures value doesn't move in memory *)
-type Pinned[T] = @Pinned[T]
-
-(* Trusted type - indicates value comes from trusted source *)
-type Trusted[T] = @Trusted[T]
-
-(* Vector type - mathematical vector *)
-type Vector[T, N] = @Vector[T, N]
-
-(* Compile-time known value *)
-type Comptime[T] = @Comptime[T]
-
-(* Pointer types *)
-type Ptr[T] = @Ptr[T]
-type Slice[T] = @Slice[T]
-|}
+(** Source code of the standard prelude - empty, types are built-in *)
+let prelude_source = ""
 
 type semantic_def = {
   name : string;

@@ -11,6 +11,9 @@
     - Inserts explicit type casts where needed
     - Separates declarations from executable statements
     - Lowers contracts to conditional panic checks
+    - Transforms struct initializers to flat declarations
+    - Normalizes control flow for backend compatibility
+    - Resolves local abstractions to block-scoped bindings
     ═══════════════════════════════════════════════════════════════════════════ *)
 
 module Core = Core
@@ -905,9 +908,34 @@ let lower_top_level (ctx : lowering_context) (item : Core.top_level_item) : unit
           ctx.main_stmts <- hir_stmt :: ctx.main_stmts
       end
   | Core.TopBind binding ->
-      (* Top-level bind → goes to main_body, uses tracked type *)
-      let hir_stmt = lower_binding_with_ctx ctx binding in
-      ctx.main_stmts <- hir_stmt :: ctx.main_stmts
+      (* Top-level bind - check if RHS is a lambda, if so lower as named function *)
+      begin match binding.Core.bind_rhs with
+      | Core.AbsValue { value = { repr = Core.RLambda (params, ret_ty, body); _ }; _ } ->
+          (* Bind with lambda RHS: generate named conversion function *)
+          (* Extract function name from binding pattern or generate one *)
+          let fn_name = match binding.Core.bind_pattern.Parsed.value with
+            | Core.PatIdent n -> n
+            | Core.PatConstructor (n, [], _) -> n
+            | _ -> Printf.sprintf "convert_%d" (Hashtbl.hash binding)
+          in
+          let lowered_params = List.map lower_param params in
+          let renames = build_param_renames params in
+          let ret_type = infer_return_type_from_params lowered_params ret_ty in
+          let body_expr = lower_expr ~renames body in
+          ctx.decls <- H.HirFnDecl {
+            name = fn_name;
+            visibility = H.HirPub;
+            params = lowered_params;
+            return_type = ret_type;
+            body = [H.HirReturn (Some body_expr)];
+            is_inline = true;
+            is_extern = false;
+          } :: ctx.decls
+      | _ ->
+          (* Regular binding → goes to main_body *)
+          let hir_stmt = lower_binding_with_ctx ctx binding in
+          ctx.main_stmts <- hir_stmt :: ctx.main_stmts
+      end
 
 (* --------------------------------------------------------------------------- *)
 (* Program Lowering                                                            *)
