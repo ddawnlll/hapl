@@ -121,6 +121,9 @@ and type_expr_desc =
   | TySemanticType of string                    (** Semantic type: @Optional *)
   | TySet of type_expr * set_modifier           (** Set[T]: closed/open set of abstractions *)
   | TyMatch of expr * set_element list          (** Type matching: match x: | A of T1 | B of T2 *)
+  | TySelf                                      (** Self: refers to enclosing type *)
+  | TySelfMember of string                      (** Self.field: access member of enclosing type *)
+  | TyPipe of type_expr * expr                  (** Type-level pipe: T |> f, applies f to type T *)
 
 (** Set openness: closed requires exhaustive match, open allows extension *)
 and set_modifier = SetClosed | SetOpen
@@ -215,6 +218,12 @@ and expr_desc =
   
   (* Casting *)
   | ECast of expr * type_expr                   (** value as TargetType *)
+  
+  (* Struct initialization *)
+  | EStructInit of expr * struct_init           (** expr which { field = value, ... } *)
+  
+  (* Local abstraction/let binding *)
+  | ELocalAbst of string * type_expr option * expr * expr  (** abstraction name of Type which value body *)
 
 and string_part =
   | SPLiteral of string

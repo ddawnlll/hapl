@@ -69,6 +69,9 @@ let rec elaborate_type_expr (ty : Parsed.type_expr) : Core.type_expr =
           | Parsed.SetOpen -> Core.CSetOpen
         in
         Core.TySet (elaborate_type_expr t, core_mod)
+    | Parsed.TySelf -> Core.TySelf
+    | Parsed.TySelfMember name -> Core.TySelfMember name
+    | Parsed.TyPipe (ty, fn) -> Core.TyPipe (elaborate_type_expr ty, elaborate_expr fn)
   in
   { loc = ty.loc; value = desc }
 
@@ -278,6 +281,22 @@ and elaborate_expr (e : Parsed.expr) : Core.expr =
       Core.AbsValue { loc; value = { 
         of_type = Sem_ty.TUnknown; 
         repr = RCast (elaborate_expr inner, elaborate_type_expr ty) 
+      }}
+  
+  | Parsed.EStructInit (base, fields) ->
+      let elaborate_fi (fi : Parsed.field_init) : Core.field_init =
+        { Core.fi_name = fi.fi_name; Core.fi_value = elaborate_expr fi.fi_value }
+      in
+      Core.AbsValue { loc; value = { 
+        of_type = Sem_ty.TUnknown; 
+        repr = RStructInit (elaborate_expr base, List.map elaborate_fi fields) 
+      }}
+
+  | Parsed.ELocalAbst (name, ty_opt, value, body) ->
+      let ty' = Option.map elaborate_type_expr ty_opt in
+      Core.AbsValue { loc; value = { 
+        of_type = Sem_ty.TUnknown; 
+        repr = RLocalAbst (name, ty', elaborate_expr value, elaborate_expr body) 
       }}
 
 (* ─────────────────────────────────────────────────────────────────────────── *)

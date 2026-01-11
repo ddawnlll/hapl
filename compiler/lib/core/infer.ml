@@ -428,6 +428,19 @@ and infer_repr ctx loc repr =
   | Core.RCast (_inner, _ty) ->
       (* For now, return a fresh type variable for the target type *)
       Ok (Ty.fresh_tvar (), Ty.empty_subst)
+  
+  | Core.RStructInit (base, fields) ->
+      (* Struct initialization - infer type from base and field values *)
+      let* (base_ty, s1) = infer_expr ctx base in
+      let* (_, s2) = infer_expr_list ctx (List.map (fun (fi : Core.field_init) -> fi.fi_value) fields) in
+      Ok (base_ty, Ty.compose_subst s2 s1)
+
+  | Core.RLocalAbst (name, _ty_opt, value, body) ->
+      (* Local abstraction: infer value type, bind to name, then infer body *)
+      let* (value_ty, s1) = infer_expr ctx value in
+      let ctx' = Ctx.bind name (Ty.apply_subst s1 value_ty) ctx in
+      let* (body_ty, s2) = infer_expr ctx' body in
+      Ok (body_ty, Ty.compose_subst s2 s1)
 
 and infer_exprs ctx subst exprs expected_ty =
   List.fold_left (fun acc e ->
@@ -665,6 +678,9 @@ and infer_abstraction_decl (ctx : Ctx.t) (ad : Core.abstraction_decl) : Ctx.t =
           | Core.TyGeneric ({ value = Core.TyIdent "Tuple"; _ }, args) ->
               Ty.TTuple (List.map convert_core_ty args)
           | Core.TyMatch _ -> Ty.TUnknown
+          | Core.TySelf -> Ty.TUnknown  (* Self resolved at type checking *)
+          | Core.TySelfMember _ -> Ty.TUnknown  (* Self.field resolved at type checking *)
+          | Core.TyPipe (_, _) -> Ty.TUnknown  (* Type-level pipe resolved at type checking *)
           | _ -> Ty.TUnknown
         in
         let e_ty = match e.cse_type with

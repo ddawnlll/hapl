@@ -339,6 +339,15 @@ and validate_repr ctx types loc repr =
   
   | Core.RCast (inner, _) ->
       validate_expr ctx types inner
+  
+  | Core.RStructInit (base, fields) ->
+      let r1 = validate_expr ctx types base in
+      List.fold_left (fun acc (fi : Core.field_init) ->
+        merge_results acc (validate_expr ctx types fi.fi_value)
+      ) r1 fields
+
+  | Core.RLocalAbst (_name, _ty, value, body) ->
+      merge_results (validate_expr ctx types value) (validate_expr ctx types body)
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Statement and Block Validation                                               *)

@@ -79,6 +79,9 @@ and type_expr_desc =
   | TySemanticType of string
   | TySet of type_expr * set_modifier           (** Set[T]: closed/open set of abstractions *)
   | TyMatch of expr * set_element list          (** Dependent type matching *)
+  | TySelf                                      (** Self: refers to enclosing type *)
+  | TySelfMember of string                      (** Self.field: access member of enclosing type *)
+  | TyPipe of type_expr * expr                  (** Type-level pipe: T |> f *)
 
 (** Set openness modifier *)
 and set_modifier = CSetClosed | CSetOpen
@@ -165,6 +168,8 @@ and abs_repr =
   | RUnitLiteral of expr * string                (* enhance to abstraction *)
   | RStringInterpolation of string_part list
   | RCast of expr * type_expr
+  | RStructInit of expr * struct_init            (* struct initialization: expr which {...} *)
+  | RLocalAbst of string * type_expr option * expr * expr  (* local abstraction: name, type, value, body *)
 
 (* ─────────────────────────────────────────────────────────────────────────── *)
 (* Abstraction Value                                                           *)

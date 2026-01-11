@@ -155,6 +155,17 @@ let rec lower_type_expr (te : Core.type_expr) : H.hir_type =
   | Core.TyMatch (_, _) ->
       (* Dependent match types lower to anytype for now *)
       H.HirAnytype
+  | Core.TySelf ->
+      (* Self types are resolved during type checking; lower to anytype for now *)
+      H.HirAnytype
+  | Core.TySelfMember name ->
+      (* Self.field types are resolved during type checking; lower to anytype for now *)
+      ignore name;
+      H.HirAnytype
+  | Core.TyPipe (ty, fn) ->
+      (* Type-level pipe expressions are resolved during type checking; lower to anytype for now *)
+      ignore (lower_type_expr ty, fn);
+      H.HirAnytype
 
 and lower_type_name name =
   match String.lowercase_ascii name with
@@ -368,6 +379,24 @@ and lower_repr ?(renames=[]) = function
       lower_interpolation_parts ~renames parts
   | Core.RCast (expr, ty) ->
       H.HirCast (lower_type_expr ty, lower_expr ~renames expr)
+  | Core.RStructInit (base, fields) ->
+      (* Lower struct init as call with field initializers *)
+      let type_name = match base with
+        | Core.AbsValue { value = { repr = Core.RTypeIdent name; _ }; _ } -> name
+        | Core.AbsValue { value = { repr = Core.RIdent name; _ }; _ } -> name
+        | _ -> "anonymous"
+      in
+      let field_inits = List.map (fun (fi : Core.field_init) ->
+        (fi.fi_name, lower_expr ~renames fi.fi_value)
+      ) fields in
+      H.HirStructInit (type_name, field_inits)
+      
+  | Core.RLocalAbst (name, _ty_opt, value, body) ->
+      (* Lower local abstraction as a block with local binding *)
+      let lowered_value = lower_expr ~renames value in
+      let lowered_body = lower_expr ~renames:((name, name) :: renames) body in
+      (* Create a block that binds name to value and returns body *)
+      H.HirBlock ([H.HirVarDecl { name; typ = None; init = Some lowered_value; is_const = true; is_comptime = false }], Some lowered_body)
 
 and lower_binop_expr ?(renames=[]) lhs op rhs =
   (* Helper to check if an expression is a call to a built-in function *)

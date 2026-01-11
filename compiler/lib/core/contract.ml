@@ -98,6 +98,11 @@ and collect_free_vars_repr bound repr =
         | Core.SPExpr e -> collect_free_vars bound e
       ) parts
   | Core.RCast (inner, _) -> collect_free_vars bound inner
+  | Core.RStructInit (base, fields) ->
+      collect_free_vars bound base @ 
+      List.concat_map (fun (fi : Core.field_init) -> collect_free_vars bound fi.fi_value) fields
+  | Core.RLocalAbst (name, _, value, body) ->
+      collect_free_vars bound value @ collect_free_vars (name :: bound) body
 
 and collect_pattern_vars pat =
   match pat.Haplc_parser.Ast.value with

@@ -251,6 +251,13 @@ and fold_repr stats env _loc repr =
   | Core.RStringInterpolation parts ->
       Core.RStringInterpolation (List.map (fold_string_part stats env) parts)
   | Core.RCast (inner, ty) -> Core.RCast (fold_expr stats env inner, ty)
+  | Core.RStructInit (base, fields) ->
+      Core.RStructInit (fold_expr stats env base, 
+        List.map (fun (fi : Core.field_init) -> 
+          { fi with fi_value = fold_expr stats env fi.fi_value }
+        ) fields)
+  | Core.RLocalAbst (name, ty, value, body) ->
+      Core.RLocalAbst (name, ty, fold_expr stats env value, fold_expr stats env body)
 
 and fold_arm stats env arm =
   { arm with
@@ -404,6 +411,10 @@ and collect_refs_repr = function
   | Core.RStringInterpolation parts ->
       List.concat_map (function Core.SPLiteral _ -> [] | Core.SPExpr e -> collect_refs e) parts
   | Core.RCast (e, _) -> collect_refs e
+  | Core.RStructInit (base, fields) ->
+      collect_refs base @ List.concat_map (fun (fi : Core.field_init) -> collect_refs fi.fi_value) fields
+  | Core.RLocalAbst (name, _, value, body) ->
+      collect_refs value @ (List.filter (fun n -> n <> name) (collect_refs body))
 
 (** Check if a binding name pattern is referenced *)
 let pattern_name pat =

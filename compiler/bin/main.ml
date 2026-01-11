@@ -353,6 +353,9 @@ and pp_abs_repr = function
   | Core.RUnitLiteral (e, name) -> Printf.sprintf "UnitLiteral(%s, %s)" (pp_core_expr e) name
   | Core.RStringInterpolation _ -> "StringInterpolation(...)"
   | Core.RCast (e, _) -> Printf.sprintf "Cast(%s, ...)" (pp_core_expr e)
+  | Core.RStructInit (e, _) -> Printf.sprintf "StructInit(%s, ...)" (pp_core_expr e)
+  | Core.RLocalAbst (name, _, value, body) -> 
+      Printf.sprintf "LocalAbst(%s, %s, %s)" name (pp_core_expr value) (pp_core_expr body)
 
 and pp_binop = function
   | Parsed.OpAdd -> "+" | Parsed.OpSub -> "-"
@@ -632,6 +635,7 @@ let parse_source ?(verbose=false) filename source =
           | Parser.OPEN -> "OPEN"
           | Parser.CONSTRUCTOR -> "CONSTRUCTOR"
           | Parser.VALUE -> "VALUE"
+          | Parser.SELF -> "SELF"
           | Parser.EOF -> "EOF"
         in
         
@@ -783,6 +787,7 @@ let compile config filename source =
         | Parser.OPEN -> "OPEN"
         | Parser.CONSTRUCTOR -> "CONSTRUCTOR"
         | Parser.VALUE -> "VALUE"
+        | Parser.SELF -> "SELF"
         | Parser.EOF -> "EOF"
       );
       if tok <> Parser.EOF then dump_all ()
