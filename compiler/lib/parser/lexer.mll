@@ -44,6 +44,7 @@
       ("Module", MODULE);
       ("Any", TYPE_IDENT "Any");  (* Any type for Zig anytype interop *)
       ("Set", SET);               (* Set[T] type *)
+      ("Self", SELF);             (* Self type reference *)
     ]
 
     let lookup_type_ident s =
@@ -175,7 +176,7 @@
   rule token = parse
     (* Whitespace *)
     | whitespace    { token lexbuf }
-    | newline       { newline lexbuf; NEWLINE }  (* Return NEWLINE token *)
+    | newline       { newline lexbuf; token lexbuf }  (* Skip newlines *)
 
     (* Comments *)
     | '#'           { line_comment lexbuf }
@@ -327,7 +328,7 @@
   (* ─────────────────────────────────────────────────────────────────────────── *)
 
   and line_comment = parse
-    | newline       { newline lexbuf; NEWLINE }
+    | newline       { newline lexbuf; token lexbuf }  (* Skip newlines after comments *)
     | eof           { EOF }
     | _             { line_comment lexbuf }
 
