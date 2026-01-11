@@ -309,8 +309,19 @@ abstraction_decl:
     { loc $startpos $endpos { abst_name = name; abst_rhs = rhs; abst_visibility = Public; 
       abst_modifiers = mods; abst_implements = []; abst_doc = None; abst_attributes = [];
       abst_is_external = false; abst_external_path = None } }
+  (* Implicit type abstraction: abstraction x which 10 *)
+  | ABSTRACTION name = any_ident mods = list(modifier) WHICH rhs = expr
+    { loc $startpos $endpos { abst_name = name; 
+      abst_rhs = AbstType { ta_type = mk_type TyAny $startpos $endpos; ta_init = None; ta_contracts = []; ta_value = Some rhs };
+      abst_visibility = Public; abst_modifiers = mods; abst_implements = [];
+      abst_doc = None; abst_attributes = []; abst_is_external = false; abst_external_path = None } }
   (* External abstraction with optional path - uses external_abstraction_rhs *)
   | EXTERNAL path = external_path ABSTRACTION name = any_ident OF mods = list(modifier) rhs = external_abstraction_rhs
+    { loc $startpos $endpos { abst_name = name; abst_rhs = rhs; abst_visibility = Public;
+      abst_modifiers = mods; abst_implements = []; abst_doc = None; abst_attributes = [];
+      abst_is_external = true; abst_external_path = path } }
+  (* External implicit type abstraction *)
+  | EXTERNAL path = external_path ABSTRACTION name = any_ident mods = list(modifier) WHICH rhs = external_abstraction_rhs
     { loc $startpos $endpos { abst_name = name; abst_rhs = rhs; abst_visibility = Public;
       abst_modifiers = mods; abst_implements = []; abst_doc = None; abst_attributes = [];
       abst_is_external = true; abst_external_path = path } }
@@ -921,10 +932,10 @@ primary_expr:
     { block_to_expr body $endpos }
   | FUNCTION COLON body = function_block
     { block_to_expr body $endpos }
-  | FUNCTION params = function_params COLON body = function_block
+  | FUNCTION params = function_params ret = option(preceded(ARROW, type_expr)) COLON body = function_block
     { 
       let body_expr = block_to_expr body $endpos in
-      mk_expr (ELambda (params, None, body_expr)) $startpos $endpos
+      mk_expr (ELambda (params, ret, body_expr)) $startpos $endpos
     }
   | UNDERSCORE { mk_expr (EIdent "_") $startpos $endpos }
   ;
