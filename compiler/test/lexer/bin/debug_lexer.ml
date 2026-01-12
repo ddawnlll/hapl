@@ -124,6 +124,7 @@ let token_to_string = function
   | Parser.CONSTRUCTOR -> "CONSTRUCTOR"
   | Parser.VALUE -> "VALUE"
   | Parser.SELF -> "SELF"
+  | Parser.ZIG -> "ZIG"
   | Parser.EOF -> "EOF"
 
 (** Tokenize string and print all tokens *)

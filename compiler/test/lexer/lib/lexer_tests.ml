@@ -137,6 +137,7 @@ let token_to_string = function
   | Parser.CONSTRUCTOR -> "CONSTRUCTOR"
   | Parser.VALUE -> "VALUE"
   | Parser.SELF -> "SELF"
+  | Parser.ZIG -> "ZIG"
   | Parser.EOF -> "EOF"
 
 (** Helper to tokenize a string and return list of tokens *)
