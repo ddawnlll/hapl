@@ -327,13 +327,27 @@ and infer_repr ctx loc repr =
       ) ctx params param_tys in
       (* Infer body type *)
       let* (body_ty, s) = infer_expr ctx' body in
-      (* Build function type *)
-      let ret_ty = match ret_ty_opt with
-        | Some _ -> body_ty  (* TODO: check against declared type *)
-        | None -> body_ty
+
+      let* s_ret = match ret_ty_opt with
+        | Some ty ->
+            let declared_ret = ty_of_core_type ty in
+            (* If declared return is Unit/Void, we allow the body to return anything (implicitly discarded) *)
+            let is_void = match declared_ret with
+              | Ty.TUnit -> true
+              | Ty.TNamed "Void" | Ty.TNamed "Unit" -> true
+              | _ -> false
+            in
+            if is_void then Ok s
+            else
+              let s_unify = Ty.unify (Ty.apply_subst s declared_ret) body_ty in
+              Ok (Ty.compose_subst s_unify s)
+        | None -> Ok s
       in
-      let arrow_ty = List.fold_right (fun p r -> Ty.TArrow (Ty.apply_subst s p, r)) param_tys ret_ty in
-      Ok (arrow_ty, s)
+      
+      (* Build function type - use body type *)
+      let ret_ty = Ty.apply_subst s_ret body_ty in
+      let arrow_ty = List.fold_right (fun p r -> Ty.TArrow (Ty.apply_subst s_ret p, r)) param_tys ret_ty in
+      Ok (arrow_ty, s_ret)
   
   | Core.RIf (cond, then_e, else_e) ->
       let* (cond_ty, s1) = infer_expr ctx cond in
@@ -632,13 +646,16 @@ and infer_abstraction_decl (ctx : Ctx.t) (ad : Core.abstraction_decl) : Ctx.t =
       let ctx' = Ctx.register_abstraction ad.abst_name underlying ctx in
       Ctx.bind ad.abst_name (Ty.TAbstraction (ad.abst_name, underlying)) ctx'
   
-  | Core.CAbstLambda { params; body; _ } ->
+  | Core.CAbstLambda { params; ret_ty; body = _body; _ } ->
       let param_tys = List.map (fun _ -> Ty.fresh_tvar ()) params in
-      let ret_ty = match infer_expr ctx body with
-        | Ok (ty, _) -> ty
-        | Error _ -> Ty.TUnknown
+      (* Use declared return type if available, else fresh var *)
+      let ret_ty = match ret_ty with
+        | Some t -> ty_of_core_type t
+        | None -> Ty.fresh_tvar ()
       in
       let fn_ty = List.fold_right (fun p r -> Ty.TArrow (p, r)) param_tys ret_ty in
+      (* We'll check body type in a separate pass or here if we had full inference for decls *)
+      (* For now just bind the function type *)
       Ctx.bind ad.abst_name fn_ty ctx
   
   | Core.CAbstFunction { params; _ } ->

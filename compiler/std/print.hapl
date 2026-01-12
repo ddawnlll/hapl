@@ -10,10 +10,10 @@ abstraction ZigPrint of Module Zig from "std/debug/print"
 # ============================================
 
 # Print a string with newline
-pub abstraction println of lambda x of Unit: 
+pub abstraction println of lambda x of Any: 
   ZigPrint("{any}\n", [x])
 
-pub abstraction printf of lambda ((fmt of String), (args of Any)):
+pub abstraction printf of lambda ((fmt of String), (args of Any)) -> Unit:
   fmt |> ZigPrint <| args
 
 # Print a string without newline

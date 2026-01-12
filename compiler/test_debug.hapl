@@ -1,0 +1,22 @@
+
+external "std.debug.print" abstraction dbg_print of function(fmt of String, args of Any)
+external "std.debug.assert" abstraction assert of function(ok of Bool)
+
+abstraction recursive_sum of function (n of Int) -> Int:
+| if n <= 0:
+    | return 0
+else
+    | return n + (n - 1 |> recursive_sum)
+
+abstraction apply_twice of lambda (f of (Int -> Int), x of Int) -> Int:
+    x |> f |> f
+
+abstraction increment of lambda (x of Int) -> Int: x + 1
+
+abstraction main of function () -> Void:
+    | bind res = 5 |> recursive_sum
+    | res == 15 |> assert
+    | (5 |> increment |> increment) == 7 |> assert
+    | bind res2 = increment |> apply_twice <| 5
+    | res2 == 7 |> assert
+    | return

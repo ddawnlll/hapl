@@ -195,28 +195,19 @@ and lower_type_name name =
   | "type" -> H.HirType
   | "pointer" -> H.HirPtr (H.HirU8, false, false) (* void* maps to u8* in Zig *)
   (* User-defined type *)
-  | other -> H.HirStruct other
+  | _ -> H.HirStruct name
 
 let lower_type_opt = function
   | Some te -> lower_type_expr te
   | None -> H.HirAnytype
 
 (* Infer return type from parameters - for lambdas without explicit return type *)
-let infer_return_type_from_params (params : H.hir_fn_param list) (ret_ty : Core.type_expr option) : H.hir_type =
-  match ret_ty with
-  | Some te -> lower_type_expr te
-  | None ->
-      (* If all params have the same type, use that as return type 
-         This is a simple heuristic for arithmetic operations *)
-      match params with
-      | [] -> H.HirVoid
-      | first :: rest ->
-          let first_type = first.H.param_type in
-          if List.for_all (fun p -> p.H.param_type = first_type) rest then
-            first_type
-          else 
-            (* Different types - default to first param type for now *)
-            first_type
+let infer_return_type_from_params (_params : H.hir_fn_param list) (declared_ret_ty : Core.type_expr option) : H.hir_type =
+  match declared_ret_ty with
+  | Some ty -> lower_type_expr ty
+  | None -> 
+      (* If no return type declared, assume Void for now unless we can infer *)
+      H.HirVoid
 
 (* --------------------------------------------------------------------------- *)
 (* Literal Lowering                                                            *)
@@ -475,6 +466,25 @@ and lower_binop_expr ?(renames=[]) lhs op rhs =
       | _ ->
           H.HirBinop (lower_expr ~renames lhs, H.HirShr, lower_expr ~renames rhs)
       end
+  | Parsed.OpEq | Parsed.OpNe as op ->
+      (* Helper to check if lowered expr is a string literal *)
+      let is_string_lit e = 
+        match e with
+        | H.HirLit (H.HirLitString _) -> true
+        | _ -> false
+      in
+      let l = lower_expr ~renames lhs in
+      let r = lower_expr ~renames rhs in
+      
+      if is_string_lit l || is_string_lit r then
+        (* Strings compare with std.mem.eql *)
+        let eql = H.HirCall (
+          H.HirFieldAccess (H.HirFieldAccess (H.HirVar "std", "mem"), "eql"),
+          [H.HirTypeExpr H.HirU8; l; r]
+        ) in
+        if op = Parsed.OpEq then eql else H.HirUnop (H.HirNot, eql)
+      else
+        H.HirBinop (l, lower_binop op, r)
   | _ ->
       H.HirBinop (lower_expr ~renames lhs, lower_binop op, lower_expr ~renames rhs)
 
@@ -485,9 +495,22 @@ and lower_match ?(renames=[]) scrutinee arms =
   | [] -> H.HirLit H.HirLitUndefined
   | [arm] -> lower_expr ~renames arm.Core.arm_expr
   | arm :: rest ->
+      let pattern_expr = lower_pattern arm.Core.arm_pattern in
       (* condition = (scrutinee == pattern) *)
-      let cond = H.HirBinop (scrutinee_expr, H.HirEq, 
-        lower_pattern arm.Core.arm_pattern) in
+      (* Check for string equality *)
+      let is_string_lit = function
+        | H.HirLit (H.HirLitString _) -> true
+        | _ -> false
+      in
+      let cond = 
+        if is_string_lit pattern_expr then
+           H.HirCall (
+            H.HirFieldAccess (H.HirFieldAccess (H.HirVar "std", "mem"), "eql"),
+            [H.HirTypeExpr H.HirU8; scrutinee_expr; pattern_expr]
+          )
+        else
+           H.HirBinop (scrutinee_expr, H.HirEq, pattern_expr)
+      in
       let then_e = lower_expr ~renames arm.Core.arm_expr in
       let else_e = lower_match ~renames scrutinee rest in
       H.HirIf (cond, then_e, Some else_e)
@@ -621,7 +644,13 @@ and lower_stmt ?(renames=[]) ?(bound_vars=[]) (stmt : Core.stmt) : H.hir_stmt =
   | Core.SBind binding ->
       lower_binding ~renames ~bound_vars binding
   | Core.SReturn expr_opt ->
-      H.HirReturn (Option.map (lower_expr ~renames) expr_opt)
+      (* Semantic change: Functions are void-only. return e -> e; return; *)
+      begin match expr_opt with
+      | Some e -> 
+          (* HirBlock is an expression, so we wrap it in an ExprStmt *)
+          H.HirExprStmt (H.HirBlock ([H.HirExprStmt (lower_expr ~renames e); H.HirReturn None], None))
+      | None -> H.HirReturn None
+      end
   | Core.SBreak -> H.HirBreak None
   | Core.SEnd -> H.HirNop  (* Block terminator - no-op *)
   | Core.SContinue -> H.HirContinue
@@ -753,6 +782,25 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
     | Core.CAbstType ta ->
         let typ = lower_type_expr ta.ty in
         begin match ta.value with
+        | Some (Core.AbsValue { value = { repr = Core.RLambda (params, ret_ty, body); _ }; _ }) ->
+            (* abstraction X of Y = lambda(...) ... → emit function *)
+            (* This handles 'abstraction f of A->B which lambda...' *)
+            let lowered_params = List.map lower_param params in
+            let renames = build_param_renames params in
+            let ret_type = infer_return_type_from_params lowered_params ret_ty in
+            let body_expr = lower_expr ~renames body in
+            
+            (* If strict return type required, use ta.ty return type? For now rely on RLambda/inference *)
+            
+            ctx.decls <- H.HirFnDecl {
+              name; 
+              visibility = H.HirPub;
+              params = lowered_params;
+              return_type = ret_type;
+              body = [H.HirReturn (Some body_expr)];
+              is_inline = true;
+              is_extern = false;
+            } :: ctx.decls
         | Some value ->
             (* abstraction X of Y = value → emit const *)
             let value_expr = lower_expr value in
@@ -777,11 +825,13 @@ let lower_abstraction (ctx : lowering_context) (ad : Core.abstraction_decl) : un
         let body_expr = lower_expr ~renames la.body in
         let contract_stmts = lower_contracts ~renames la.contracts in
         let final_body = 
-          (* For expression body, if we have contracts, we need a block return *)
+          (* For expression body, if we have contracts, check them first *)
+          (* The body expression is the return value *)
+          let ret_stmt = H.HirReturn (Some body_expr) in
           if contract_stmts = [] then
-            [H.HirReturn (Some body_expr)]
+            [ret_stmt]
           else
-            contract_stmts @ [H.HirReturn (Some body_expr)]
+            contract_stmts @ [ret_stmt]
         in
         ctx.decls <- H.HirFnDecl {
           name;

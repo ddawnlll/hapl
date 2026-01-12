@@ -1,26 +1,196 @@
-# Test print stdlib
-# Tests for std/print.hapl functionality
+# Complete Test Suite for std/print.hapl
+# Tests all print functions with various data types and edge cases
 
-# Test basic print with array access
-abstraction MyArr of [Int : 4] = [10, 20, 30, 40]
+abstraction Print of Module from "std/print"
 
-# Test print with array access
-(@0 MyArr) |> print
-(@1 MyArr) |> print
-(@2 MyArr) |> print
-(@3 MyArr) |> print
+# Helper to ignore results
+abstraction ignore of lambda v of Any: if false then v else ()
 
-# Test with arithmetic
-((@0 MyArr) + (@1 MyArr)) |> print  # Should print 30
+# ============================================
+# Test Data Setup
+# ============================================
 
-# Test with different types
-abstraction greeting of String = "Hello HAPL!"
-greeting |> print
+abstraction test_array of [Int : 4] = [10, 20, 30, 40]
+abstraction test_string of String = "Hello HAPL!"
+abstraction test_bool_true of Bool = true
+abstraction test_bool_false of Bool = false
+abstraction test_int_pos of Int = 42
+abstraction test_int_neg of Int = -17
+abstraction test_uint of UInt = 255
+abstraction test_float of Float = 3.14159
+abstraction test_float_neg of Float = -2.71828
+abstraction test_char of UInt8 = 65  # 'A'
 
-# Test boolean
-abstraction flag of Bool = true
-flag |> print
+# ============================================
+# Test println - Basic print with newline
+# ============================================
 
-# Test float
-abstraction pi of Float = 3.14159
-pi |> print
+Print.println("=== Testing println ===")
+Print.println(test_string)
+Print.println(test_int_pos)
+Print.println(test_float)
+Print.println(test_bool_true)
+Print.println(test_array)
+
+# ============================================
+# Test printf - Formatted printing
+# ============================================
+
+Print.println("\n=== Testing printf ===")
+Print.printf("String: {s}\n", [test_string]) |> ignore
+Print.printf("Integer: {d}\n", [test_int_pos]) |> ignore
+Print.printf("Float: {d}\n", [test_float]) |> ignore
+Print.printf("Boolean: {}\n", [test_bool_true]) |> ignore
+Print.printf("Multiple args: {s} {d} {d}\n", ["Values:", 10, 20]) |> ignore
+Print.printf("Hex: {x}\n", [test_uint]) |> ignore
+Print.printf("Binary: {b}\n", [test_uint]) |> ignore
+
+# ============================================
+# Test print_str - String without newline
+# ============================================
+
+Print.println("\n=== Testing print_str ===")
+"Hello " |> Print.print_str
+"World" |> Print.print_str
+"!" |> Print.print_str
+Print.print_endline()
+
+# ============================================
+# Test print_endline - Just newline
+# ============================================
+
+Print.println("\n=== Testing print_endline ===")
+"Before newline" |> Print.print_str
+Print.print_endline()
+"After newline" |> Print.println
+
+# ============================================
+# Test Integer Print Functions
+# ============================================
+
+Print.println("\n=== Testing Integer Functions ===")
+test_int_pos |> Print.print_int
+test_int_neg |> Print.print_int
+test_uint |> Print.print_uint
+
+Print.println("Hex representation:")
+test_uint |> Print.print_hex
+255 |> Print.print_hex
+4095 |> Print.print_hex
+
+Print.println("Binary representation:")
+test_uint |> Print.print_bin
+15 |> Print.print_bin
+128 |> Print.print_bin
+
+# ============================================
+# Test Float Print Functions
+# ============================================
+
+Print.println("\n=== Testing Float Functions ===")
+test_float |> Print.print_float
+test_float_neg |> Print.print_float
+
+Print.println("Float with 2 decimal places:")
+test_float |> Print.print_float2
+test_float_neg |> Print.print_float2
+1.999 |> Print.print_float2
+0.1 |> Print.print_float2
+
+# ============================================
+# Test Boolean Print Functions
+# ============================================
+
+Print.println("\n=== Testing Boolean Functions ===")
+test_bool_true |> Print.print_bool
+test_bool_false |> Print.print_bool
+(10 > 5) |> Print.print_bool
+(3 < 2) |> Print.print_bool
+
+# ============================================
+# Test Char Print Functions
+# ============================================
+
+Print.println("\n=== Testing Char Functions ===")
+test_char |> Print.print_char
+65 |> Print.print_charln  # 'A'
+66 |> Print.print_charln  # 'B'
+90 |> Print.print_charln  # 'Z'
+
+# ============================================
+# Test Debug/Any Print Functions
+# ============================================
+
+Print.println("\n=== Testing Debug/Any Functions ===")
+test_string |> Print.print_any
+test_int_pos |> Print.print_any
+test_float |> Print.print_any
+test_array |> Print.print_any
+
+test_string |> Print.print_debug
+test_int_pos |> Print.print_debug
+test_array |> Print.print_debug
+
+# ============================================
+# Test Array Element Access with Print
+# ============================================
+
+Print.println("\n=== Testing Array Element Printing ===")
+(@0 test_array) |> Print.println
+(@1 test_array) |> Print.println
+(@2 test_array) |> Print.println
+(@3 test_array) |> Print.println
+
+# ============================================
+# Test Arithmetic Expressions with Print
+# ============================================
+
+Print.println("\n=== Testing Arithmetic with Print ===")
+((@0 test_array) + (@1 test_array)) |> Print.println  # 30
+((@2 test_array) - (@0 test_array)) |> Print.println  # 20
+((@1 test_array) * 2) |> Print.println  # 40
+((@3 test_array) / (@1 test_array)) |> Print.println  # 2
+
+# ============================================
+# Test Edge Cases
+# ============================================
+
+Print.println("\n=== Testing Edge Cases ===")
+0 |> Print.print_int
+0 |> Print.print_uint
+0.0 |> Print.print_float
+0 |> Print.print_hex
+0 |> Print.print_bin
+
+Print.println("Large numbers:")
+999999 |> Print.print_int
+65535 |> Print.print_hex
+4294967295 |> Print.print_uint
+
+Print.println("Very small float:")
+0.000001 |> Print.print_float
+
+# ============================================
+# Test Chained Operations
+# ============================================
+
+Print.println("\n=== Testing Chained Operations ===")
+Print.printf("Result: {d}\n", [(10 + 20) * 2]) |> ignore
+Print.printf("Bool result: {}\n", [(5 > 3) && (2 < 4)]) |> ignore
+Print.printf("Float calc: {d}\n", [(3.14 * 2.0)]) |> ignore
+
+# ============================================
+# Test Mixed Type Printing
+# ============================================
+
+Print.println("\n=== Testing Mixed Types ===")
+Print.printf("Int {d}, Float {d}, String {s}\n", [42, 3.14, "test"]) |> ignore
+Print.printf("Bool {}, Hex {x}, Bin {b}\n", [true, 255, 15]) |> ignore
+
+# ============================================
+# Final Summary
+# ============================================
+
+Print.println("\n=== All Print Tests Completed ===")
+Print.printf("Total test categories: {d}\n", [11]) |> ignore
+Print.print_debug("Test suite finished successfully!")

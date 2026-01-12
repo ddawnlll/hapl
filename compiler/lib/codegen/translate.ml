@@ -137,12 +137,19 @@ let rec translate_expr = function
 (* --------------------------------------------------------------------------- *)
 
 (* Filter out HirNop statements from translation *)
-and translate_stmt_opt = function
-  | H.HirNop -> None  (* Filter out no-op statements *)
-  | stmt -> Some (translate_stmt stmt)
-
 and translate_stmts stmts =
-  List.filter_map translate_stmt_opt stmts
+  List.concat_map translate_stmt_flatten stmts
+
+and translate_stmt_flatten = function
+  | H.HirNop -> []
+  | H.HirExprStmt (H.HirBlock (stmts, result)) ->
+      let s = translate_stmts stmts in
+      let r = match result with
+        | Some e -> translate_stmt_flatten (H.HirExprStmt e)
+        | None -> []
+      in
+      s @ r
+  | stmt -> [translate_stmt stmt]
 
 and translate_stmt = function
   | H.HirVarDecl { name; typ; init; is_const; is_comptime } ->
@@ -165,7 +172,8 @@ and translate_stmt = function
       (* No-op - emit empty expression statement that will be optimized away *)
       Z.ZigExpr (Z.ZigLiteral Z.ZigUndefinedLit)
   | H.HirExprStmt e ->
-      Z.ZigExpr (translate_expr e)
+      (* Explicitly discard result to satisfy Zig's unused result error *)
+      Z.ZigAssign (Z.ZigIdent "_", translate_expr e)
   | H.HirIfStmt (cond, then_stmts, else_stmts) ->
       let then_block = Z.ZigBlock (None, translate_stmts then_stmts) in
       let else_block = Option.map (fun stmts -> 

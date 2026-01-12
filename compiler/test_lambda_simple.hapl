@@ -1,0 +1,5 @@
+abstraction square of lambda (x of Int) -> Int: x * x
+
+abstraction main of function () -> Void:
+    | bind res = 5 |> square
+    | return

@@ -277,7 +277,12 @@ top_level_item:
       TopAbstraction (None, loc $startpos $endpos ad) }
   | BIND ABSTRACTION _ty1 = type_union ARROW ty2 = type_term WHICH body = expr
     { (* Handle unidirectional conversion binding as a special abstraction *)
-      let la = { la_params = []; la_return_type = Some ty2; la_body = body; 
+      let params, ret, real_body_expr = match body.expr_desc with
+        | ELambda (p, r, b) -> (p, r, b)
+        | _ -> ([], Some ty2, body)
+      in
+      let ret_ty = match ret with Some r -> Some r | None -> Some ty2 in
+      let la = { la_params = params; la_return_type = ret_ty; la_body = real_body_expr; 
                  la_contracts = []; la_hints = [] } in
       let ad = mk_abstraction (next_bind_convert_name ()) (AbstLambda la) in
       TopAbstraction (None, loc $startpos $endpos ad) }
@@ -879,6 +884,8 @@ unary_expr:
   | NOT e = unary_expr { mk_expr (EUnop (OpNot, e)) $startpos $endpos }
   | MINUS e = unary_expr %prec UMINUS { mk_expr (EUnop (OpNeg, e)) $startpos $endpos }
   | PLUS e = unary_expr %prec UPLUS { mk_expr (EUnop (OpPos, e)) $startpos $endpos }
+  (* Array access @idx arr - must come before generic unary Index to resolve ambiguity via lookahead *)
+  | AT idx = primary_expr arr = unary_expr { mk_expr (ESubscript (arr, idx)) $startpos $endpos }
   | AT e = unary_expr { mk_expr (EUnop (OpIndex, e)) $startpos $endpos }
   | e = postfix_expr { e }
   ;
@@ -906,9 +913,7 @@ postfix_expr:
   ;
 
 primary_expr:
-  (* Array index access: (@0 arr) -> arr[0] *)
-  | LPAREN AT idx = expr arr = expr RPAREN
-    { mk_expr (ESubscript (arr, idx)) $startpos $endpos }
+  (* Array index access: (@0 arr) -> arr[0] - Moved to unary_expr to resolve LPAREN conflict *)
   | n = INT { mk_expr (ELiteral (LitInt n)) $startpos $endpos }
   | f = FLOAT { mk_expr (ELiteral (LitFloat f)) $startpos $endpos }
   | s = STRING { mk_expr (ELiteral (LitString s)) $startpos $endpos }

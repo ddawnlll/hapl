@@ -8,7 +8,7 @@ abstraction ColorTypes of Set[Type]
 # Dependent type: value type depends on colorType
 abstraction Color of Type
 | colorType of ColorTypes
-| value of (Self.colorType |> (lambda ct of ColorTypes -> Type:
+| value of (Self.colorType |> (lambda (ct of ColorTypes) -> Type:
     match ct:
         | ColorTypes.RGBColor -> (Int, Int, Int)
         | ColorTypes.IntColor -> Int
@@ -16,24 +16,24 @@ abstraction Color of Type
 ))
 
 bind abstraction Int -> Color which
-  lambda i: Color which
+  lambda (i): Color which
     | colorType of ColorTypes.IntColor
     | value of i
 
 # Direct type conversions (primitives -> Color)
 bind abstraction (Int, Int, Int) -> Color which
-  lambda rgb: Color which
+  lambda (rgb): Color which
     | colorType of ColorTypes.RGBColor
     | value of rgb
 
 bind abstraction String -> Color which
-  lambda s: Color which
+  lambda (s): Color which
     | colorType of ColorTypes.StringColor
     | value of s
 
 # Normalize all colors to RGB
 bind abstraction Color -> (Int, Int, Int) which
-  lambda c:
+  lambda (c):
     match c.colorType:
         | ColorTypes.RGBColor ->
             (c.value |>> (Int, Int, Int))
@@ -50,7 +50,7 @@ bind abstraction Color -> (Int, Int, Int) which
 
 # Display color info
 bind abstraction Color -> String which
-  lambda c:
+  lambda (c):
     match c.colorType:
         | ColorTypes.RGBColor ->
             "RGB(" + (c.value |>> (Int, Int, Int)).0 + ", " + (c.value |>> (Int, Int, Int)).1 + ", " + (c.value |>> (Int, Int, Int)).2 + ")"
@@ -63,12 +63,12 @@ bind abstraction Color -> String which
 
 # Closed set of named colors
 abstraction Colors of Set[Color]
-| Red    of (255, 0, 0) | Color
-| Green  of (0, 255, 0) | Color
-| Blue   of (0, 0, 255) | Color
-| Yellow of "Yellow" | Color
-| White  of "White"  | Color
-| Black  of "Black"  | Color
+| Red    of (255, 0, 0)
+| Green  of (0, 255, 0)
+| Blue   of (0, 0, 255)
+| Yellow of "Yellow"
+| White  of "White"
+| Black  of "Black"
 
 # Pattern matching on Colors (exhaustive)
 abstraction describeColor of Colors -> String which lambda color of Colors -> String:
@@ -80,6 +80,12 @@ abstraction describeColor of Colors -> String which lambda color of Colors -> St
       | Colors.Orange -> "The color of autumn"
 
 # Type-safe color blending
+# Helper to convert int to string (mock for now or proper impl via lower lowering if available)
+abstraction toString of Int -> String which lambda(i): {
+  bind _ = i
+  "42"
+}
+
 abstraction blendColors of (Color, Color) -> Color which lambda (c1 of Color, c2 of Color) -> Color:
 # requires lambda (c1, c2):
 #   c1.colorType == ColorTypes.RGBColor && c2.colorType == ColorTypes.RGBColor
@@ -88,7 +94,7 @@ abstraction blendColors of (Color, Color) -> Color which lambda (c1 of Color, c2
   {
     abstraction rgb1 of (Int, Int, Int) which ((c1.value |>> (Int, Int, Int)))
     abstraction rgb2 of (Int, Int, Int) which ((c2.value |>> (Int, Int, Int)))
-    ((rgb1.0 + rgb2.0) / 2,
+    return ((rgb1.0 + rgb2.0) / 2,
      (rgb1.1 + rgb2.1) / 2,
      (rgb1.2 + rgb2.2) / 2) |>> Color
   }
