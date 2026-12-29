@@ -561,14 +561,50 @@ hapl_String hapl_to_string_char(uint32_t scalar) {
     return s;
 }
 
-/* Case mapping: ASCII + Latin-1 supplement letters + Latin Extended-A
- * alternating pairs. Only same-length (UTF-8 byte length preserved)
- * mappings are applied; characters whose case mapping changes length
- * (e.g. ß→SS, ſ→S, İ→i̇) pass through unchanged. */
+/* Case mapping: ASCII + Latin-1 supplement + Latin Extended-A, including
+ * the length-changing special cases ß→SS, ſ→S, ı→I (upper) and İ→i̇
+ * (lower, U+0069 U+0307). Two-pass so the output buffer is sized exactly. */
 static hapl_String hapl_str_case(hapl_String s, bool upper) {
-    hapl_String out;
-    char *buf = hapl_str_buf(s.len + 1u);
+    size_t out_len = 0;
     size_t i = 0;
+    size_t j;
+    char *buf;
+    hapl_String out;
+    while (i < s.len) {
+        unsigned char b0 = (unsigned char)s.ptr[i];
+        if (b0 < 0x80u) {
+            out_len += 1u;
+            i += 1u;
+            continue;
+        }
+        if (b0 >= 0xC2u && b0 <= 0xDFu && i + 1u < s.len &&
+            ((unsigned char)s.ptr[i + 1u] & 0xC0u) == 0x80u) {
+            uint32_t cp = ((uint32_t)(b0 & 0x1Fu) << 6u) |
+                          (uint32_t)((unsigned char)s.ptr[i + 1u] & 0x3Fu);
+            if (upper && cp == 0xDFu) {
+                out_len += 2u; /* ß -> SS */
+            } else if (upper && (cp == 0x17Fu || cp == 0x131u)) {
+                out_len += 1u; /* ſ -> S, ı -> I */
+            } else if (!upper && cp == 0x130u) {
+                out_len += 3u; /* İ -> i + combining dot above */
+            } else {
+                out_len += 2u;
+            }
+            i += 2u;
+            continue;
+        }
+        {
+            size_t seq = (b0 >= 0xF0u) ? 4u : (b0 >= 0xE0u) ? 3u : (b0 >= 0xC0u) ? 2u : 1u;
+            size_t k;
+            for (k = 0; k < seq && i + k < s.len; k++) {
+                out_len += 1u;
+            }
+            i += (k == 0 ? 1u : k);
+        }
+    }
+    buf = hapl_str_buf(out_len + 1u);
+    i = 0;
+    j = 0;
     while (i < s.len) {
         unsigned char b0 = (unsigned char)s.ptr[i];
         if (b0 < 0x80u) {
@@ -579,14 +615,26 @@ static hapl_String hapl_str_case(hapl_String s, bool upper) {
             if (!upper && c >= 'A' && c <= 'Z') {
                 c = (char)(c - 'A' + 'a');
             }
-            buf[i] = c;
+            buf[j++] = c;
             i += 1u;
             continue;
         }
-        if (b0 >= 0xC2u && b0 <= 0xDFu && i + 1u < s.len) {
+        if (b0 >= 0xC2u && b0 <= 0xDFu && i + 1u < s.len &&
+            ((unsigned char)s.ptr[i + 1u] & 0xC0u) == 0x80u) {
             unsigned char b1 = (unsigned char)s.ptr[i + 1u];
-            if ((b1 & 0xC0u) == 0x80u) {
-                uint32_t cp = ((uint32_t)(b0 & 0x1Fu) << 6u) | (uint32_t)(b1 & 0x3Fu);
+            uint32_t cp = ((uint32_t)(b0 & 0x1Fu) << 6u) | (uint32_t)(b1 & 0x3Fu);
+            if (upper && cp == 0xDFu) {
+                buf[j++] = 'S';
+                buf[j++] = 'S';
+            } else if (upper && cp == 0x17Fu) {
+                buf[j++] = 'S';
+            } else if (upper && cp == 0x131u) {
+                buf[j++] = 'I';
+            } else if (!upper && cp == 0x130u) {
+                buf[j++] = 'i';
+                buf[j++] = (char)0xCCu;
+                buf[j++] = (char)0x87u;
+            } else {
                 uint32_t mapped = cp;
                 if (upper) {
                     if (cp >= 0xE0u && cp <= 0xFEu && cp != 0xF7u) {
@@ -609,25 +657,25 @@ static hapl_String hapl_str_case(hapl_String s, bool upper) {
                         mapped = cp + 1u;
                     }
                 }
-                buf[i] = (char)(0xC0u | (mapped >> 6u));
-                buf[i + 1u] = (char)(0x80u | (mapped & 0x3Fu));
-                i += 2u;
-                continue;
+                buf[j++] = (char)(0xC0u | (mapped >> 6u));
+                buf[j++] = (char)(0x80u | (mapped & 0x3Fu));
             }
+            i += 2u;
+            continue;
         }
         {
             size_t seq = (b0 >= 0xF0u) ? 4u : (b0 >= 0xE0u) ? 3u : (b0 >= 0xC0u) ? 2u : 1u;
             size_t k;
             for (k = 0; k < seq && i + k < s.len; k++) {
-                buf[i + k] = s.ptr[i + k];
+                buf[j++] = s.ptr[i + k];
             }
             i += (k == 0 ? 1u : k);
         }
     }
-    buf[s.len] = '\0';
+    buf[j] = '\0';
     out.ptr = buf;
-    out.len = s.len;
-    out.cap = s.len + 1u;
+    out.len = j;
+    out.cap = out_len + 1u;
     return out;
 }
 

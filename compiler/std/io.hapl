@@ -211,7 +211,7 @@ pub abstraction parse_i64 of lambda(s: String) -> Optional[Int64] {
 pub abstraction c_str_to_upper of extern "hapl_str_to_upper" lambda(s: String) -> String
 
 # Uppercase mapping: ASCII + Latin-1/Latin Extended-A letters
-# (same-byte-length mappings only; see runtime `hapl_str_case`).
+# (including the ß, ſ, ı and İ special cases; see hapl_str_case in the runtime).
 pub abstraction to_upper of lambda(s: String) -> String {
     c_str_to_upper(s)
 }
@@ -219,7 +219,7 @@ pub abstraction to_upper of lambda(s: String) -> String {
 pub abstraction c_str_to_lower of extern "hapl_str_to_lower" lambda(s: String) -> String
 
 # Lowercase mapping: ASCII + Latin-1/Latin Extended-A letters
-# (same-byte-length mappings only; see runtime `hapl_str_case`).
+# (including the ß, ſ, ı and İ special cases; see hapl_str_case in the runtime).
 pub abstraction to_lower of lambda(s: String) -> String {
     c_str_to_lower(s)
 }
