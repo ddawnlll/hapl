@@ -33,12 +33,15 @@ This is the normative statement tasks 5 (analysis) and 6 (C backend) implement.
 - Drop glue (implemented conservative subset): leaving a scope (normal,
   `return`, `break`/`continue`, match-arm exit) runs emitted per-type
   `hapl_drop_<Type>` functions, in reverse declaration order, **only for
-  fresh-owned locals that were never transferred** (never returned,
-  passed by value, captured, or assigned over). String/Vec buffers of
-  such locals are freed (hosted malloc/realloc) or no-ops (freestanding
-  arena). Transferred/copied values are leak-safe by design and relied
-  on region teardown at process exit — they are NOT freed, which is the
-  documented v1 deviation from full RAII. `drop` closes owned resources
+  fresh-owned locals that were never transferred into an aliasing
+  position** (never returned, captured, stored into aggregates, or
+  assigned over; arguments to the print family and to runtime `hapl_*`
+  externs — which read but do not retain — do not count as transfers).
+  String/Vec buffers of such locals are freed (hosted malloc/realloc)
+  or no-ops (freestanding arena). Values transferred into returns,
+  aggregates, closures, or arbitrary callee parameters are leak-safe by
+  design and relied on region teardown at process exit — they are NOT
+  freed, which is the documented v1 deviation from full RAII. `drop` closes owned resources
   (files, handles) via the same generated functions when typed so.
 
 ## 5.3 Mutable projections (`inout`)

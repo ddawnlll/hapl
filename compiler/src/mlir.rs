@@ -325,6 +325,7 @@ enum WorkItem {
 type GenericFnInfo = (BoundList, Type);
 
 pub struct Lowerer<'a> {
+    suppress_transfer_mark: bool,
     interner: &'a Interner,
     defs: &'a [NominalDef],
     values: HashMap<Symbol, ValueSig>,
@@ -376,6 +377,7 @@ pub fn lower_program(
         init_stmts: Vec::new(),
         diagnostics: Vec::new(),
         counter: 0,
+        suppress_transfer_mark: false,
         fn_sigs: HashMap::new(),
         generic_fns: HashMap::new(),
         pending_inst: HashSet::new(),
@@ -4610,11 +4612,8 @@ impl<'a> Lowerer<'a> {
                         .first()
                         .and_then(|a| self.expr_types.get(&a.expr.id).cloned())
                         .unwrap_or(Type::Str);
-                    if let Some(a0arg) = args.first() {
-                        if let ExprKind::Ident(s) = &a0arg.expr.kind {
-                            self.mark_transferred(*s);
-                        }
-                    }
+                    // print-family reads but does not retain the argument:
+                    // not a transfer for drop-glue purposes.
                     let a0 = args
                         .first()
                         .map(|a| self.lower_value_expr(&a.expr))
@@ -4789,7 +4788,18 @@ impl<'a> Lowerer<'a> {
             }
             // top-level function (maybe generic)
             if self.values.contains_key(fsym) {
+                // Runtime `hapl_*` externs read their arguments during the
+                // call and never retain them (thread_spawn retains its env
+                // asynchronously, so it stays a transfer): suppress marking.
+                let read_only_extern = matches!(
+                    self.decls_by_name.get(fsym).map(|d| &d.rhs),
+                    Some(DeclRhs::Extern { symbol, .. })
+                        if symbol.starts_with("hapl_") && symbol != "hapl_thread_spawn"
+                );
+                let prev_suppress = self.suppress_transfer_mark;
+                self.suppress_transfer_mark = prev_suppress || read_only_extern;
                 let margs: Vec<MirCallArg> = args.iter().map(|a| self.lower_call_arg(a)).collect();
+                self.suppress_transfer_mark = prev_suppress;
                 if let Some((gps, fty)) = self.generic_fns.get(fsym).cloned() {
                     // infer subst from arg types
                     let arg_tys: Vec<Type> = args
@@ -4871,7 +4881,7 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_call_arg(&mut self, a: &CallArg) -> MirCallArg {
-        if !a.inout {
+        if !a.inout && !self.suppress_transfer_mark {
             if let ExprKind::Ident(s) = &a.expr.kind {
                 self.mark_transferred(*s);
             }
