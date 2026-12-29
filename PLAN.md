@@ -87,9 +87,10 @@ Full detail: `research/audit-current-state.md`. Headlines:
   locals are freed at scope exit; transferred/copied values"
   leak-safe (documented in spec §5).
 - Interface conformances are implemented (`conforms` + `methods`,
-  builtin primitive `compare`); methods on generic types are
-  backend-unsupported diagnostics.
-- Vec: no literal syntax and no iterators yet (`split_lines` exists).
+  builtin primitive `compare`); methods on generic types are instantiated
+  per concrete type in MLIR.
+- Vec literals (`vec![...]`) and the Iterator protocol (`VecIter`,
+  `count_iter`) are implemented; Vec operations are index/length/push/pop.
 - Contracts: Tier 3 (SMT) is implemented as opt-in `--verify-smt`
   (external solver, UNKNOWN preserved without one); float intervals
   are f64-based.
@@ -146,4 +147,6 @@ Full detail: `research/audit-current-state.md`. Headlines:
   disabled 2026-09-01); install was attempted and refused. Native MSVC
   (`cl`) execution and the remote GitHub Actions CI run remain
   UNVERIFIED — no push/release authorization exists; the workflow is
-  present at `.github/workflows/rust.yml`.
+  present at `.github/workflows/rust.yml`. Direct WineHQ macOS pkg route
+  also unavailable here (no arm64 pkg in the WineHQ pool listing and no
+  passwordless sudo for pkg installation).

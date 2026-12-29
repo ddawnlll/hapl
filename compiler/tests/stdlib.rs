@@ -415,3 +415,70 @@ pub abstraction main of lambda() -> Int32 {
         "main.hapl\nhome/user/project\nhapl\ntrue\na/b/c/d.txt\nababab\n00042\n42...\n  x  \n-000042\n0\n0\nhi-from-process\n6765\nowned copy\ntrue\n"
     );
 }
+
+#[test]
+fn vec_literals_end_to_end() {
+    let src = r#"
+from "std/io" use println
+pub abstraction main of lambda() -> Int32 {
+    bind xs: Vec[Int64] = vec![10, 20, 12]
+    println(xs.length)
+    println(xs[0] + xs[1] + xs[2])
+    bind empty: Vec[String] = vec![]
+    println(empty.length)
+    bind mut ys: Vec[String] = vec!["a", "b"]
+    ys.push("c")
+    println(ys[2])
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(src, &[], &[]);
+    assert!(ok, "run failed: {err}");
+    assert_eq!(out, "3\n42\n0\nc\n");
+}
+
+#[test]
+fn iterator_protocol_end_to_end() {
+    let src = r#"
+from "std/io" use println
+from "std/iter" use Iterator, VecIter, vec_iter, count_iter, map_slice, sum_i64s
+pub abstraction main of lambda() -> Int32 {
+    bind xs: Vec[Int64] = vec![10, 20, 12]
+    println(sum_i64s(map_slice(xs, lambda(x: Int64) -> Int64: x + 1)))
+    bind mut it: VecIter[Int64] = vec_iter(xs)
+    println(count_iter(inout it))
+    match it.next() {
+        Some(_) => println(0 - 9),
+        None => println("exhausted"),
+    }
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(src, &[], &[]);
+    assert!(ok, "run failed: {err}");
+    assert_eq!(out, "45\n3\nexhausted\n");
+}
+
+#[test]
+fn vec_iter_next_yields_elements_in_order() {
+    let src = r#"
+from "std/io" use println
+from "std/iter" use Iterator, VecIter, vec_iter
+pub abstraction main of lambda() -> Int32 {
+    bind xs: Vec[Int64] = vec![10, 20, 12]
+    bind mut it: VecIter[Int64] = vec_iter(xs)
+    match it.next() {
+        Some(v) => println(v),
+        None => println(0 - 1),
+    }
+    match it.next() {
+        Some(v) => println(v),
+        None => println(0 - 1),
+    }
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(src, &[], &[]);
+    assert!(ok, "run failed: {err}");
+    assert_eq!(out, "10\n20\n");
+}

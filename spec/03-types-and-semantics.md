@@ -78,7 +78,7 @@ method calls to the declared implementations and calls interface methods
 on generic receivers through the bound (builtin primitive `compare`
 included). Generic code is monomorphised, so conformance is a
 compile-time table — no trait objects/vtables in v1; methods on generic
-*types* are backend-unsupported diagnostics (ADR-0004/0005).
+*types* are instantiated per concrete type in MLIR (ADR-0004/0005).
 
 ## 3.3 Functions, closures, inference
 

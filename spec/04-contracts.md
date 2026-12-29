@@ -58,11 +58,12 @@ Contract evaluation must not change observable behaviour: purity (Tier 0) plus
 snapshot-on-entry for `old` (copies for scalars; aggregates: deep-copy above Tier 1,
 shallow + runtime check at Tier 2 — specified per clause kind in conformance tests).
 
-## 4.5 Tier 3 (future, opt-in)
+## 4.5 Tier 3 (experimental, opt-in — implemented)
 
-Export obligations to a pinned SMT solver behind `--verify-smt`, with step budgets
-(never wall-clock). Timeout ⇒ UNKNOWN, preserved. Never part of default `hapl build`.
-Rationale and rejected mandatory-SMT costs: ADR-0003.
+Obligations are exported to an external QF_LIA solver behind `--verify-smt`
+(`$Z3` or `z3` on PATH, 5s timeout). Timeout or missing solver ⇒ UNKNOWN,
+preserved — never reported as proven. Tier 3 is never part of default
+`hapl build`. Rationale and rejected mandatory-SMT costs: ADR-0003.
 
 ## 4.6 What contracts do NOT guarantee
 

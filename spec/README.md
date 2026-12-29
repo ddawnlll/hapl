@@ -17,13 +17,13 @@ conformance tests exist (see `../PLAN.md` verification log).
 | 1 | [Identity & design principles](01-identity.md) | implemented (ratified) |
 | 2 | [Lexical structure & syntax](02-lexical-and-syntax.md) | implemented (grammar as amended: slice ranges, tuple projections) |
 | 3 | [Types, semantic types & evaluation](03-types-and-semantics.md) | implemented (see §3.2) |
-| 4 | [Contracts & verification tiers](04-contracts.md) | implemented for Tier 0–1 (+ Tier-2 runtime checks emitted by MLIR); Tier 3 (SMT) not implemented |
+| 4 | [Contracts & verification tiers](04-contracts.md) | implemented for Tier 0–1 (+ Tier-2 runtime checks emitted by MLIR); Tier 3 (SMT) experimental opt-in (--verify-smt) |
 | 5 | [Memory model](05-memory-model.md) | implemented for checks/decisions (drop glue deviation noted in §5) |
 | 6 | [Modules, generics & FFI](06-modules-generics-ffi.md) | implemented with merged-module limitation (§6.1) |
 | 7 | [Tooling, formatting & diagnostics](07-tooling-and-diagnostics.md) | accepted (diagnostic record implemented) |
-| 8 | [C backend, runtime & ABI](08-c-backend-and-runtime.md) | implemented (single compilation unit in v1) |
+| 8 | [C backend, runtime & ABI](08-c-backend-and-runtime.md) | implemented (per-module C files under a common header in v1) |
 | — | [Candidate-syntax evaluation](candidate-evaluation.md) | corpus evidence for §2 choice |
-| — | Corpus programs in [`corpus/`](corpus/) | syntax test inputs (not yet compilable) |
+| — | Corpus programs in [`corpus/`](corpus/) | Syntax A corpus parses/resolves clean in the test suite (frontend.rs); Syntax B is the rejected candidate, kept for evidence |
 
 ADRs live in [`../rfcs/`](../rfcs/). Research evidence lives in [`../research/`](../research/).
 When implemented behaviour and this spec disagree, the spec-in-repo is wrong and must be
