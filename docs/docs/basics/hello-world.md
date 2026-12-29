@@ -1,8 +1,25 @@
-For printing into stdin we could use print function from stdlib, it autoimports by default 
+# Hello, world!
 
+Every HAPL program is a module of `abstraction` declarations. The
+entry point is a `main` abstraction of type `() -> Int32` whose return
+value becomes the process exit code:
 
 ```hapl
-"Hello %s\n" |> printf <| "World!"
+from "std/io" use println
+
+pub abstraction main of lambda() -> Int32 {
+    println("Hello, World!")
+    0
+}
 ```
-Don't worry, we're going to learn the piping syntax on the next chapter.
-For nerds: `abstraction printf of lambda format of String, args of [AnyType]`
+
+Build and run it with the Rust compiler:
+
+```
+haplc run hello.hapl
+```
+
+`println` comes from the standard library (`std/io`); importing it
+explicitly is what makes the name visible in this module (spec §6.1).
+To pass values through transformations, chain calls with the pipe
+operator `|>` (see the Pipeline page) instead of nesting.
