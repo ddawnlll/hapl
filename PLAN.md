@@ -163,3 +163,26 @@ Full detail: `research/audit-current-state.md`. Headlines:
   MSVC execution and remote CI remain unverified (no push authorization;
   Wine unavailable — see entry above); drop glue remains conservative
   by design (spec §5).
+- Post-rejection-#4 rework (2026-12-29): drop glue extended — print-family
+  arguments and arguments to runtime `hapl_*` externs (except
+  `hapl_thread_spawn`, which retains its env) are read-but-not-retained
+  and no longer count as transfers, so fresh-owned locals used only
+  that way are freed at scope exit; transfers into returns/aggregates/
+  closures/arbitrary callees remain leak-safe (spec §5 updated).
+  Runtime additions: `hapl_sleep_ms`, `hapl_thread_yield`,
+  `hapl_thread_self`, `hapl_exit_app`, `hapl_cwd` (hosted + freestanding
+  traps/no-ops) with std wrappers in thread/time/process. Unicode case
+  mapping in `hapl_str_case`: ASCII + Latin-1 supplement + Latin
+  Extended-A same-byte-length mappings only (ß/ſ/İ length-changing
+  mappings pass through unchanged), exposed as `to_upper`/`to_lower`.
+  Winsock include-order fix keeps the mingw PE test green. New tests:
+  `unicode_case_mapping_latin`, `expanded_thread_time_process_helpers`,
+  `exit_with_compiles_clean`, `printed_owned_strings_stay_valid`
+  (stdlib suite now 18; total 126 tests pass, fmt/clippy clean).
+  Agent eval: real external run via `agent_eval/pi_agent.sh` (pi CLI,
+  print mode) — 3/8 tasks repaired first-attempt (gen-wordcount,
+  semantic-mismatch, typo-name); raw results in
+  `agent_eval/results/results.md` (ceiling mode reproducible with
+  `--self-test`). Windows native execution still unverified: Wine pkg
+  URLs 404 (x86_64/arm64/osx64 variants), no Rosetta, no passwordless
+  sudo; MSVC `cl` path untested; remote CI unpushed (no authorization).
