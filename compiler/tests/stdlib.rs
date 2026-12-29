@@ -482,3 +482,57 @@ pub abstraction main of lambda() -> Int32 {
     assert!(ok, "run failed: {err}");
     assert_eq!(out, "10\n20\n");
 }
+
+#[test]
+fn multi_module_same_helper_names_coexist() {
+    if !cc_available() {
+        return;
+    }
+    let dir = temp_dir("ns");
+    std::fs::write(
+        dir.join("nsa.hapl"),
+        "pub abstraction inc of lambda(x: Int64) -> Int64 {\n    x + 1\n}\npub abstraction from_a of lambda(x: Int64) -> Int64 {\n    inc(x)\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("nsb.hapl"),
+        "pub abstraction inc of lambda(x: Int64) -> Int64 {\n    x + 100\n}\npub abstraction from_b of lambda(x: Int64) -> Int64 {\n    inc(x)\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("main.hapl"),
+        "from \"std/io\" use println\nfrom \"nsa\" use from_a\nfrom \"nsb\" use from_b\npub abstraction main of lambda() -> Int32 {\n    println(from_a(10))\n    println(from_b(10))\n    0\n}\n",
+    )
+    .unwrap();
+    let (mir, _) = pipeline_mir(&dir.join("main.hapl"));
+    let out = emit_program(&mir, "prog");
+    std::fs::write(dir.join("prog.h"), &out.header).unwrap();
+    std::fs::write(dir.join("prog.c"), &out.source).unwrap();
+    std::fs::write(dir.join("hapl_runtime.h"), RUNTIME_H).unwrap();
+    std::fs::write(dir.join("hapl_runtime.c"), RUNTIME_C).unwrap();
+    let exe = dir.join("prog");
+    let comp = Command::new("cc")
+        .arg("-std=c17")
+        .arg("-O2")
+        .arg("-Wall")
+        .arg("-Wextra")
+        .arg("-Werror")
+        .arg("-Wpedantic")
+        .arg("-o")
+        .arg(&exe)
+        .arg(dir.join("prog.c"))
+        .arg(dir.join("hapl_runtime.c"))
+        .output()
+        .expect("cc");
+    assert!(
+        comp.status.success(),
+        "cc failed:\n{}",
+        String::from_utf8_lossy(&comp.stderr)
+    );
+    let run = Command::new(&exe).output().expect("run");
+    assert!(run.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout).to_string(),
+        "11\n110\n"
+    );
+}

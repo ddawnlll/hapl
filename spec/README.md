@@ -19,7 +19,7 @@ conformance tests exist (see `../PLAN.md` verification log).
 | 3 | [Types, semantic types & evaluation](03-types-and-semantics.md) | implemented (see §3.2) |
 | 4 | [Contracts & verification tiers](04-contracts.md) | implemented for Tier 0–1 (+ Tier-2 runtime checks emitted by MLIR); Tier 3 (SMT) experimental opt-in (--verify-smt) |
 | 5 | [Memory model](05-memory-model.md) | implemented for checks/decisions (drop glue deviation noted in §5) |
-| 6 | [Modules, generics & FFI](06-modules-generics-ffi.md) | implemented with merged-module limitation (§6.1) |
+| 6 | [Modules, generics & FFI](06-modules-generics-ffi.md) | implemented (§6.1; same-named top-level declarations qualified per module) |
 | 7 | [Tooling, formatting & diagnostics](07-tooling-and-diagnostics.md) | accepted (diagnostic record implemented) |
 | 8 | [C backend, runtime & ABI](08-c-backend-and-runtime.md) | implemented (per-module C files under a common header in v1) |
 | — | [Candidate-syntax evaluation](candidate-evaluation.md) | corpus evidence for §2 choice |

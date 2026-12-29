@@ -1,6 +1,6 @@
 # 6. Modules, Generics & Foreign Function Interface
 
-Status: implemented with merged-namespace limitation (2026-12-29) — cross-module pub/import privacy enforced; per-module C files under a common header.
+Status: implemented (2026-12-29) — cross-module pub/import privacy enforced; same-named top-level declarations in different modules are qualified per module; per-module C files under a common header.
 
 ## 6.1 Modules
 
@@ -13,9 +13,10 @@ Status: implemented with merged-namespace limitation (2026-12-29) — cross-modu
   (`HAPL_RESOLVE_MODULE_PRIVATE`), imports of non-pub or missing names
   are errors, and `.raw` access is limited to the defining module.
   C output is per-module `.h`/`.c` files under one common header.
-  Remaining limitation: top-level names still share one merged
-  namespace for registration, so two modules defining the same
-  top-level name collide (`HAPL_RESOLVE_DUPLICATE_DEFINITION`).
+  If two modules define the same top-level name, the loader qualifies
+  each definition and its in-file references per module (`stem::name`),
+  so same-named helpers in different modules coexist; importing the
+  same bound name from two modules is ambiguous and remains an error.
 - Imports: `from "<path>" use name1, name2 as alias` binds those names locally.
   No glob imports and no transitive re-export in v1: a name must be
   imported from its defining module (re-export syntax is a future RFC).

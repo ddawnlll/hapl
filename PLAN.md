@@ -80,9 +80,11 @@ Full detail: `research/audit-current-state.md`. Headlines:
 
 ## Known limitations (v0.1) — honest list
 
-- Modules: cross-file `pub`/`.raw` privacy is enforced and C output is
-  per-module files under one common header, but checking still uses a
-  merged namespace (duplicate top-level names across modules collide).
+- Modules: cross-file `pub`/`.raw` privacy is enforced, C output is
+  per-module files under one common header, and same-named top-level
+  declarations in different modules are qualified per module by the
+  loader (`stem::name`); importing the same bound name from two modules
+  remains an ambiguous-import error.
 - Drop glue is conservative: only fresh-owned, never-transferred
   locals are freed at scope exit; transferred/copied values"
   leak-safe (documented in spec §5).
@@ -150,3 +152,14 @@ Full detail: `research/audit-current-state.md`. Headlines:
   present at `.github/workflows/rust.yml`. Direct WineHQ macOS pkg route
   also unavailable here (no arm64 pkg in the WineHQ pool listing and no
   passwordless sudo for pkg installation).
+
+- Merged-namespace rework (2026-12-29, post-auditor-rejection #3):
+  loader `qualify_collisions` renames colliding top-level declarations
+  and in-file references per module (shadowing-aware AST walk);
+  automated tests `vec_literals_end_to_end`,
+  `iterator_protocol_end_to_end`, `vec_iter_next_yields_elements_in_order`,
+  `multi_module_same_helper_names_coexist` added to the suite. Spec
+  §6.1/README/PLAN limitation texts updated to match. Windows native
+  MSVC execution and remote CI remain unverified (no push authorization;
+  Wine unavailable — see entry above); drop glue remains conservative
+  by design (spec §5).
