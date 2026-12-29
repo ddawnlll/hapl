@@ -608,3 +608,64 @@ pub abstraction main of lambda() -> Int32 {
     assert!(ok, "run failed: {err}");
     assert_eq!(out, "ABC\nABC\nXYZ\nABC\n");
 }
+
+#[test]
+fn unicode_case_special_cases() {
+    let src = r#"
+from "std/io" use println, to_upper, to_lower
+pub abstraction main of lambda() -> Int32 {
+    println(to_upper("straße ſ ı"))
+    println(to_lower("İ"))
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(src, &[], &[]);
+    assert!(ok, "run failed: {err}");
+    assert_eq!(out, "STRASSE S I\ni̇\n");
+}
+
+#[test]
+fn assign_overwrite_rebinds_owned_local() {
+    let src = r#"
+from "std/io" use println, to_upper
+pub abstraction main of lambda() -> Int32 {
+    bind mut s: String = to_upper("aaa")
+    s = to_upper("bbb")
+    println(s)
+    s = s
+    println(s)
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(src, &[], &[]);
+    assert!(ok, "run failed: {err}");
+    assert_eq!(out, "BBB\nBBB\n");
+}
+
+#[test]
+fn last_use_argument_to_non_escaping_callee() {
+    let src = r#"
+from "std/io" use println, to_upper
+pub abstraction Holder of struct {
+    v: String,
+}
+pub abstraction foo of lambda(s: String) -> Void {
+    println(s)
+}
+pub abstraction wrap of lambda(s: String) -> Holder {
+    Holder which { v: s }
+}
+pub abstraction main of lambda() -> Int32 {
+    bind s: String = to_upper("last")
+    foo(s)
+    bind t: String = to_upper("keep")
+    bind h: Holder = wrap(t)
+    println(t)
+    println(h.v)
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(src, &[], &[]);
+    assert!(ok, "run failed: {err}");
+    assert_eq!(out, "LAST\nKEEP\nKEEP\n");
+}
