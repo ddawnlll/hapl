@@ -71,6 +71,8 @@ pub struct Checker<'a> {
 pub struct CheckOutput {
     pub diagnostics: Vec<Diagnostic>,
     pub expr_types: HashMap<ExprId, Type>,
+    /// Snapshot of nominal definitions (for memory analysis / backend).
+    pub defs: Vec<NominalDef>,
 }
 
 impl<'a> Checker<'a> {
@@ -2674,5 +2676,6 @@ pub fn typecheck(program: &Program, interner: &Interner, specials: &Specials) ->
     CheckOutput {
         diagnostics: checker.diagnostics,
         expr_types: checker.expr_types,
+        defs: checker.defs.clone(),
     }
 }

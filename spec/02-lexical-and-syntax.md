@@ -73,7 +73,7 @@ type_contract  = ( "requires" | "ensures" | "invariant" ) expr ;
 contract_clause= { ( "requires" | "ensures" ) expr } ;   (* on functions *)
 
 params         = [ param { "," param } ] ;
-param          = [ "inout" ] IDENT [ ":" type_expr ] ;
+param          = IDENT [ ":" type_expr ] ;   (* inout is a type prefix: `x: inout T`; the parser alsoaccepts legacy `inout x: T` as sugar *)
 
 type_expr      = fn_type | unary_type ;
 fn_type        = "lambda" "(" [ type_param_or_type { "," type_param_or_type } ] ")" "->" type_expr ;

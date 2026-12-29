@@ -83,13 +83,23 @@ fn run_check(args: &[String]) -> ExitCode {
                     if !checked.diagnostics.iter().any(Diagnostic::has_error) {
                         let contract_diags =
                             haplc::contracts::analyze_contracts(&out.program, &interner);
+                        let contracts_clean = !contract_diags.iter().any(Diagnostic::has_error);
                         diags.extend(contract_diags);
+                        if contracts_clean {
+                            let hlir = haplc::hlir::lower_to_hlir(
+                                &out.program,
+                                checked.expr_types.clone(),
+                            );
+                            let memory =
+                                haplc::memory::analyze_memory(&hlir, &interner, &checked.defs);
+                            diags.extend(memory.diagnostics);
+                        }
                     }
                 }
                 if !diags.iter().any(Diagnostic::has_error) {
                     let mut d = Diagnostic::error(
                         "HAPL_INTERNAL_BACKEND_NOT_IMPLEMENTED",
-                        "frontend + type checking + contract tiers 0-1 passed; C backend is not yet implemented",
+                        "frontend + type checking + contracts + memory analysis passed; C backend is not yet implemented",
                     )
                     .with_span(haplc::span::Span::point(file_id, 0));
                     d.severity = Severity::Warning;
