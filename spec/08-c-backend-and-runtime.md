@@ -1,0 +1,75 @@
+# 8. C Backend, Runtime & ABI
+
+Status: proposed (ADR-0005). Evidence: `research/c-backend.md`.
+
+## 8.1 Output contract
+
+- One `.c`/`.h` pair per HAPL module + `hapl_runtime.{c,h}` (checked arithmetic,
+  bounds, `hapl_fail`, minimal memory helpers). C17, ISO mode (`-std=c17`),
+  no GNU extensions, no `__int128`, no statement expressions, no `typeof`.
+- Deterministic: same input ⇒ byte-identical output (sorted declarations,
+  no timestamps, relative paths in `#line`).
+- Readable/inspectable: `#line <n> "<relpath>"` per statement group plus
+  `/* module.fn @ file:line:col */` comments. One HAPL statement ≈ one C line group.
+- `--emit-c <dir>` emits C without invoking a C compiler. `build` then compiles
+  via a user-selectable toolchain (`--cc clang|gcc|cl`, default: discover `cc`),
+  honouring `-O0/-O2/-Os`, debug info, and sanitizer flags in dev profile.
+
+## 8.2 Representations (normative)
+
+| HAPL | C representation |
+|---|---|
+| `Int8…Int64, UInt8…UInt64` | `int8_t…uint64_t` |
+| `ISize / UIntSize` | `intptr_t / uintptr_t` |
+| `Float32 / Float64` | `float / double` |
+| `Bool` | `bool` (`<stdbool.h>`) |
+| `Char` | `uint32_t` (Unicode scalar) |
+| opaque `T of R` | `typedef struct { R v; } T;` (+ per-type `make`/op functions) |
+| struct | `struct <Mod>__<Name> { … }` declaration-order fields (unless `repr(C)`, same rule) |
+| enum | tagged struct `{ uint32_t tag; union { payloads… } }`; recursive payloads via pointer into region |
+| `[T; N]` | `T name[N];` inside containing struct / local array |
+| `[T]` slice | `struct { T* ptr; uintptr_t len; }` |
+| `String` | `struct { char* ptr; uintptr_t len; uintptr_t cap; }` (UTF-8, not NUL-assumed) |
+| `Optional[T]` | tagged struct (tag + payload) — `repr(transparent)` not assumed |
+| `Result[T,E]` | tagged struct (tag 0=Ok payload T slot, 1=Err payload E slot) |
+| closure | fat struct `{ void* env; Ret (*fn)(void* env, Args…); }` |
+| function (top-level) | plain C function; env may be NULL |
+| `Vec[T]` | slice + capacity (stdlib header struct) |
+
+Symbol mangling: `hapl__<module-path-escaped>__<name>` (+ instantiation suffix for
+monomorphised generics, e.g. `hapl__app__min_of__Int64`). Names colliding with C
+keywords or runtime symbols get a suffix; the mangler is total (no escaping holes).
+
+## 8.3 Arithmetic & safety lowering
+
+- All safe-code integer ops go through `static inline` checked helpers in
+  `hapl_runtime.h` (portable unsigned implementations): add/sub/mul/div/mod/shifts
+  with overflow, div-by-zero, `INT_MIN/-1`, and shift-range checks → `hapl_fail`.
+  Bare ops only where Tier-1 proof (04) discharges the range, with a C comment
+  citing the proof site. Unsigned "wrapping" ops use the explicitly named helpers.
+- Bounds checks on indexing/slicing likewise; proven-in-range ⇒ bare access + comment.
+- Evaluation order: statement temporaries in HAPL order (§3.4); no reliance on C
+  sequencing. No `restrict`, no aliasing assumptions, no type-punning casts
+  (byte access via `unsigned char` copies / `memcpy`).
+- `_Static_assert` layout guards per target for `repr(C)` types and enum tags;
+  platform ABI differences beyond these guards are implementation-defined (§8.5).
+
+## 8.4 Runtime & failure
+
+`hapl_fail(span_id, kind)` is the single failure hook: hosted builds `abort()`
+after printing the diagnostic; freestanding builds call an embedder-supplied
+function (default: infinite loop) — no libc dependency in core runtime code.
+Core runtime depends only on `<stddef.h> <stdint.h> <limits.h> <stdbool.h>` and
+self-supplied `memcpy/memset/memmove` when libc is absent (compilers may still
+emit those calls). Default allocator: bump arena over a user/static buffer;
+hosted layer may wrap `malloc` behind the same allocator vtable. No exceptions,
+no `setjmp/longjmp`, no `printf` in core. Comptime never appears in C (03 §6.3).
+
+## 8.5 Implementation-defined behaviour (honest list)
+
+Struct passing/return conventions and `long` width vary by ABI — mitigated by
+fixed-width types and asserts, not eliminated. Float formatting in `Display`
+(stdlib) follows a documented shortest-round-trip algorithm, platform-independent.
+`ISize`/`UIntSize` widths follow the target pointer width. Hash iteration order
+(stdlib) is unspecified unless a sorted container is used. Anything not listed
+here and not defined in §2–§7 is a spec bug to be filed, not a freedom to exploit.

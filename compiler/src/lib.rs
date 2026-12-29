@@ -1,0 +1,25 @@
+//! HAPL compiler — Rust implementation (new, active development).
+//!
+//! Architecture (ADR-0007): a single crate to start; modules are split by
+//! compiler phase, not by crate, until a measured need appears.
+//!
+//! Pipeline target (spec task `language-identity-spec`):
+//! source management -> lexing -> parsing -> name resolution ->
+//! HLIR -> type inference/checking -> semantic analysis ->
+//! contract verification -> memory analysis -> MLIR -> C codegen.
+//!
+//! This skeleton provides the phase-independent foundations only:
+//! source spans/files, string interning, and the structured diagnostic
+//! record (ADR-0006) with its JSON renderer. No language semantics yet.
+
+pub mod ast;
+pub mod check;
+pub mod contracts;
+pub mod diagnostic;
+pub mod hlir;
+pub mod interner;
+pub mod lexer;
+pub mod parser;
+pub mod resolve;
+pub mod span;
+pub mod ty;

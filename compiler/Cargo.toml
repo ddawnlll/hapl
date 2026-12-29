@@ -1,0 +1,18 @@
+[package]
+name = "haplc"
+version = "0.1.0-dev"
+edition = "2021"
+rust-version = "1.74"
+description = "HAPL compiler (Rust frontend/backend; emits portable C). Legacy OCaml compiler lives under lib/+bin/ until the Rust compiler passes the spec corpus — see ../rfcs/0007-repository-layout.md."
+license = "MIT"
+publish = false
+
+[dependencies]
+# Intentionally empty for now: no serde/clap etc. until a demonstrated need.
+# JSON output is hand-rolled in src/diagnostic.rs (single document, schema 1).
+
+[profile.release]
+debug = true
+
+[profile.dev]
+debug = true

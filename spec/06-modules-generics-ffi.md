@@ -1,0 +1,68 @@
+# 6. Modules, Generics & Foreign Function Interface
+
+Status: proposed.
+
+## 6.1 Modules
+
+- One module = one `.hapl` file. Module path is derived from the project tree
+  (project manifest §7), not from the file's internal declarations.
+- Imports: `from "<path>" use name1, name2 as alias` binds those names locally.
+  No glob imports, no transitive re-export unless the source module re-exports
+  with its own `pub use` (syntax: `pub from "…" use x` — to be confirmed in task 4).
+- Visibility: `pub` declarations are importable; non-`pub` are module-private,
+  *including* the representations and `make` of opaque types and struct fields of
+  non-`pub` types. There is no package-private or internal tier in v1.
+- Circular imports between modules are allowed for *types* (mutual recursion via
+  nominal types) but a value-cycle (initialisation loop) is a compile error.
+  Initialisation order: module-level `abstraction … of T = expr` values initialise
+  in dependency order; cycles are rejected, never silently zero-initialised.
+
+## 6.2 Generics
+
+- Type parameters are declared on abstractions: `abstraction Vec[T] of …`,
+  `abstraction min_of[T: Comparable[T]] of lambda(…) …`.
+- Bounds are interfaces (03 §3.2). A bound may reference the parameter itself
+  (F-bound) and earlier parameters. Bounds are checked at declaration and use.
+- Instantiation is monomorphised: one C type/function per concrete instantiation,
+  shared when identical. Generic functions preserve nominal identity of their
+  type arguments (a generic `identity[UserId]` returns `UserId`, never `UInt64`).
+- Higher-kinded types, associated types, and trait objects are out of v1 scope
+  (recorded as future RFC candidates, with the monomorphisation cost noted).
+
+## 6.3 Compilation-wide rules
+
+- No general `Any`/top type in v1. Heterogeneous collections use enums (sum types)
+  or explicit interfaces with monomorphised wrappers. (Legacy `Any`/Zig `anytype`
+  is removed precisely because it erased semantic identity.)
+- `comptime` evaluates a pure sub-language at compile time in Rust: literal folding
+  over integers, booleans, strings, tuples/arrays thereof, and calls to `comptime`-pure
+  functions. Effects, allocation, and I/O are malformed in `comptime`. Results are
+  compile-time constants; the C backend sees only constants and static asserts (08).
+- `static_assert cond, "message"` is a compile-time check with a diagnostic carrying
+  the message — the sanctioned way to state compile-time invariants (array sizes,
+  interface conformance facts, layout requirements).
+
+## 6.4 C interoperability (FFI)
+
+- An `extern` abstraction binds a C symbol:
+  `pub abstraction c_strlen of extern "strlen" lambda(s: CString) -> UIntSize`
+- `CString` is an unsafe-boundary type: an owned, null-terminated byte buffer.
+  Creating one from `String` copies and must be inside the caller's explicit
+  conversion (`String.to_cstring()` returning `Result` on interior NUL).
+- Calling an `extern` function requires an enclosing `unsafe` block. The compiler
+  generates the call with HAPL's defined argument evaluation order (§3.4) via C
+  temporaries; C's own unspecified order never leaks into HAPL semantics.
+- Cross-FFI struct layouts require an explicit opt-in:
+  `abstraction Point of struct repr(C) { x: Float64, y: Float64 }`
+  (field order = declaration order, C layout guarantees per 08). Without `repr(C)`,
+  HAPL struct layout is compiler-chosen and must not be assumed across FFI.
+- Ownership across FFI is by convention stated in the extern declaration's contracts:
+  `requires`/`ensures` on extern lambdas are *assumed* by the caller side and
+  documented as unchecked obligations (they are UNKNOWN by construction — the
+  diagnostics say so). Library ownership transfers (adopt/release) are by named
+  functions, never by raw pointer casts in safe code.
+- Primitive mapping (HAPL→C): `Int8→int8_t` … `UInt64→uint64_t`, `ISize→intptr_t`,
+  `UIntSize→uintptr_t`, `Float32→float`, `Float64→double`, `Bool→bool`,
+  `Char→uint32_t` (scalar), `String→` fat struct (never `char*`),
+  opaque `T→ typedef struct { repl v; } T;`, enum→ tagged struct (08).
+  `long`/`int` widths are never relied upon.

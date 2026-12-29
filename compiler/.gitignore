@@ -46,3 +46,6 @@ test_all_semantic_types
 test_builtins
 test/general/_haplbuild/
 test/zigtest/_haplbuild/
+
+# Rust (new compiler, ADR-0007)
+/target/

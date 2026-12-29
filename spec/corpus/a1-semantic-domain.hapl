@@ -1,0 +1,57 @@
+# Syntax A — "Abstraction form" (braces, unified abstraction declarations)
+# Corpus program 1: semantic domain model
+
+pub abstraction UserId of UInt64 opaque
+pub abstraction OrderId of UInt64 opaque
+
+pub abstraction Seconds of Int64 opaque
+    operators {
+        + : (Seconds, Seconds) -> Seconds,
+        - : (Seconds, Seconds) -> Seconds,
+        * : (Seconds, Int64) -> Seconds,
+    }
+
+pub abstraction Milliseconds of Int64 opaque
+
+pub abstraction DeltaCelsius of Float64 opaque
+    operators {
+        + : (DeltaCelsius, DeltaCelsius) -> DeltaCelsius,
+    }
+
+pub abstraction AbsoluteCelsius of Float64 opaque
+    ensures self >= -273.15
+    operators {
+        - : (AbsoluteCelsius, AbsoluteCelsius) -> DeltaCelsius,
+        + : (AbsoluteCelsius, DeltaCelsius) -> AbsoluteCelsius,
+    }
+
+pub abstraction AbsoluteFahrenheit of Float64 opaque
+    ensures self >= -459.67
+
+pub abstraction MoneyUSD of Int64 opaque
+    operators {
+        + : (MoneyUSD, MoneyUSD) -> MoneyUSD,
+        - : (MoneyUSD, MoneyUSD) -> MoneyUSD,
+    }
+
+pub abstraction TaxRate of Int64 opaque
+
+pub abstraction apply_tax of lambda(price: MoneyUSD, rate: TaxRate) -> MoneyUSD {
+    # Rounding rule is explicit, in minor units (basis points).
+    MoneyUSD.make(price.raw + price.raw * rate.raw / 10000)
+}
+
+pub abstraction ms_to_s of lambda(ms: Milliseconds) -> Seconds {
+    Seconds.make(ms.raw / 1000)
+}
+
+pub abstraction celsius_to_fahrenheit of lambda(c: AbsoluteCelsius) -> Result[AbsoluteFahrenheit, ValidationError] {
+    bind f = AbsoluteFahrenheit.make(c.raw * 9.0 / 5.0 + 32.0)?
+    Ok(f)
+}
+
+# The following must NOT compile (see conformance tests):
+#   bind a: UserId = UserId.make(1)
+#   bind b: OrderId = a                       # type mismatch: UserId != OrderId
+#   bind t: AbsoluteCelsius = c1 + c2         # no such operator in the table
+#   bind u: Seconds = ms                      # no implicit conversion

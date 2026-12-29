@@ -1,0 +1,41 @@
+# Syntax A — Corpus program 2: contracts, generics, Result propagation
+
+from "std/core" use Result, Ok, Err, ValidationError, ContractError
+
+pub abstraction Comparable[T] of interface {
+    compare: lambda(lhs: T, rhs: T) -> Ordering,
+}
+
+pub abstraction divide of lambda(a: Int64, b: Int64) -> Int64
+    requires b != 0
+    ensures (result * b) + (a % b) == a
+{
+    a / b
+}
+
+pub abstraction divide_checked of lambda(a: Int64, b: Int64) -> Result[Int64, ContractError] {
+    # Tier-2 UNKNOWN at this site if b is not provably nonzero:
+    # a runtime trap check is emitted (policy: check-unknown).
+    Ok(divide(a, b))
+}
+
+pub abstraction min_of[T: Comparable[T]] of lambda(xs: [T]) -> Result[T, EmptyError]
+    requires xs.length > 0
+{
+    bind mut best: T = xs[0]
+    bind mut i: UIntSize = 1
+    while i < xs.length {
+        if xs[i].compare(best) == Ordering.Less {
+            best = xs[i]
+        }
+        i += 1
+    }
+    Ok(best)
+}
+
+pub abstraction describe of lambda(r: Result[Int64, String]) -> String {
+    match r {
+        Ok(v) => "value: " + v.to_string(),
+        Err(e) => "failed: " + e,
+    }
+}

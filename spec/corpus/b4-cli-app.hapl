@@ -1,0 +1,25 @@
+# Syntax B — Corpus program 4: CLI application skeleton
+
+pub fn greet(name: &String) -> Result<String, EmptyName> {
+    if name.len() == 0 {
+        Err(EmptyName)
+    } else {
+        Ok("Hello, " + name + "!")
+    }
+}
+
+pub fn main() -> i32 {
+    let argv = args();
+    if argv.len() < 2 {
+        println!("usage: greet <name>");
+        return 2;
+    }
+    match greet(&argv[1]) {
+        Ok(msg) => println!("{}", msg),
+        Err(_) => {
+            println!("error: empty name");
+            return 1;
+        }
+    }
+    0
+}

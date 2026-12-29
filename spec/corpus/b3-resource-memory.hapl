@@ -1,0 +1,39 @@
+# Syntax B — Corpus program 3: resources, regions, inout, with-update
+
+pub type UserId = opaque U64
+pub type MoneyUSD = opaque I64
+
+pub struct Account {
+    id: UserId,
+    balance_cents: MoneyUSD,
+}
+
+pub struct InsufficientFunds {
+    available: MoneyUSD,
+    requested: MoneyUSD,
+}
+
+pub fn withdraw(acct: Account, amount: MoneyUSD) -> Result<Account, InsufficientFunds>
+    requires amount.raw >= 0
+{
+    if amount.raw > acct.balance_cents.raw {
+        Err(InsufficientFunds { available: acct.balance_cents, requested: amount })
+    } else {
+        Ok(Account { balance_cents: acct.balance_cents - amount, ..acct })
+    }
+}
+
+pub fn bump(counter: &mut I64) {
+    *counter += 1;
+}
+
+pub fn count_words(path: String) -> Result<U64, IoError> {
+    let mut words: U64 = 0;
+    bump(&mut words);
+    region {
+        let bytes = read_file(&path)?;
+        let text = decode_utf8_in_region(bytes)?;
+        words += count_words_in(text);
+    }
+    Ok(words)
+}

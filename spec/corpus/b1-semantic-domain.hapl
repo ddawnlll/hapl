@@ -1,0 +1,34 @@
+# Syntax B — "Modern form" (Rust-like fn/type/struct/enum)
+# Corpus program 1: semantic domain model
+
+pub type UserId = opaque U64
+pub type OrderId = opaque U64
+
+pub type Seconds = opaque I64
+impl Add for Seconds { type Output = Seconds; }
+impl Sub for Seconds { type Output = Seconds; }
+impl Mul<I64> for Seconds { type Output = Seconds; }
+
+pub type Milliseconds = opaque I64
+
+pub type DeltaCelsius = opaque F64
+pub type AbsoluteCelsius = opaque F64
+    ensures self >= -273.15
+pub type AbsoluteFahrenheit = opaque F64
+    ensures self >= -459.67
+
+pub type MoneyUSD = opaque I64
+pub type TaxRate = opaque I64
+
+pub fn apply_tax(price: MoneyUSD, rate: TaxRate) -> MoneyUSD {
+    MoneyUSD.make(price.raw + price.raw * rate.raw / 10000)
+}
+
+pub fn ms_to_s(ms: Milliseconds) -> Seconds {
+    Seconds.make(ms.raw / 1000)
+}
+
+pub fn celsius_to_fahrenheit(c: AbsoluteCelsius) -> Result<AbsoluteFahrenheit, ValidationError> {
+    let f = AbsoluteFahrenheit.make(c.raw * 9.0 / 5.0 + 32.0)?;
+    Ok(f)
+}

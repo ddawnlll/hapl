@@ -1,0 +1,50 @@
+# Syntax A — Corpus program 3: resources, regions, inout, with-update
+
+# NOTE: stdlib function names here (read_file, decode_utf8_in_region,
+# count_words_in_text) are illustrative corpus stubs, not yet specified stdlib APIs.
+from "std/io" use read_file, IoError, decode_utf8_in_region, count_words_in_text
+from "std/core" use Result, Ok, Err, Vec
+
+pub abstraction UserId of UInt64 opaque
+
+pub abstraction MoneyUSD of Int64 opaque
+    operators {
+        + : (MoneyUSD, MoneyUSD) -> MoneyUSD,
+        - : (MoneyUSD, MoneyUSD) -> MoneyUSD,
+    }
+
+pub abstraction Account of struct {
+    id: UserId,
+    balance_cents: MoneyUSD,
+}
+
+pub abstraction InsufficientFunds of struct {
+    available: MoneyUSD,
+    requested: MoneyUSD,
+}
+
+pub abstraction withdraw of lambda(acct: Account, amount: MoneyUSD) -> Result[Account, InsufficientFunds]
+    requires amount.raw >= 0
+{
+    if amount.raw > acct.balance_cents.raw {
+        Err(InsufficientFunds which { available: acct.balance_cents, requested: amount })
+    } else {
+        # `with` creates a NEW Account; `acct` is unchanged.
+        Ok(acct with { balance_cents: acct.balance_cents - amount })
+    }
+}
+
+pub abstraction bump of lambda(counter: inout UInt64) -> Void {
+    counter += 1
+}
+
+pub abstraction count_words of lambda(path: String) -> Result[UInt64, IoError] {
+    bind mut words: UInt64 = 0
+    bump(inout words)
+    region {
+        bind bytes = read_file(path)?
+        bind text = decode_utf8_in_region(bytes)?
+        words += count_words_in_text(text)?
+    }
+    Ok(words)
+}

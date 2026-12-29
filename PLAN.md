@@ -1,0 +1,95 @@
+# HAPL Evolution — Durable Plan & Ledger
+
+Canonical long-horizon plan for the goal in `.pi/goals/` (goal id `my8vwbr1-i4ci4d`).
+Update this file every working turn: status, decisions, test evidence, next actions.
+If this file and the goal state disagree, the goal contract wins; fix this file.
+
+## North star
+
+Evolve HAPL into a coherent, semantics-first native language (Rust compiler → portable
+C11/C17 → native executables) for humans and autonomous AI agents. OCaml and mandatory
+Zig are replaced. Backward compatibility with the experimental 0.2.0 syntax is secondary
+to coherence. No releases, no destructive history rewrites, no external publishes without
+owner authorisation.
+
+## Layout decisions (provisional, ratify in ADRs)
+
+- New Rust workspace lives under `compiler/` so the existing subtree sync
+  (`compiler/` → Codeberg `dawn_ll/haplc`, see `scripts/sync.sh`) keeps working.
+- Legacy OCaml is **not** deleted early. It moves to `compiler/legacy/ocaml/` via
+  `git mv` only when the Rust compiler passes the hello-world/spec corpus (task 3+).
+- `spec/`, `rfcs/`, `research/` at repo root (monorepo-canonical; not subtree-pushed).
+- Preserve the four subtree prefixes: `compiler/`, `docs/`, `website/`, `vscode/`.
+
+## Task ledger
+
+| # | Task (goal id) | Status | Evidence / notes |
+|---|---|---|---|
+| 1 | `audit-and-research` | **complete** (2026-12-29) | `research/audit-current-state.md` + 5 cited research notes (`semantic-types`, `contracts-verification`, `memory-model`, `c-backend`, `ai-tooling`) + synthesis (`research/synthesis.md`) + ADRs 0001–0007 (`rfcs/`, all *proposed* pending task 2 ratification). Rust 1.101.0 + rustfmt/clippy installed via rustup. |
+| 2 | `language-identity-spec` | **complete (v0.1 draft)** 2026-12-29 | `spec/` §§1–8 + `candidate-evaluation.md` + corpus (4 programs × 2 syntaxes, `spec/corpus/`). Decision: adopt Syntax A "Abstraction form" (mitigations: inference-optional annotations, lambda-sugar). ADRs remain *proposed* until implementation conformance tests ratify them — spec currently implemented only for diagnostic plumbing. |
+| 3 | `rust-compiler-frontend` | **complete (frontend milestone)** 2026-12-29 | Lexer (`src/lexer.rs`), AST (`src/ast.rs`), recoverable Pratt parser (`src/parser.rs`), name resolution (`src/resolve.rs`) against `spec/02` (incl. trailing-`opaque`, `repr(C)`, extern). `check` runs lex→parse→resolve; clean files yield honest `HAPL_INTERNAL_TYPECHECK_NOT_IMPLEMENTED` warning, exit 0; errors exit 1 with structured JSON/human diagnostics. 25 tests pass (16 unit + 9 integration incl. Syntax-A corpus parse+resolve clean, golden token stream, prefix no-panic). fmt/clippy clean. |
+| 4 | `type-system-semantics-contracts` | **complete (milestone)** 2026-12-29 | `src/ty.rs` rigid nominal types + inference vars (numeric/float constrained, defaulted at boundaries); `src/check.rs` declaration tables (opaque/struct/enum/interface), operator-table enforcement (operand unification — Celsius+Fahrenheit, Seconds*Seconds rejected), `make` (Result iff invariant), struct `which`/`with`, variants, generic instantiation preserving nominal identity, bounded-method dispatch (`Comparable.compare`), exhaustiveness, pipe checking; `src/contracts.rs` Tier 0 (impure/misplaced-old/div-by-unproven ⇒ malformed) + Tier 1 (const folding + f64/i128 intervals; proven/disproven/unknown at call/return/make sites); `src/hlir.rs` typed program + pipe desugaring. 19 conformance tests (`tests/typecheck.rs`) incl. corpus a1–a4 clean. **Known limits:** imported names are permissive stubs (Error-typed), float intervals are f64-approximate, no DefId locals yet (task 5), operator custom impls checked shallowly, no SMT (Tier 3 later). |
+| 5 | `memory-model-analysis` | **in progress** | Next: binder DefIds + liveness/move-copy decisions + region escape checking + `inout` disjointness over HLIR, per spec §5; corpus a3 is the driver. |
+| 6 | `c-backend-runtime` | pending | No UB for safe programs; sanitizers + multi-toolchain from day one. |
+| 7 | `standard-library` | pending | In HAPL on a small C runtime; grows with task 9 programs. |
+| 8 | `toolchain-and-ai-dx` | pending | JSON diagnostics/query APIs are core, not an afterthought. |
+| 9 | `validation-programs-benchmarks` | pending | Real programs are the design testbed (audit §5: examples currently sketch-only). |
+| 10 | `testing-quality-docs-repo` | pending | Today CI only subtree-pushes; first Rust skeleton must add real build/test CI. |
+
+## Key audit findings driving the redesign
+
+Full detail: `research/audit-current-state.md`. Headlines:
+
+- Semantic-type guarantee is void on the `typecheck.ml` path (`underlying()` stripping
+  makes Celsius ≡ Fahrenheit). Inference silently fails open via `TUnknown`.
+- Contracts: no constant evaluation, no disproven state, docs over-promise.
+- Features silently dropped as `TODO` comments in lowering (external, bidirectional).
+- Recorded Docker build in-tree is **red** (Menhir conflicts in Zig grammar); HEAD
+  build status unverified locally.
+- 31/106 docs pages are empty; ≥5 different `main` idioms across examples.
+- No build/test CI anywhere; `dune-project` still template placeholders.
+
+## Verification log
+
+| Date | Check | Result |
+|---|---|---|
+| 2026-12-29 | Repo inventory: file/commit counts, remotes, branches, subtree sync | Verified by command output in session; recorded in audit §1 |
+| 2026-12-29 | Legacy compiler build/test | **Not run** — no ocaml/dune/docker in env (audit §7). Last in-tree build log (`build_output.txt`) shows failure. |
+| 2026-12-29 | Research slices (5) | Complete; notes in `research/` with Sources sections; synthesised in `research/synthesis.md`; ADRs in `rfcs/` |
+| 2026-12-29 | Rust toolchain | `rustc 1.101.0`, cargo, rustfmt, clippy installed (rustup, minimal profile) |
+| 2026-12-29 | Rust skeleton `cargo test` / `fmt --check` / `clippy -D warnings` | **Pass** — 9/9 unit tests; JSON output validated with python `json.load` (schema 1, code `HAPL_INTERNAL_FRONTEND_NOT_IMPLEMENTED`); IO-error JSON for missing file verified |
+| 2026-12-29 | Spec v0.1 + corpus cross-check | Grammar ↔ corpus inconsistencies found & fixed (contract-clause placement, `?` on non-Result); corpus measured A=718w/181l vs B=482w/135l in `spec/candidate-evaluation.md` |
+| 2026-12-29 | Rust frontend `cargo test` (25 tests) + clippy/fmt | **Pass** — Syntax-A corpus a1–a4 lex/parse/resolve clean via tests and CLI (`check --json` validated); invalid sources produce coded diagnostics, prefix-fuzz no panic; bad-file exit=1, clean-file exit=0 with honest not-implemented warning |
+
+## Next actions (in order)
+
+1. ~~Collect + synthesise research; write ADRs~~ — done 2026-12-29 (task 1 complete).
+2. ~~Install Rust; scaffold Cargo skeleton + CI~~ — done 2026-12-29 (task 3 skeleton).
+3. ~~Task 2 spec v0.1 + candidate corpus~~ — done 2026-12-29 (Syntax A adopted).
+4. ~~Task 3 frontend~~ — done 2026-12-29 (25 tests pass).
+5. ~~Task 4 type system + contracts Tier 0/1 + HLIR~~ — done 2026-12-29 (44 tests pass total).
+6. Task 5: memory analysis over HLIR (DefIds, liveness/move-copy, region escape, `inout`
+   disjointness) with compile-pass/fail tests driven by corpus a3.
+7. Task 6: C backend + runtime; then `git mv` legacy OCaml to `compiler/legacy/ocaml/`
+   once the Rust compiler builds the corpus end-to-end (ADR-0007).
+
+## Decision log
+
+| ADR | Decision | Status |
+|---|---|---|
+| 0001 | Compiler implementation language: Rust (user constraint) | Settled by goal contract |
+| 0002 | Primary backend: portable C11/C17, native via cc/clang/gcc/msvc (user constraint) | Settled by goal contract; C11-vs-C17 detail pending `research/c-backend.md` |
+| 0003 | Parser technology & declaration syntax | **Decided 2026-12-29**: hand-written recursive descent + Pratt (ADR-0001, Syntax A); implemented task 3 |
+| 0004 | Semantic-type model (nominal + validated construction + operator table) | Accepted in spec §3; implementation = task 4 |
+| 0005 | Contract verification tiers (const-fold/intervals first; solver optional) | Accepted in spec §4; implementation = task 4 |
+| 0006 | Memory model | Accepted in spec §5; implementation = task 5 |
+| 0007 | Repository layout (Rust under `compiler/`, legacy under `compiler/legacy/ocaml/`) | **Adopted**: Rust workspace live under `compiler/`; legacy move still pending task 6 milestone |
+
+## Blockers & open questions
+
+- Rust toolchain absent locally — install is next-action #2; not a goal blocker (brew/rustup available).
+- Legacy build status unknown (no OCaml/Docker). If a legacy oracle is needed, prefer
+  Docker image from `compiler/Dockerfile` once Docker is available; otherwise treat legacy
+  as reference-only.
+- GitHub/Codeberg issue & PR state not yet inspected (no local data).
+- Untracked nested clone `hapl/` in worktree: left untouched; do not commit.

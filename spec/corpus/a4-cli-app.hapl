@@ -1,0 +1,33 @@
+# Syntax A — Corpus program 4: CLI application skeleton
+
+from "std/io" use println
+from "std/env" use args
+from "std/core" use Result, Ok, Err
+
+pub abstraction EmptyName of enum {
+    Empty,
+}
+
+pub abstraction greet of lambda(name: String) -> Result[String, EmptyName] {
+    if name.length == 0 {
+        Err(EmptyName.Empty)
+    } else {
+        Ok("Hello, " + name + "!")
+    }
+}
+
+pub abstraction main of lambda() -> Int32 {
+    bind argv = args()
+    if argv.length < 2 {
+        println("usage: greet <name>")
+        return 2
+    }
+    match greet(argv[1]) {
+        Ok(msg) => println(msg),
+        Err(_) => {
+            println("error: empty name")
+            return 1
+        }
+    }
+    0
+}
