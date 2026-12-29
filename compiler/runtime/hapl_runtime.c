@@ -14,6 +14,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#ifndef _WIN32
+#include <pthread.h>
+#include <sched.h>
+#include <unistd.h>
+#else
+#include <winsock2.h>
+#include <windows.h>
+#include <direct.h>
+#endif
 #endif
 
 void (*hapl_write_hook)(const char *data, size_t len) = NULL;
@@ -551,22 +561,68 @@ hapl_String hapl_to_string_char(uint32_t scalar) {
     return s;
 }
 
+/* Case mapping: ASCII + Latin-1 supplement letters + Latin Extended-A
+ * alternating pairs. Only same-length (UTF-8 byte length preserved)
+ * mappings are applied; characters whose case mapping changes length
+ * (e.g. ß→SS, ſ→S, İ→i̇) pass through unchanged. */
 static hapl_String hapl_str_case(hapl_String s, bool upper) {
     hapl_String out;
     char *buf = hapl_str_buf(s.len + 1u);
-    size_t i;
-    for (i = 0; i < s.len; i++) {
-        char c = s.ptr[i];
-        if (upper) {
-            if (c >= 'a' && c <= 'z') {
+    size_t i = 0;
+    while (i < s.len) {
+        unsigned char b0 = (unsigned char)s.ptr[i];
+        if (b0 < 0x80u) {
+            char c = (char)b0;
+            if (upper && c >= 'a' && c <= 'z') {
                 c = (char)(c - 'a' + 'A');
             }
-        } else {
-            if (c >= 'A' && c <= 'Z') {
+            if (!upper && c >= 'A' && c <= 'Z') {
                 c = (char)(c - 'A' + 'a');
             }
+            buf[i] = c;
+            i += 1u;
+            continue;
         }
-        buf[i] = c;
+        if (b0 >= 0xC2u && b0 <= 0xDFu && i + 1u < s.len) {
+            unsigned char b1 = (unsigned char)s.ptr[i + 1u];
+            if ((b1 & 0xC0u) == 0x80u) {
+                uint32_t cp = ((uint32_t)(b0 & 0x1Fu) << 6u) | (uint32_t)(b1 & 0x3Fu);
+                uint32_t mapped = cp;
+                if (upper) {
+                    if (cp >= 0xE0u && cp <= 0xFEu && cp != 0xF7u) {
+                        mapped = cp - 0x20u;
+                    } else if (cp == 0xFFu) {
+                        mapped = 0x178u;
+                    } else if (cp == 0xB5u) {
+                        mapped = 0x39Cu;
+                    } else if (cp >= 0x101u && cp <= 0x17Du && (cp & 1u) == 1u && cp != 0x131u) {
+                        mapped = cp - 1u;
+                    }
+                } else {
+                    if (cp >= 0xC0u && cp <= 0xDEu && cp != 0xD7u) {
+                        mapped = cp + 0x20u;
+                    } else if (cp == 0x178u) {
+                        mapped = 0xFFu;
+                    } else if (cp == 0x39Cu) {
+                        mapped = 0x3BCu;
+                    } else if (cp >= 0x100u && cp <= 0x17Cu && (cp & 1u) == 0u && cp != 0x130u) {
+                        mapped = cp + 1u;
+                    }
+                }
+                buf[i] = (char)(0xC0u | (mapped >> 6u));
+                buf[i + 1u] = (char)(0x80u | (mapped & 0x3Fu));
+                i += 2u;
+                continue;
+            }
+        }
+        {
+            size_t seq = (b0 >= 0xF0u) ? 4u : (b0 >= 0xE0u) ? 3u : (b0 >= 0xC0u) ? 2u : 1u;
+            size_t k;
+            for (k = 0; k < seq && i + k < s.len; k++) {
+                buf[i + k] = s.ptr[i + k];
+            }
+            i += (k == 0 ? 1u : k);
+        }
     }
     buf[s.len] = '\0';
     out.ptr = buf;
@@ -814,6 +870,82 @@ int64_t hapl_time_now_ns(void) {
 #else
     hapl_fail("hapl_time_now_ns requires a hosted runtime");
     return 0;
+#endif
+}
+
+void hapl_sleep_ms(int64_t ms) {
+#ifndef HAPL_FREESTANDING
+    if (ms <= 0) {
+        return;
+    }
+#ifdef _WIN32
+    Sleep((unsigned long)ms);
+#else
+    {
+        struct timespec req;
+        req.tv_sec = (time_t)(ms / 1000);
+        req.tv_nsec = (long)((ms % 1000) * 1000000LL);
+        while (nanosleep(&req, &req) != 0) {
+            /* retry on EINTR */
+        }
+    }
+#endif
+#else
+    (void)ms; /* freestanding: sleep is advisory and a no-op */
+#endif
+}
+
+void hapl_thread_yield(void) {
+#ifndef HAPL_FREESTANDING
+#ifdef _WIN32
+    SwitchToThread();
+#else
+    sched_yield();
+#endif
+#else
+    /* freestanding: no cooperative hint available */
+#endif
+}
+
+int64_t hapl_thread_self(void) {
+#ifndef HAPL_FREESTANDING
+#ifdef _WIN32
+    return (int64_t)GetCurrentThreadId();
+#else
+    return (int64_t)(uintptr_t)pthread_self();
+#endif
+#else
+    return 0;
+#endif
+}
+
+int64_t hapl_exit_app(int64_t code) {
+#ifndef HAPL_FREESTANDING
+    exit((int)code);
+    return 0;
+#else
+    (void)code;
+    hapl_fail("hapl_exit_app requires a hosted runtime");
+    return 0;
+#endif
+}
+
+hapl_String hapl_cwd(void) {
+#ifndef HAPL_FREESTANDING
+    char buf[4096];
+    if (getcwd(buf, sizeof(buf)) == NULL) {
+        hapl_fail("getcwd failed");
+    }
+    return hapl_str_from_cstr(buf);
+#else
+    hapl_fail("hapl_cwd requires a hosted runtime");
+    {
+        hapl_String empty;
+        empty.ptr = NULL;
+        empty.len = 0;
+        empty.cap = 0;
+        return empty;
+    }
 #endif
 }
 

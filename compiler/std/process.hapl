@@ -20,3 +20,17 @@ pub abstraction run_capture of lambda(cmdline: String) -> ProcessResult {
 pub abstraction run_status of lambda(cmdline: String) -> Int32 {
     run_capture(cmdline).status
 }
+
+pub abstraction c_exit_app of extern "hapl_exit_app" lambda(code: Int64) -> Int64
+
+# Terminates the process with `code` (hosted runtime). Never returns
+# on hosted builds; the Int64 result exists only for freestanding traps.
+pub abstraction exit_with of lambda(code: Int64) -> Int64 {
+    c_exit_app(code)
+}
+
+pub abstraction c_cwd of extern "hapl_cwd" lambda() -> String
+
+pub abstraction cwd of lambda() -> String {
+    c_cwd()
+}

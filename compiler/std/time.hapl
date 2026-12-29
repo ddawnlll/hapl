@@ -14,3 +14,17 @@ pub abstraction now_ms of lambda() -> Int64 {
 pub abstraction elapsed_ms of lambda(start_ns: Int64) -> Int64 {
     (now_ns() - start_ns) / 1000000
 }
+
+pub abstraction c_sleep_ms of extern "hapl_sleep_ms" lambda(ms: Int64) -> Void
+
+pub abstraction sleep_ms of lambda(ms: Int64) -> Void {
+    c_sleep_ms(ms)
+}
+
+pub abstraction elapsed_ns of lambda(start_ns: Int64) -> Int64 {
+    now_ns() - start_ns
+}
+
+pub abstraction deadline_passed of lambda(start_ns: Int64, budget_ms: Int64) -> Bool {
+    elapsed_ms(start_ns) >= budget_ms
+}

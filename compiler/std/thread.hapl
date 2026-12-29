@@ -11,3 +11,15 @@ pub abstraction c_join of extern "hapl_thread_join" lambda(h: ThreadHandle) -> I
 pub abstraction join_int of lambda(h: ThreadHandle) -> Int64 {
     c_join(h)
 }
+
+pub abstraction c_yield of extern "hapl_thread_yield" lambda() -> Void
+
+pub abstraction yield_now of lambda() -> Void {
+    c_yield()
+}
+
+pub abstraction c_thread_self of extern "hapl_thread_self" lambda() -> Int64
+
+pub abstraction current_thread_id of lambda() -> Int64 {
+    c_thread_self()
+}
