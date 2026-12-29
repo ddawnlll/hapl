@@ -325,6 +325,8 @@ enum WorkItem {
 type GenericFnInfo = (BoundList, Type);
 
 pub struct Lowerer<'a> {
+    fn_param_escapes: HashMap<Symbol, Vec<bool>>,
+    ident_counts: HashMap<Symbol, usize>,
     suppress_transfer_mark: bool,
     interner: &'a Interner,
     defs: &'a [NominalDef],
@@ -378,6 +380,8 @@ pub fn lower_program(
         diagnostics: Vec::new(),
         counter: 0,
         suppress_transfer_mark: false,
+        fn_param_escapes: HashMap::new(),
+        ident_counts: HashMap::new(),
         fn_sigs: HashMap::new(),
         generic_fns: HashMap::new(),
         pending_inst: HashSet::new(),
@@ -635,6 +639,7 @@ impl<'a> Lowerer<'a> {
                 });
             }
         }
+        self.fn_param_escapes = param_escape_map(program);
         // Process worklist (instantiations and lambdas append).
         let mut idx = 0;
         while idx < self.queue.len() {
@@ -1028,6 +1033,11 @@ impl<'a> Lowerer<'a> {
         let DeclRhs::Function { sig, body, .. } = &decl.rhs else {
             return;
         };
+        {
+            let mut counts = HashMap::new();
+            count_idents_block(body, &mut counts);
+            self.ident_counts = counts;
+        }
         let fname = self.name(name);
         let stem_val = self.stem_for(decl.span.file);
         let saved_module = std::mem::replace(&mut self.current_module, stem_val);
@@ -1184,6 +1194,14 @@ impl<'a> Lowerer<'a> {
         let Some(m_ast) = decl.methods.iter().find(|m| m.name == name).cloned() else {
             return;
         };
+        {
+            let mut counts = HashMap::new();
+            match &m_ast.body {
+                LambdaBody::Expr(e) => count_idents_expr(e, &mut counts),
+                LambdaBody::Block(b) => count_idents_block(b, &mut counts),
+            }
+            self.ident_counts = counts;
+        }
         let Type::Fn(param_tys, ret_ty) = &mi.sig else {
             return;
         };
@@ -1246,6 +1264,7 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_builtin_compare(&mut self, c_name: &str, ctype: &str, ret_c: &str) {
+        self.ident_counts = HashMap::new();
         if self.functions.iter().any(|f| f.c_name == c_name) {
             return;
         }
@@ -1374,6 +1393,7 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_op_impl(&mut self, def_id: usize, op: &'static str) {
+        self.ident_counts = HashMap::new();
         let def = self.defs[def_id].clone();
         let type_name = self.name(def.name);
         let cname = format!("hapl__{}__op_{}", sanitize(&type_name), sanitize(op));
@@ -1486,6 +1506,14 @@ impl<'a> Lowerer<'a> {
         else {
             return;
         };
+        {
+            let mut counts = HashMap::new();
+            match &body {
+                LambdaBody::Expr(e) => count_idents_expr(e, &mut counts),
+                LambdaBody::Block(b) => count_idents_block(b, &mut counts),
+            }
+            self.ident_counts = counts;
+        }
         let lambda_ty = self
             .expr_types
             .get(&expr.id)
@@ -1646,6 +1674,22 @@ impl<'a> Lowerer<'a> {
             }
         }
         (false, true)
+    }
+
+    fn scope_var_mut(&mut self, sym: Symbol) -> Option<&mut ScopeVar> {
+        for scope in self.scopes.iter_mut().rev() {
+            if let Some(sv) = scope.get_mut(&sym) {
+                return Some(sv);
+            }
+        }
+        None
+    }
+
+    fn scope_var_place_name(&self, sym: Symbol) -> Option<String> {
+        self.lookup_scope(sym).and_then(|sv| match sv.place {
+            Place::Local(n) => Some(n),
+            _ => None,
+        })
     }
 
     fn push_drop_scope(&mut self) {
@@ -1894,7 +1938,48 @@ impl<'a> Lowerer<'a> {
                 out.push(MirStmt::Continue);
                 out
             }
-            Stmt::Expr(e) => self.lower_tail(e, TailMode::Discard),
+            Stmt::Expr(e) => {
+                // Last-use drop: a fresh-owned local whose only use is as an
+                // argument to a known top-level function whose parameter
+                // provably does not escape is freed right after the call.
+                let mut last_use_drops: Vec<MirStmt> = Vec::new();
+                if let ExprKind::Call { callee, args } = &e.kind {
+                    if let ExprKind::Ident(fsym) = &callee.kind {
+                        if let Some(esc) = self.fn_param_escapes.get(fsym).cloned() {
+                            for (i, a) in args.iter().enumerate() {
+                                if a.inout || esc.get(i).copied().unwrap_or(true) {
+                                    continue;
+                                }
+                                if let ExprKind::Ident(s) = &a.expr.kind {
+                                    if self.ident_counts.get(s).copied().unwrap_or(0) != 1 {
+                                        continue;
+                                    }
+                                    let (fresh, transferred) = self.scope_flags(*s);
+                                    if !fresh || transferred {
+                                        continue;
+                                    }
+                                    if let (Some(cname), Some(sv)) =
+                                        (self.scope_var_place_name(*s), self.lookup_scope(*s))
+                                    {
+                                        let mut subst = self.subst_now();
+                                        let ty_c = self.mt(&sv.ty, &mut subst);
+                                        last_use_drops.push(MirStmt::Drop {
+                                            target: MirExpr {
+                                                ty: ty_c.clone(),
+                                                kind: MirExprKind::Var(cname),
+                                            },
+                                            ty: ty_c,
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                let mut out = self.lower_tail(e, TailMode::Discard);
+                out.extend(last_use_drops);
+                out
+            }
         }
     }
 
@@ -2225,18 +2310,44 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_assign(&mut self, target: &Expr, op: AssignOp, value: &Expr) -> Vec<MirStmt> {
-        if let ExprKind::Ident(s) = &target.kind {
-            self.mark_transferred(*s);
+        let target_sym = match &target.kind {
+            ExprKind::Ident(s) => Some(*s),
+            _ => None,
+        };
+        // Overwriting a fresh-owned, never-transferred local: free its old
+        // buffer after the new value is evaluated (the value may read the
+        // old contents), then the local owns the new value. Self-assignment
+        // (`s = s`) is excluded.
+        let self_assign = matches!(&value.kind, ExprKind::Ident(vs) if Some(*vs) == target_sym);
+        if self_assign && matches!(op, AssignOp::Eq) {
+            // `s = s` is a no-op: emit nothing (also avoids -Wself-assign
+            // in generated C) and keep ownership flags unchanged.
+            return Vec::new();
         }
+        let drop_candidate: Option<(String, String)> = if self_assign {
+            None
+        } else {
+            target_sym.and_then(|s| {
+                let (fresh, transferred) = self.scope_flags(s);
+                if fresh && !transferred {
+                    let cname = self.scope_var_place_name(s)?;
+                    let tty = self.lookup_scope(s)?.ty;
+                    let mut subst = self.subst_now();
+                    let ty_c = self.mt(&tty, &mut subst);
+                    Some((cname, ty_c))
+                } else {
+                    None
+                }
+            })
+        };
         let target_access = self.lower_place(target);
-        match op {
-            AssignOp::Eq => {
-                let v = self.lower_value_expr(value);
-                vec![MirStmt::Assign {
-                    target: target_access,
-                    value: v,
-                }]
+        if drop_candidate.is_none() {
+            if let Some(s) = target_sym {
+                self.mark_transferred(s);
             }
+        }
+        let result_expr = match op {
+            AssignOp::Eq => self.lower_value_expr(value),
             _ => {
                 let binop = match op {
                     AssignOp::AddEq => BinOp::Add,
@@ -2246,9 +2357,8 @@ impl<'a> Lowerer<'a> {
                     AssignOp::ModEq => BinOp::Mod,
                     AssignOp::Eq => unreachable!(),
                 };
-                let tmp = self.fresh("t_assign_");
                 let v = self.lower_value_expr(value);
-                let combined = self.checked_binop_expr(
+                self.checked_binop_expr(
                     binop,
                     MirExpr {
                         ty: target_access.ty.clone(),
@@ -2256,23 +2366,51 @@ impl<'a> Lowerer<'a> {
                     },
                     v,
                     value.span,
-                );
-                vec![
-                    MirStmt::Let {
-                        name: tmp.clone(),
-                        ty: target_access.ty.clone(),
-                        init: Some(combined),
-                    },
-                    MirStmt::Assign {
-                        target: target_access.clone(),
-                        value: MirExpr {
-                            ty: target_access.ty.clone(),
-                            kind: MirExprKind::Var(tmp),
-                        },
-                    },
-                ]
+                )
             }
+        };
+        let result_ty = result_expr.ty.clone();
+        let result_fresh = self.mir_fresh(&result_expr) && self.ty_is_owning(&result_ty);
+        // If evaluating the new value transferred the target (e.g. `s = f(s)`
+        // where f may retain its argument), freeing the old buffer is unsafe.
+        let transferred_after = target_sym.map(|s| self.scope_flags(s).1).unwrap_or(false);
+        let do_drop = drop_candidate.is_some() && !transferred_after;
+        let mut out: Vec<MirStmt> = Vec::new();
+        if do_drop {
+            let (cname, ty_c) = drop_candidate.clone().unwrap();
+            let tmp = self.fresh("t_assign_");
+            out.push(MirStmt::Let {
+                name: tmp.clone(),
+                ty: result_ty.clone(),
+                init: Some(result_expr),
+            });
+            out.push(MirStmt::Drop {
+                target: MirExpr {
+                    ty: ty_c.clone(),
+                    kind: MirExprKind::Var(cname),
+                },
+                ty: ty_c,
+            });
+            out.push(MirStmt::Assign {
+                target: target_access,
+                value: MirExpr {
+                    ty: result_ty,
+                    kind: MirExprKind::Var(tmp),
+                },
+            });
+            if let Some(s) = target_sym {
+                if let Some(sv) = self.scope_var_mut(s) {
+                    sv.fresh_owned = result_fresh;
+                    sv.transferred = false;
+                }
+            }
+        } else {
+            out.push(MirStmt::Assign {
+                target: target_access,
+                value: result_expr,
+            });
         }
+        out
     }
 
     fn lower_place(&mut self, e: &Expr) -> MirExpr {
@@ -6179,5 +6317,443 @@ fn contains_nominal(ty: &Type, def_id: usize) -> bool {
         Type::Array(i, _) => contains_nominal(i, def_id),
         Type::Ptr { inner, .. } => contains_nominal(inner, def_id),
         _ => false,
+    }
+}
+
+// ---------- parameter-escape analysis (drop glue support) ----------
+//
+// A top-level function parameter "escapes" when a value passed for it may
+// be retained beyond the call: returned, stored into aggregates, captured
+// by a closure, bound by alias, handed to a method/unknown/extern callee,
+// or passed onward to an escaping parameter of another known function.
+// Conservative fixpoint over the call graph of top-level functions.
+
+#[derive(Clone, Copy, PartialEq)]
+enum EscMode {
+    Read,
+    All,
+}
+
+fn esc_mark(
+    escapes: &mut [bool],
+    params: &[crate::interner::Symbol],
+    bound: &std::collections::HashSet<crate::interner::Symbol>,
+    sym: crate::interner::Symbol,
+) {
+    if bound.contains(&sym) {
+        return;
+    }
+    for (i, p) in params.iter().enumerate() {
+        if *p == sym {
+            escapes[i] = true;
+        }
+    }
+}
+
+fn esc_walk_block(
+    b: &crate::ast::Block,
+    params: &[crate::interner::Symbol],
+    fns: &std::collections::HashMap<crate::interner::Symbol, Vec<bool>>,
+    bound: &std::collections::HashSet<crate::interner::Symbol>,
+    escapes: &mut [bool],
+    mode: EscMode,
+    tail_return: bool,
+) {
+    let mut bound = bound.clone();
+    for stmt in &b.stmts {
+        esc_walk_stmt(stmt, params, fns, &mut bound, escapes, mode);
+    }
+    if let Some(fe) = &b.final_expr {
+        let m = if tail_return { EscMode::All } else { mode };
+        esc_walk_expr(fe, params, fns, &bound, escapes, m);
+    }
+}
+
+fn esc_walk_stmt(
+    stmt: &crate::ast::Stmt,
+    params: &[crate::interner::Symbol],
+    fns: &std::collections::HashMap<crate::interner::Symbol, Vec<bool>>,
+    bound: &mut std::collections::HashSet<crate::interner::Symbol>,
+    escapes: &mut [bool],
+    _mode: EscMode,
+) {
+    use crate::ast::Stmt;
+    match stmt {
+        Stmt::Bind { pattern, value, .. } => {
+            esc_walk_expr(value, params, fns, bound, escapes, EscMode::All);
+            let mut binders = Vec::new();
+            crate::ast::pattern_binders(pattern, &mut binders);
+            for (s, _) in binders {
+                bound.insert(s);
+            }
+        }
+        Stmt::Assign { target, value, .. } => {
+            esc_walk_expr(value, params, fns, bound, escapes, EscMode::All);
+            esc_walk_expr(target, params, fns, bound, escapes, EscMode::Read);
+        }
+        Stmt::Return { value, .. } => {
+            if let Some(v) = value {
+                esc_walk_expr(v, params, fns, bound, escapes, EscMode::All);
+            }
+        }
+        Stmt::Expr(e) => esc_walk_expr(e, params, fns, bound, escapes, EscMode::Read),
+        Stmt::Break { .. } | Stmt::Continue { .. } => {}
+    }
+}
+
+fn esc_walk_expr(
+    e: &crate::ast::Expr,
+    params: &[crate::interner::Symbol],
+    fns: &std::collections::HashMap<crate::interner::Symbol, Vec<bool>>,
+    bound: &std::collections::HashSet<crate::interner::Symbol>,
+    escapes: &mut [bool],
+    mode: EscMode,
+) {
+    use crate::ast::ExprKind;
+    match &e.kind {
+        ExprKind::IntLit(_)
+        | ExprKind::FloatLit(_)
+        | ExprKind::StrLit(_)
+        | ExprKind::CharLit(_)
+        | ExprKind::BoolLit(_) => {}
+        ExprKind::Ident(s) => {
+            if mode == EscMode::All {
+                esc_mark(escapes, params, bound, *s);
+            }
+        }
+        ExprKind::Interp(parts) => {
+            for p in parts {
+                if let crate::ast::StrPartKind::Expr(ex) = &p.kind {
+                    esc_walk_expr(ex, params, fns, bound, escapes, EscMode::Read);
+                }
+            }
+        }
+        ExprKind::Tuple(es) | ExprKind::Array(es) | ExprKind::VecLit(es) => {
+            for x in es {
+                esc_walk_expr(x, params, fns, bound, escapes, EscMode::All);
+            }
+        }
+        ExprKind::Lambda {
+            params: lp, body, ..
+        } => {
+            let mut b2 = bound.clone();
+            for p in lp {
+                b2.insert(p.name);
+            }
+            match body {
+                crate::ast::LambdaBody::Expr(ex) => {
+                    esc_walk_expr(ex, params, fns, &b2, escapes, EscMode::All)
+                }
+                crate::ast::LambdaBody::Block(b) => {
+                    esc_walk_block(b, params, fns, &b2, escapes, EscMode::All, false)
+                }
+            }
+        }
+        ExprKind::If {
+            cond,
+            then_block,
+            else_expr,
+        } => {
+            esc_walk_expr(cond, params, fns, bound, escapes, mode);
+            esc_walk_block(then_block, params, fns, bound, escapes, mode, false);
+            if let Some(el) = else_expr {
+                esc_walk_expr(el, params, fns, bound, escapes, mode);
+            }
+        }
+        ExprKind::Match { scrutinee, arms } => {
+            esc_walk_expr(scrutinee, params, fns, bound, escapes, mode);
+            for arm in arms {
+                let mut b2 = bound.clone();
+                let mut binders = Vec::new();
+                crate::ast::pattern_binders(&arm.pattern, &mut binders);
+                for (s, _) in binders {
+                    b2.insert(s);
+                }
+                if let Some(g) = &arm.guard {
+                    esc_walk_expr(g, params, fns, &b2, escapes, mode);
+                }
+                esc_walk_expr(&arm.expr, params, fns, &b2, escapes, mode);
+            }
+        }
+        ExprKind::While { cond, body } => {
+            esc_walk_expr(cond, params, fns, bound, escapes, mode);
+            esc_walk_block(body, params, fns, bound, escapes, mode, false);
+        }
+        ExprKind::For {
+            pattern,
+            iter,
+            body,
+        } => {
+            esc_walk_expr(iter, params, fns, bound, escapes, mode);
+            let mut b2 = bound.clone();
+            let mut binders = Vec::new();
+            crate::ast::pattern_binders(pattern, &mut binders);
+            for (s, _) in binders {
+                b2.insert(s);
+            }
+            esc_walk_block(body, params, fns, &b2, escapes, mode, false);
+        }
+        ExprKind::Region(b) | ExprKind::Unsafe(b) | ExprKind::Block(b) => {
+            esc_walk_block(b, params, fns, bound, escapes, mode, false);
+        }
+        ExprKind::Comptime(inner) | ExprKind::Try(inner) => {
+            esc_walk_expr(inner, params, fns, bound, escapes, mode);
+        }
+        ExprKind::Call { callee, args } => match &callee.kind {
+            ExprKind::Ident(f) if fns.contains_key(f) => {
+                let esc = fns.get(f).cloned().unwrap_or_default();
+                for (i, a) in args.iter().enumerate() {
+                    let m = if esc.get(i).copied().unwrap_or(true) {
+                        EscMode::All
+                    } else {
+                        EscMode::Read
+                    };
+                    esc_walk_expr(&a.expr, params, fns, bound, escapes, m);
+                }
+            }
+            ExprKind::Ident(f) => {
+                // Unknown/extern callee: conservative escape for arguments.
+                if mode == EscMode::All {
+                    esc_mark(escapes, params, bound, *f);
+                }
+                for a in args {
+                    esc_walk_expr(&a.expr, params, fns, bound, escapes, EscMode::All);
+                }
+            }
+            _ => {
+                esc_walk_expr(callee, params, fns, bound, escapes, EscMode::All);
+                for a in args {
+                    esc_walk_expr(&a.expr, params, fns, bound, escapes, EscMode::All);
+                }
+            }
+        },
+        ExprKind::Index { base, index } => {
+            esc_walk_expr(base, params, fns, bound, escapes, mode);
+            esc_walk_expr(index, params, fns, bound, escapes, mode);
+        }
+        ExprKind::SliceRange { base, lo, hi } => {
+            esc_walk_expr(base, params, fns, bound, escapes, mode);
+            esc_walk_expr(lo, params, fns, bound, escapes, mode);
+            esc_walk_expr(hi, params, fns, bound, escapes, mode);
+        }
+        ExprKind::Member { base, .. } => {
+            esc_walk_expr(base, params, fns, bound, escapes, mode);
+        }
+        ExprKind::With { base, fields } => {
+            // `with` copies the base's fields into the new value: aliasing.
+            esc_walk_expr(base, params, fns, bound, escapes, EscMode::All);
+            for f in fields {
+                esc_walk_expr(&f.value, params, fns, bound, escapes, EscMode::All);
+            }
+        }
+        ExprKind::Construct { fields, .. } => {
+            for f in fields {
+                esc_walk_expr(&f.value, params, fns, bound, escapes, EscMode::All);
+            }
+        }
+        ExprKind::Unop { expr, .. } => {
+            esc_walk_expr(expr, params, fns, bound, escapes, mode);
+        }
+        ExprKind::BinOp { left, right, .. } => {
+            // Conservative: a custom operator implementation may retain operands.
+            esc_walk_expr(left, params, fns, bound, escapes, EscMode::All);
+            esc_walk_expr(right, params, fns, bound, escapes, EscMode::All);
+        }
+        ExprKind::Assign { target, value, .. } => {
+            esc_walk_expr(value, params, fns, bound, escapes, EscMode::All);
+            esc_walk_expr(target, params, fns, bound, escapes, EscMode::Read);
+        }
+    }
+}
+
+fn param_escape_map(
+    program: &crate::ast::Program,
+) -> std::collections::HashMap<crate::interner::Symbol, Vec<bool>> {
+    use crate::ast::{DeclRhs, Item};
+    let mut map: std::collections::HashMap<crate::interner::Symbol, Vec<bool>> =
+        std::collections::HashMap::new();
+    let mut fns: Vec<(
+        crate::interner::Symbol,
+        Vec<crate::interner::Symbol>,
+        &crate::ast::Block,
+    )> = Vec::new();
+    for item in &program.items {
+        if let Item::Decl(d) = item {
+            match &d.rhs {
+                DeclRhs::Function { sig, body, .. } => {
+                    map.entry(d.name)
+                        .or_insert_with(|| vec![false; sig.params.len()]);
+                    fns.push((d.name, sig.params.iter().map(|p| p.name).collect(), body));
+                }
+                DeclRhs::Extern { sig, .. } => {
+                    map.insert(d.name, vec![true; sig.params.len()]);
+                }
+                _ => {}
+            }
+        }
+    }
+    let n_fns = fns.len();
+    for _ in 0..=n_fns {
+        let mut changed = false;
+        for (name, params, body) in &fns {
+            let mut esc = vec![false; params.len()];
+            esc_walk_block(
+                body,
+                params,
+                &map,
+                &std::collections::HashSet::new(),
+                &mut esc,
+                EscMode::Read,
+                true,
+            );
+            let entry = map.entry(*name).or_default();
+            entry.resize(params.len(), false);
+            for i in 0..esc.len() {
+                if esc[i] && !entry[i] {
+                    entry[i] = true;
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    map
+}
+
+// ---------- identifier occurrence counting (last-use drop support) ----------
+
+fn count_idents_block(
+    b: &crate::ast::Block,
+    m: &mut std::collections::HashMap<crate::interner::Symbol, usize>,
+) {
+    for stmt in &b.stmts {
+        count_idents_stmt(stmt, m);
+    }
+    if let Some(fe) = &b.final_expr {
+        count_idents_expr(fe, m);
+    }
+}
+
+fn count_idents_stmt(
+    stmt: &crate::ast::Stmt,
+    m: &mut std::collections::HashMap<crate::interner::Symbol, usize>,
+) {
+    use crate::ast::Stmt;
+    match stmt {
+        Stmt::Bind { value, .. } => count_idents_expr(value, m),
+        Stmt::Assign { target, value, .. } => {
+            count_idents_expr(target, m);
+            count_idents_expr(value, m);
+        }
+        Stmt::Return { value, .. } => {
+            if let Some(v) = value {
+                count_idents_expr(v, m);
+            }
+        }
+        Stmt::Expr(e) => count_idents_expr(e, m),
+        Stmt::Break { .. } | Stmt::Continue { .. } => {}
+    }
+}
+
+fn count_idents_expr(
+    e: &crate::ast::Expr,
+    m: &mut std::collections::HashMap<crate::interner::Symbol, usize>,
+) {
+    use crate::ast::{ExprKind, LambdaBody};
+    match &e.kind {
+        ExprKind::IntLit(_)
+        | ExprKind::FloatLit(_)
+        | ExprKind::StrLit(_)
+        | ExprKind::CharLit(_)
+        | ExprKind::BoolLit(_) => {}
+        ExprKind::Ident(s) => {
+            *m.entry(*s).or_insert(0) += 1;
+        }
+        ExprKind::Interp(parts) => {
+            for p in parts {
+                if let crate::ast::StrPartKind::Expr(ex) = &p.kind {
+                    count_idents_expr(ex, m);
+                }
+            }
+        }
+        ExprKind::Tuple(es) | ExprKind::Array(es) | ExprKind::VecLit(es) => {
+            for x in es {
+                count_idents_expr(x, m);
+            }
+        }
+        ExprKind::Lambda { body, .. } => match body {
+            LambdaBody::Expr(ex) => count_idents_expr(ex, m),
+            LambdaBody::Block(b) => count_idents_block(b, m),
+        },
+        ExprKind::If {
+            cond,
+            then_block,
+            else_expr,
+        } => {
+            count_idents_expr(cond, m);
+            count_idents_block(then_block, m);
+            if let Some(el) = else_expr {
+                count_idents_expr(el, m);
+            }
+        }
+        ExprKind::Match { scrutinee, arms } => {
+            count_idents_expr(scrutinee, m);
+            for arm in arms {
+                if let Some(g) = &arm.guard {
+                    count_idents_expr(g, m);
+                }
+                count_idents_expr(&arm.expr, m);
+            }
+        }
+        ExprKind::While { cond, body } => {
+            count_idents_expr(cond, m);
+            count_idents_block(body, m);
+        }
+        ExprKind::For { iter, body, .. } => {
+            count_idents_expr(iter, m);
+            count_idents_block(body, m);
+        }
+        ExprKind::Region(b) | ExprKind::Unsafe(b) | ExprKind::Block(b) => {
+            count_idents_block(b, m);
+        }
+        ExprKind::Comptime(inner) | ExprKind::Try(inner) => count_idents_expr(inner, m),
+        ExprKind::Call { callee, args } => {
+            count_idents_expr(callee, m);
+            for a in args {
+                count_idents_expr(&a.expr, m);
+            }
+        }
+        ExprKind::Index { base, index } => {
+            count_idents_expr(base, m);
+            count_idents_expr(index, m);
+        }
+        ExprKind::SliceRange { base, lo, hi } => {
+            count_idents_expr(base, m);
+            count_idents_expr(lo, m);
+            count_idents_expr(hi, m);
+        }
+        ExprKind::Member { base, .. } => count_idents_expr(base, m),
+        ExprKind::With { base, fields } => {
+            count_idents_expr(base, m);
+            for f in fields {
+                count_idents_expr(&f.value, m);
+            }
+        }
+        ExprKind::Construct { fields, .. } => {
+            for f in fields {
+                count_idents_expr(&f.value, m);
+            }
+        }
+        ExprKind::Unop { expr, .. } => count_idents_expr(expr, m),
+        ExprKind::BinOp { left, right, .. } => {
+            count_idents_expr(left, m);
+            count_idents_expr(right, m);
+        }
+        ExprKind::Assign { target, value, .. } => {
+            count_idents_expr(target, m);
+            count_idents_expr(value, m);
+        }
     }
 }
