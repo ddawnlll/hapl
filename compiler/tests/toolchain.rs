@@ -251,6 +251,29 @@ fn lsp_initialize_diagnostics_hover_shutdown() {
     let hover = lsp_read(&mut reader);
     assert!(hover.contains("Int64"), "hover: {hover}");
 
+    // Unicode: hover over `answer` after an emoji on the same line.
+    // Line 3 is:     println("\u{1F600}" + answer.to_string())
+    // UTF-16 col of `answer` = 4 spaces + 8 (println() + 1 (quote
+    // + 2 (emoji surrogate pair) + 1 (quote) + 1 (space) + 1 (+) + 1 (space) = 19.
+    let usrc = "from \"std/io\" use println\npub abstraction main of lambda() -> Int32 {\n    bind answer: Int64 = 42\n    println(\"\u{1F600}\" + answer.to_string())\n    0\n}\n";
+    let uuri = "file:///tmp/lsp_unicode.hapl";
+    let uopen = format!(
+        "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{{\"textDocument\":{{\"uri\":{},\"text\":{}}}}}}}",
+        serde_json_escape(uuri),
+        serde_json_escape(usrc)
+    );
+    lsp_send(&mut stdin, &uopen);
+    let _notif2 = lsp_read(&mut reader);
+    lsp_send(
+        &mut stdin,
+        &format!(
+            "{{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/hover\",\"params\":{{\"textDocument\":{{\"uri\":{}}},\"position\":{{\"line\":3,\"character\":19}}}}}}",
+            serde_json_escape(uuri)
+        ),
+    );
+    let uhover = lsp_read(&mut reader);
+    assert!(uhover.contains("Int64"), "unicode hover: {uhover}");
+
     lsp_send(
         &mut stdin,
         "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\",\"params\":null}",
@@ -334,4 +357,48 @@ fn clean_removes_target_directory() {
     assert!(ok, "{err}");
     assert!(out.contains("removed"), "{out}");
     assert!(!proj.join("target").exists());
+}
+
+#[test]
+fn smt_tier3_relational_proof_when_solver_present() {
+    // Relational contract: g requires a == b && b >= 1, so f's requires
+    // (b != 0) at the call inside g is unprovable by intervals alone but
+    // provable by SMT over the equality fact. Without a solver the site
+    // must remain UNKNOWN (never upgraded).
+    let dir = temp_dir("smt");
+    let src_path = dir.join("s.hapl");
+    std::fs::write(
+        &src_path,
+        "pub abstraction f of lambda(a: Int64, b: Int64) -> Int64\n    requires b != 0\n{\n    a / b\n}\npub abstraction g of lambda(a: Int64, b: Int64) -> Int64\n    requires a == b\n    requires b >= 1\n{\n    f(a, b)\n}\npub abstraction main of lambda() -> Int64 { g(1, 1) }\n",
+    )
+    .unwrap();
+    let z3 = std::process::Command::new("z3")
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    let (ok, _out, err) = run_haplc(
+        &["check", "--verify-smt", &src_path.display().to_string()],
+        &dir,
+    );
+    assert!(ok, "check --verify-smt failed (z3 present={z3}): {err}");
+    if z3 {
+        assert!(
+            !err.contains("HAPL_CONTRACT_UNKNOWN_RUNTIME_CHECK"),
+            "SMT should prove the relational requires, got: {err}"
+        );
+    } else {
+        assert!(
+            err.contains("HAPL_CONTRACT_UNKNOWN_RUNTIME_CHECK"),
+            "without a solver the site must stay UNKNOWN, got: {err}"
+        );
+    }
+    // And without the flag the solver must not run at all.
+    let (_ok2, _o2, err2) = run_haplc(&["check", &src_path.display().to_string()], &dir);
+    assert!(
+        err2.contains("HAPL_CONTRACT_UNKNOWN_RUNTIME_CHECK"),
+        "{err2}"
+    );
 }

@@ -1,6 +1,6 @@
 # ADR-0002: Opaque nominal semantic types with closed operator table
 
-Status: proposed. Evidence: `research/semantic-types.md`.
+Status: implemented (2026-12-29) — checker rigid nominal types + operator tables in compiler/src/check.rs; conformance: tests/typecheck.rs semantic suite.
 
 ## Decision (proposed)
 

@@ -109,6 +109,33 @@ enum Tri {
     Unknown,
 }
 
+/// Run an SMT solver (default `z3`, override with $Z3) on a script.
+/// Returns trimmed stdout, or None on spawn failure / any error.
+/// UNKNOWN is preserved by callers on None — never upgraded to proven.
+fn run_smt_solver(script: &str) -> Option<String> {
+    use std::io::Write;
+    let solver = std::env::var("Z3")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "z3".to_string());
+    let mut child = std::process::Command::new(&solver)
+        .args(["-smt2", "-in"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    {
+        let mut stdin = child.stdin.take()?;
+        stdin.write_all(script.as_bytes()).ok()?;
+    }
+    let out = child.wait_with_output().ok()?;
+    if !out.status.success() && out.stdout.is_empty() {
+        return None;
+    }
+    String::from_utf8(out.stdout).ok()
+}
+
 fn tri_state(t: Tri) -> ContractState {
     match t {
         Tri::True => ContractState::Proven,
@@ -119,8 +146,314 @@ fn tri_state(t: Tri) -> ContractState {
 
 type Env = HashMap<Symbol, Interval>;
 
+/// Which site produced an SMT discharge attempt (key-role selection).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum SmtSite {
+    Ensures,
+    Call,
+    Make,
+}
+
+/// Translation key for SMT variables: caller params, callee params, free
+/// (result/self) — kept distinct even when interner symbols collide by name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum SKey {
+    Caller(u32),
+    Callee(u32),
+}
+
+struct SmtTr {
+    decls: Vec<String>,
+    facts: Vec<String>,
+    vars: HashMap<SKey, String>,
+    kinds: HashMap<SKey, bool>, // true = Bool, false = Int
+    len_vars: HashMap<String, String>,
+    counter: usize,
+    caller_intervals: HashMap<u32, Interval>,
+    callee_intervals: HashMap<u32, Interval>,
+}
+
+type SmtRes<T> = Result<T, String>;
+
+impl SmtTr {
+    fn new(
+        caller_intervals: HashMap<u32, Interval>,
+        callee_intervals: HashMap<u32, Interval>,
+    ) -> Self {
+        SmtTr {
+            decls: Vec::new(),
+            facts: Vec::new(),
+            vars: HashMap::new(),
+            kinds: HashMap::new(),
+            len_vars: HashMap::new(),
+            counter: 0,
+            caller_intervals,
+            callee_intervals,
+        }
+    }
+
+    fn fresh_name(&mut self) -> String {
+        let n = self.counter;
+        self.counter += 1;
+        format!("v{n}")
+    }
+
+    fn interval_for(&self, key: SKey) -> Option<Interval> {
+        match key {
+            SKey::Caller(id) => self.caller_intervals.get(&id).cloned(),
+            SKey::Callee(id) => self.callee_intervals.get(&id).cloned(),
+        }
+    }
+
+    fn int_var(&mut self, key: SKey) -> SmtRes<String> {
+        if let Some(name) = self.vars.get(&key) {
+            if self.kinds.get(&key).copied().unwrap_or(false) {
+                return Err("variable kind conflict".into());
+            }
+            return Ok(name.clone());
+        }
+        let name = self.fresh_name();
+        self.decls.push(format!("(declare-const {name} Int)"));
+        self.vars.insert(key, name.clone());
+        self.kinds.insert(key, false);
+        if let Some(iv) = self.interval_for(key) {
+            self.add_interval_facts(&name, &iv)?;
+        }
+        Ok(name)
+    }
+
+    fn bool_var(&mut self, key: SKey) -> SmtRes<String> {
+        if let Some(name) = self.vars.get(&key) {
+            if !self.kinds.get(&key).copied().unwrap_or(false) {
+                return Err("variable kind conflict".into());
+            }
+            return Ok(name.clone());
+        }
+        let name = self.fresh_name();
+        self.decls.push(format!("(declare-const {name} Bool)"));
+        self.vars.insert(key, name.clone());
+        self.kinds.insert(key, true);
+        Ok(name)
+    }
+
+    fn add_interval_facts(&mut self, name: &str, iv: &Interval) -> SmtRes<()> {
+        let int_bound = |x: f64| -> SmtRes<Option<i128>> {
+            if !x.is_finite() {
+                return Ok(None);
+            }
+            if x.fract() != 0.0 {
+                return Err("non-integer interval bound".into());
+            }
+            Ok(Some(x as i128))
+        };
+        if let Some(v) = iv.ival {
+            self.facts.push(format!("(assert (= {name} {v}))"));
+            return Ok(());
+        }
+        if let Some(lo) = int_bound(iv.lo)? {
+            self.facts.push(format!("(assert (>= {name} {lo}))"));
+        }
+        if let Some(hi) = int_bound(iv.hi)? {
+            self.facts.push(format!("(assert (<= {name} {hi}))"));
+        }
+        if let Some(ex) = iv.excluded {
+            if ex.fract() == 0.0 && ex.is_finite() {
+                self.facts
+                    .push(format!("(assert (not (= {name} {})))", ex as i128));
+            }
+        }
+        Ok(())
+    }
+
+    fn int_lit(raw: &str) -> SmtRes<String> {
+        let cleaned: String = raw.chars().filter(|c| *c != '_').collect();
+        let (neg, digits) = match cleaned.strip_prefix('-') {
+            Some(r) => (true, r),
+            None => (false, cleaned.as_str()),
+        };
+        let v: i128 = if let Some(hex) = digits
+            .strip_prefix("0x")
+            .or_else(|| digits.strip_prefix("0X"))
+        {
+            i128::from_str_radix(hex, 16).map_err(|_| "bad int literal".to_string())?
+        } else if let Some(bin) = digits
+            .strip_prefix("0b")
+            .or_else(|| digits.strip_prefix("0B"))
+        {
+            i128::from_str_radix(bin, 2).map_err(|_| "bad int literal".to_string())?
+        } else {
+            digits
+                .parse::<i128>()
+                .map_err(|_| "bad int literal".to_string())?
+        };
+        if neg {
+            if v == 0 {
+                Ok("0".to_string())
+            } else {
+                Ok(format!("(- {})", v.unsigned_abs()))
+            }
+        } else {
+            Ok(v.to_string())
+        }
+    }
+
+    fn is_numeral(term: &str) -> bool {
+        term.chars()
+            .next()
+            .map(|c| c.is_ascii_digit())
+            .unwrap_or(false)
+            || term.starts_with("(- ")
+    }
+
+    fn translate_int(
+        &mut self,
+        e: &Expr,
+        interner: &Interner,
+        keyfn: &dyn Fn(Symbol) -> SKey,
+    ) -> SmtRes<String> {
+        match &e.kind {
+            ExprKind::IntLit(raw) => Self::int_lit(raw),
+            ExprKind::FloatLit(_) => Err("float literal".into()),
+            ExprKind::Ident(s) => self.int_var(keyfn(*s)),
+            ExprKind::Unop {
+                op: UnOp::Neg,
+                expr,
+            } => {
+                let inner = self.translate_int(expr, interner, keyfn)?;
+                Ok(format!("(- {inner})"))
+            }
+            ExprKind::BinOp { op, left, right } => {
+                let l = self.translate_int(left, interner, keyfn)?;
+                let r = self.translate_int(right, interner, keyfn)?;
+                match op {
+                    BinOp::Add => Ok(format!("(+ {l} {r})")),
+                    BinOp::Sub => Ok(format!("(- {l} {r})")),
+                    BinOp::Mul => {
+                        if Self::is_numeral(&l) || Self::is_numeral(&r) {
+                            Ok(format!("(* {l} {r})"))
+                        } else {
+                            Err("nonlinear multiplication".into())
+                        }
+                    }
+                    _ => Err("unsupported arithmetic in SMT translation".into()),
+                }
+            }
+            ExprKind::Member { base, name, .. } => {
+                let mname = interner.resolve(*name).unwrap_or("");
+                if mname == "raw" {
+                    return self.translate_int(base, interner, keyfn);
+                }
+                if mname == "length" {
+                    // length of a named collection variable: fresh Int >= 0
+                    let base_name = match &base.kind {
+                        ExprKind::Ident(s) => format!("{:?}", keyfn(*s)),
+                        _ => return Err("length of non-variable".into()),
+                    };
+                    if let Some(v) = self.len_vars.get(&base_name) {
+                        return Ok(v.clone());
+                    }
+                    let v = self.fresh_name();
+                    self.decls.push(format!("(declare-const {v} Int)"));
+                    self.facts.push(format!("(assert (>= {v} 0))"));
+                    self.len_vars.insert(base_name, v.clone());
+                    return Ok(v);
+                }
+                // old.<field>
+                if let ExprKind::Ident(bs) = &base.kind {
+                    if interner.resolve(*bs) == Some("old") {
+                        return self.int_var(SKey::Caller(name.0));
+                    }
+                }
+                Err("unsupported member in SMT translation".into())
+            }
+            ExprKind::Comptime(inner) => self.translate_int(inner, interner, keyfn),
+            _ => Err("unsupported expression in SMT translation".into()),
+        }
+    }
+
+    fn translate_bool(
+        &mut self,
+        e: &Expr,
+        interner: &Interner,
+        keyfn: &dyn Fn(Symbol) -> SKey,
+    ) -> SmtRes<String> {
+        match &e.kind {
+            ExprKind::BoolLit(b) => Ok(b.to_string()),
+            ExprKind::Ident(s) => self.bool_var(keyfn(*s)),
+            ExprKind::Unop {
+                op: UnOp::Not,
+                expr,
+            } => {
+                let inner = self.translate_bool(expr, interner, keyfn)?;
+                Ok(format!("(not {inner})"))
+            }
+            ExprKind::BinOp { op, left, right } => match op {
+                BinOp::And => {
+                    let l = self.translate_bool(left, interner, keyfn)?;
+                    let r = self.translate_bool(right, interner, keyfn)?;
+                    Ok(format!("(and {l} {r})"))
+                }
+                BinOp::Or => {
+                    let l = self.translate_bool(left, interner, keyfn)?;
+                    let r = self.translate_bool(right, interner, keyfn)?;
+                    Ok(format!("(or {l} {r})"))
+                }
+                BinOp::Eq | BinOp::NotEq => {
+                    // Try integer equality first, then boolean equality.
+                    let int_eq = (|| -> SmtRes<String> {
+                        let l = self.translate_int(left, interner, keyfn)?;
+                        let r = self.translate_int(right, interner, keyfn)?;
+                        Ok(if *op == BinOp::Eq {
+                            format!("(= {l} {r})")
+                        } else {
+                            format!("(not (= {l} {r}))")
+                        })
+                    })();
+                    match int_eq {
+                        Ok(t) => Ok(t),
+                        Err(_) => {
+                            let l = self.translate_bool(left, interner, keyfn)?;
+                            let r = self.translate_bool(right, interner, keyfn)?;
+                            Ok(if *op == BinOp::Eq {
+                                format!("(= {l} {r})")
+                            } else {
+                                format!("(not (= {l} {r}))")
+                            })
+                        }
+                    }
+                }
+                BinOp::Lt | BinOp::LtEq | BinOp::Gt | BinOp::GtEq => {
+                    let l = self.translate_int(left, interner, keyfn)?;
+                    let r = self.translate_int(right, interner, keyfn)?;
+                    let sym = match op {
+                        BinOp::Lt => "<",
+                        BinOp::LtEq => "<=",
+                        BinOp::Gt => ">",
+                        _ => ">=",
+                    };
+                    Ok(format!("({sym} {l} {r})"))
+                }
+                _ => Err("unsupported boolean operator in SMT translation".into()),
+            },
+            ExprKind::Member { base, name, .. } => {
+                // old.<bool field>
+                if let ExprKind::Ident(bs) = &base.kind {
+                    if interner.resolve(*bs) == Some("old") {
+                        return self.bool_var(SKey::Caller(name.0));
+                    }
+                }
+                Err("unsupported member in SMT translation".into())
+            }
+            ExprKind::Comptime(inner) => self.translate_bool(inner, interner, keyfn),
+            _ => Err("unsupported boolean expression in SMT translation".into()),
+        }
+    }
+}
+
 pub struct ContractPass<'a> {
     interner: &'a Interner,
+    smt_enabled: bool,
+    current_fn_requires: Vec<Contract>,
     decls_by_name: HashMap<Symbol, &'a Decl>,
     diagnostics: Vec<Diagnostic>,
     sites: Vec<ClauseSite>,
@@ -129,6 +462,8 @@ pub struct ContractPass<'a> {
 pub fn analyze_contracts(program: &Program, interner: &Interner) -> Vec<Diagnostic> {
     let mut pass = ContractPass {
         interner,
+        smt_enabled: false,
+        current_fn_requires: Vec::new(),
         decls_by_name: HashMap::new(),
         diagnostics: Vec::new(),
         sites: Vec::new(),
@@ -149,6 +484,31 @@ pub fn analyze_contracts_full(
 ) -> (Vec<Diagnostic>, Vec<ClauseSite>) {
     let mut pass = ContractPass {
         interner,
+        smt_enabled: false,
+        current_fn_requires: Vec::new(),
+        decls_by_name: HashMap::new(),
+        diagnostics: Vec::new(),
+        sites: Vec::new(),
+    };
+    for item in &program.items {
+        if let Item::Decl(d) = item {
+            pass.decls_by_name.insert(d.name, d);
+        }
+    }
+    pass.run(program);
+    (pass.diagnostics, pass.sites)
+}
+
+/// Full analysis with optional Tier-3 SMT discharge of UNKNOWN sites.
+pub fn analyze_contracts_full_with(
+    program: &Program,
+    interner: &Interner,
+    smt_enabled: bool,
+) -> (Vec<Diagnostic>, Vec<ClauseSite>) {
+    let mut pass = ContractPass {
+        interner,
+        smt_enabled,
+        current_fn_requires: Vec::new(),
         decls_by_name: HashMap::new(),
         diagnostics: Vec::new(),
         sites: Vec::new(),
@@ -738,7 +1098,16 @@ impl<'a> ContractPass<'a> {
             } => {
                 self.check_ensures_sites(d, sig, contracts, body);
                 let mut env = self.fn_param_env(sig, Some(d));
+                let prev_requires = std::mem::replace(
+                    &mut self.current_fn_requires,
+                    contracts
+                        .iter()
+                        .filter(|c| c.kind == ContractKind::Requires)
+                        .cloned()
+                        .collect(),
+                );
                 self.walk_block(body, &mut env);
+                self.current_fn_requires = prev_requires;
             }
             DeclRhs::Value { value, .. } => {
                 let mut env: Env = HashMap::new();
@@ -811,8 +1180,22 @@ impl<'a> ContractPass<'a> {
                         first_unknown_span = *span;
                     }
                     Tri::Unknown => {
-                        any_unknown = true;
-                        first_unknown_span = *span;
+                        let discharged = if self.smt_enabled {
+                            self.try_smt_ensures(&c.expr, &env, contracts)
+                        } else {
+                            None
+                        };
+                        match discharged {
+                            Some(Tri::True) => {}
+                            Some(Tri::False) => {
+                                any_disproven = true;
+                                first_unknown_span = *span;
+                            }
+                            _ => {
+                                any_unknown = true;
+                                first_unknown_span = *span;
+                            }
+                        }
                     }
                 }
             }
@@ -1021,6 +1404,91 @@ impl<'a> ContractPass<'a> {
         }
     }
 
+    /// Tier-3 SMT discharge attempt for one UNKNOWN clause site.
+    /// `callee_params`: (param symbol, arg interval, arg expr) — arg exprs
+    /// are asserted equal to fresh callee variables. `extra` clauses are
+    /// caller `requires` used as facts. Returns None (UNKNOWN preserved)
+    /// on any translation bail, solver absence, timeout, or error.
+    fn try_smt(
+        &self,
+        clause: &Expr,
+        env: &Env,
+        callee_params: &[(Symbol, Interval, Option<Expr>)],
+        extra: &[Contract],
+        site: SmtSite,
+    ) -> Option<Tri> {
+        let mut caller_intervals: HashMap<u32, Interval> = HashMap::new();
+        for (s, iv) in env.iter() {
+            caller_intervals.insert(s.0, iv.clone());
+        }
+        let mut callee_intervals: HashMap<u32, Interval> = HashMap::new();
+        for (s, iv, _) in callee_params {
+            callee_intervals.insert(s.0, iv.clone());
+        }
+        let callee_ids: std::collections::HashSet<u32> =
+            callee_params.iter().map(|(s, _, _)| s.0).collect();
+        let keyfn = |s: Symbol| -> SKey {
+            match site {
+                SmtSite::Call | SmtSite::Make => {
+                    if callee_ids.contains(&s.0) {
+                        SKey::Callee(s.0)
+                    } else {
+                        SKey::Caller(s.0)
+                    }
+                }
+                SmtSite::Ensures => SKey::Caller(s.0),
+            }
+        };
+        let caller_keyfn = |s: Symbol| SKey::Caller(s.0);
+        let mut tr = SmtTr::new(caller_intervals, callee_intervals);
+        let script = (|| -> Option<String> {
+            for (sym, iv, argexpr) in callee_params {
+                let cvar = tr.int_var(SKey::Callee(sym.0)).ok()?;
+                let _ = iv;
+                if let Some(ae) = argexpr {
+                    let cterm = tr.translate_int(ae, self.interner, &caller_keyfn).ok()?;
+                    tr.facts.push(format!("(assert (= {cvar} {cterm}))"));
+                }
+            }
+            for c in extra {
+                if c.kind != ContractKind::Requires {
+                    continue;
+                }
+                let ct = tr
+                    .translate_bool(&c.expr, self.interner, &caller_keyfn)
+                    .ok()?;
+                tr.facts.push(format!("(assert {ct})"));
+            }
+            let clause_term = tr.translate_bool(clause, self.interner, &keyfn).ok()?;
+            let mut script = String::from("(set-logic QF_LIA)\n(set-option :timeout 5000)\n");
+            for d in &tr.decls {
+                script.push_str(d);
+                script.push('\n');
+            }
+            for f in &tr.facts {
+                script.push_str(f);
+                script.push('\n');
+            }
+            script.push_str(&format!("(assert (not {clause_term}))\n(check-sat)\n"));
+            Some(script)
+        })()?;
+        let out = run_smt_solver(&script)?;
+        match out.trim() {
+            "unsat" => Some(Tri::True),
+            "sat" => Some(Tri::False),
+            _ => None,
+        }
+    }
+
+    fn try_smt_ensures(&self, clause: &Expr, env: &Env, contracts: &[Contract]) -> Option<Tri> {
+        let extra: Vec<Contract> = contracts
+            .iter()
+            .filter(|c| c.kind == ContractKind::Requires)
+            .cloned()
+            .collect();
+        self.try_smt(clause, env, &[], &extra, SmtSite::Ensures)
+    }
+
     fn classify_call(&mut self, call: &Expr, callee: &Expr, args: &[CallArg], env: &Env) {
         // Type.make(x): check type invariant clauses with self := arg interval
         if let ExprKind::Member { base, name, .. } = &callee.kind {
@@ -1040,7 +1508,27 @@ impl<'a> ContractPass<'a> {
                                     if let Some(ss) = self.find_ident_in(c, "self") {
                                         cenv.insert(ss, arg_iv.clone());
                                     }
-                                    let tri = self.eval3(&c.expr, &cenv);
+                                    let tri = {
+                                        let t0 = self.eval3(&c.expr, &cenv);
+                                        if t0 == Tri::Unknown && self.smt_enabled {
+                                            let cp = vec![(
+                                                self.find_ident_in(c, "self")
+                                                    .unwrap_or(crate::interner::Symbol(0)),
+                                                arg_iv.clone(),
+                                                Some(a0.expr.as_ref().clone()),
+                                            )];
+                                            self.try_smt(
+                                                &c.expr,
+                                                &cenv,
+                                                &cp,
+                                                &Vec::new(),
+                                                SmtSite::Make,
+                                            )
+                                            .unwrap_or(Tri::Unknown)
+                                        } else {
+                                            t0
+                                        }
+                                    };
                                     self.sites.push(ClauseSite {
                                         fn_name: String::new(),
                                         type_name: self.name(*tsym).to_string(),
@@ -1098,7 +1586,30 @@ impl<'a> ContractPass<'a> {
                         cenv.insert(p.name, iv);
                     }
                     for c in requires {
-                        let tri = self.eval3(&c.expr, &cenv);
+                        let tri = {
+                            let t0 = self.eval3(&c.expr, &cenv);
+                            if t0 == Tri::Unknown && self.smt_enabled {
+                                let cp: Vec<(Symbol, Interval, Option<Expr>)> = sig
+                                    .params
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, prm)| {
+                                        (
+                                            prm.name,
+                                            cenv.get(&prm.name)
+                                                .cloned()
+                                                .unwrap_or_else(Interval::top),
+                                            args.get(i).map(|a| a.expr.as_ref().clone()),
+                                        )
+                                    })
+                                    .collect();
+                                let extra = self.current_fn_requires.clone();
+                                self.try_smt(&c.expr, &cenv, &cp, &extra, SmtSite::Call)
+                                    .unwrap_or(Tri::Unknown)
+                            } else {
+                                t0
+                            }
+                        };
                         self.sites.push(ClauseSite {
                             fn_name: self.name(*fsym).to_string(),
                             type_name: String::new(),

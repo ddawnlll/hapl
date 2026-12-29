@@ -4,6 +4,7 @@
 
 from "std/io" use println, parse_i64
 from "std/env" use args
+from "std/alloc" use alloc_total_bytes
 
 pub abstraction fib of lambda(n: Int64) -> Int64 {
     bind mut a: Int64 = 0
@@ -42,20 +43,85 @@ pub abstraction vec_bench of lambda(n: UIntSize) -> UInt64 {
     total
 }
 
+
+pub abstraction Seconds of Int64 opaque
+    operators {
+        + : (Seconds, Seconds) -> Seconds,
+    }
+
+pub abstraction semantic_bench of lambda(n: Int64) -> Int64 {
+    bind mut s: Seconds = Seconds.make(0)
+    bind mut i: Int64 = 0
+    while i < n {
+        s = s + Seconds.make(1)
+        i += 1
+    }
+    s.raw
+}
+
+pub abstraction div_checked of lambda(a: Int64, b: Int64) -> Int64
+    requires b != 0
+    ensures result == a / b
+{
+    a / b
+}
+
+pub abstraction div_plain of lambda(a: Int64, b: Int64) -> Int64 {
+    a / b
+}
+
+pub abstraction contracts_bench of lambda(n: Int64) -> (Int64, Int64) {
+    bind mut checked_sum: Int64 = 0
+    bind mut plain_sum: Int64 = 0
+    bind mut i: Int64 = 1
+    while i <= n {
+        bind d: Int64 = i % 7 + 1
+        checked_sum += div_checked(i * 10, d)
+        plain_sum += div_plain(i * 10, d)
+        i += 1
+    }
+    (checked_sum, plain_sum)
+}
+
 pub abstraction main of lambda() -> Int32 {
     bind argv: Vec[String] = args()
     bind mut scale: Int64 = 1
+    bind mut mode: String = ""
     if argv.length >= 2 {
         match parse_i64(argv[1]) {
             Some(v) => {
                 scale = v
             }
             None => {
-                println("usage: bench [scale]")
-                return 2
+                mode = argv[1]
             }
         }
     }
-    println("fib=" + fib(30 * scale).to_string() + " sum=" + sum_loop(1000000 * scale).to_string() + " vec=" + vec_bench(to_usize(100000 * scale)).to_string())
-    0
+    if argv.length >= 3 {
+        match parse_i64(argv[2]) {
+            Some(v) => {
+                scale = v
+            }
+            None => {}
+        }
+    }
+    if mode == "semantic" {
+        println("semantic=" + semantic_bench(2000000 * scale).to_string())
+        0
+    } else if mode == "contracts" {
+        bind sums: (Int64, Int64) = contracts_bench(2000000 * scale)
+        println("contracts=" + sums.0.to_string())
+        println("nocontracts=" + sums.1.to_string())
+        0
+    } else if mode == "alloc" {
+        bind total: UInt64 = vec_bench(to_usize(100000 * scale))
+        println("alloc=" + alloc_total_bytes().to_string() + " vec=" + total.to_string())
+        0
+    } else if mode == "" {
+        println("fib=" + fib(30 * scale).to_string() + " sum=" + sum_loop(1000000 * scale).to_string() + " vec=" + vec_bench(to_usize(100000 * scale)).to_string())
+        0
+    } else {
+        println("usage: bench [scale|semantic|contracts|alloc] [scale]")
+        2
+    }
 }

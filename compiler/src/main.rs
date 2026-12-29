@@ -21,10 +21,10 @@ haplc — HAPL compiler (Rust implementation)
 Usage:
   haplc --version
   haplc new <name> | haplc init
-  haplc check [<file.hapl>] [--json]           (in a project: checks its entry)
+  haplc check [<file.hapl>] [--json] [--verify-smt]  (in a project: checks its entry)
   haplc emit-c <file.hapl> [--out <dir>]
   haplc build [<file.hapl>] [--release] [--out <exe>] [--cc <compiler>] [-O0|-O2|-Os]
-              [--sanitize] [--freestanding]
+              [--sanitize] [--freestanding] [--verify-smt]
   haplc run [<file.hapl>] [-- <args…>]
   haplc test [<file.hapl>] [--json]
   haplc fmt [--check] [<files…>]
@@ -116,6 +116,7 @@ fn print_diags(diags: &[Diagnostic], sources: &SourceMap, json: bool) {
 }
 
 fn run_check(args: &[String]) -> ExitCode {
+    apply_smt_flag(args);
     let json = args.iter().any(|a| a == "--json");
     let file = args.iter().find(|a| !a.starts_with('-'));
     let mut sources = SourceMap::new();
@@ -164,6 +165,12 @@ fn positional_args(args: &[String]) -> Vec<String> {
     out
 }
 
+fn apply_smt_flag(args: &[String]) {
+    if args.iter().any(|a| a == "--verify-smt") {
+        std::env::set_var("HAPL_VERIFY_SMT", "1");
+    }
+}
+
 fn flag_value(args: &[String], flag: &str) -> Option<String> {
     args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
 }
@@ -197,6 +204,7 @@ fn write_emit_out(mir: &MirProgram, stem: &str, out_dir: &Path) -> Result<Vec<Pa
 }
 
 fn run_emit_c(args: &[String]) -> ExitCode {
+    apply_smt_flag(args);
     let file = positional_args(args).into_iter().next();
     let out_dir = flag_value(args, "--out").unwrap_or_else(|| "hapl_build".into());
     let mut sources = SourceMap::new();
@@ -533,6 +541,7 @@ fn profile_opt(manifest: &Option<Manifest>, release: bool, args: &[String]) -> S
 }
 
 fn cmd_build_project(args: &[String]) -> ExitCode {
+    apply_smt_flag(args);
     let file = positional_args(args).into_iter().next();
     let target = match resolve_target(file.as_deref()) {
         Ok(t) => t,
@@ -584,6 +593,7 @@ fn cmd_build_project(args: &[String]) -> ExitCode {
 }
 
 fn cmd_run(args: &[String]) -> ExitCode {
+    apply_smt_flag(args);
     let (file_args, run_args): (Vec<String>, Vec<String>) =
         match args.iter().position(|a| a == "--") {
             Some(i) => (args[..i].to_vec(), args[i + 1..].to_vec()),
@@ -659,6 +669,7 @@ fn collect_hapl_files(dir: &Path, pred: &dyn Fn(&Path) -> bool, out: &mut Vec<Pa
 }
 
 fn cmd_test(args: &[String]) -> ExitCode {
+    apply_smt_flag(args);
     let json = args.iter().any(|a| a == "--json");
     let file = args.iter().find(|a| !a.starts_with('-'));
     let mut files: Vec<PathBuf> = Vec::new();

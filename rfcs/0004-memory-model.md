@@ -1,6 +1,6 @@
 # ADR-0004: Value ownership + lexical regions + mutable projections
 
-Status: proposed. Evidence: `research/memory-model.md`.
+Status: implemented as conservative fresh-owned drop glue + region/inout checks (2026-12-29); transferred/copied values are leak-safe by design (documented in spec §5). Conformance: tests/memory.rs + codegen drop test under ASan.
 
 ## Decision (proposed)
 

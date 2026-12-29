@@ -1316,6 +1316,14 @@ impl<'a> Parser<'a> {
     fn parse_postfix(&mut self) -> PResult<Expr> {
         let mut expr = self.parse_primary()?;
         loop {
+            // A '(' or '[' on a following line starts a new statement/final
+            // expression (e.g. a tuple/grouped final expression), it does
+            // not continue this postfix chain across the newline.
+            if matches!(self.peek(), TokenKind::LParen | TokenKind::LBracket)
+                && self.peek_token().preceded_by_newline
+            {
+                break;
+            }
             match self.peek().clone() {
                 TokenKind::LParen => {
                     self.bump();

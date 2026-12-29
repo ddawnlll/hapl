@@ -1,6 +1,6 @@
 # ADR-0001: One declaration form; reduced pipes; no token-rewriting preprocessor
 
-Status: proposed (pending candidate-syntax corpus in task `language-identity-spec`)
+Status: implemented (2026-12-29) — Syntax A adopted via spec/candidate-evaluation.md; parser+formatter in compiler/src/parser.rs and fmt.rs; conformance: tests/frontend.rs (corpus parse).
 
 ## Context
 

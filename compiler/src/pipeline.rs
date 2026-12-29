@@ -59,7 +59,13 @@ pub fn run_pipeline_full(path: &str, sources: &mut SourceMap) -> PipelineFull {
         r.type_names = type_names;
         return r;
     }
-    let (contract_diags, sites) = crate::contracts::analyze_contracts_full(&program, &interner);
+    let (contract_diags, sites) = crate::contracts::analyze_contracts_full_with(
+        &program,
+        &interner,
+        std::env::var("HAPL_VERIFY_SMT")
+            .map(|v| v == "1" || v == "true")
+            .unwrap_or(false),
+    );
     let contracts_clean = !contract_diags.iter().any(Diagnostic::has_error);
     diags.extend(contract_diags);
     if !contracts_clean {

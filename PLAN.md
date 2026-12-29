@@ -80,16 +80,22 @@ Full detail: `research/audit-current-state.md`. Headlines:
 
 ## Known limitations (v0.1) — honest list
 
-- Modules are merged into one namespace/C translation unit (loader v1):
-  cross-file `pub`/`.raw` privacy and per-module C files are pending.
-- No drop glue emitted (arena never frees individually; leak-safe).
-- No interface conformance implementations yet (bounded generic method
-  calls on concrete types are backend-unsupported diagnostics).
-- Vec: no literal syntax, no iterators; `split` on strings not in stdlib.
-- Contracts: Tier 3 (SMT) not implemented; float intervals are f64-based.
+- Modules: cross-file `pub`/`.raw` privacy is enforced and C output is
+  per-module files under one common header, but checking still uses a
+  merged namespace (duplicate top-level names across modules collide).
+- Drop glue is conservative: only fresh-owned, never-transferred
+  locals are freed at scope exit; transferred/copied values"
+  leak-safe (documented in spec §5).
+- Interface conformances are implemented (`conforms` + `methods`,
+  builtin primitive `compare`); methods on generic types are
+  backend-unsupported diagnostics.
+- Vec: no literal syntax and no iterators yet (`split_lines` exists).
+- Contracts: Tier 3 (SMT) is implemented as opt-in `--verify-smt`
+  (external solver, UNKNOWN preserved without one); float intervals
+  are f64-based.
 - Formatter relocates in-expression comments to statement boundaries.
-- LSP: temp-file mirror (relative imports approximate), byte-based
-  positions (not UTF-16), name-based definition lookup.
+- LSP: temp-file mirror (relative imports approximate), name-based
+  definition lookup; positions are UTF-16-correct.
 - MSVC `cl` build path exists but is untested locally; remote CI not
   run (no push authorization). Legacy docs pages remain historical.
 

@@ -1,6 +1,6 @@
 # ADR-0006: One diagnostic record, JSON-first; query CLI before LSP
 
-Status: proposed. Evidence: `research/ai-tooling.md`.
+Status: implemented (2026-12-29) — diagnostic record + JSON in compiler/src/diagnostic.rs; query/explain/fix/context in driver; LSP in compiler/src/lsp.rs. Conformance: tests/toolchain.rs + diagnostic unit tests.
 
 ## Decision (proposed)
 

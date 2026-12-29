@@ -467,6 +467,30 @@ fn analyze(doc: &Doc) -> (SourceMap, crate::pipeline::PipelineFull) {
     (sources, full)
 }
 
+/// UTF-16 code-unit column for a byte offset within one line (LSP spec).
+fn utf16_col(line_text: &str, byte_col0: usize) -> u32 {
+    let mut upto = byte_col0.min(line_text.len());
+    while upto > 0 && !line_text.is_char_boundary(upto) {
+        upto -= 1;
+    }
+    line_text[..upto]
+        .chars()
+        .map(|c| c.len_utf16() as u32)
+        .sum()
+}
+
+/// Byte offset (within `line_text`) for a UTF-16 code-unit column.
+fn utf16_to_byte(line_text: &str, utf16_col: usize) -> usize {
+    let mut units = 0usize;
+    for (idx, ch) in line_text.char_indices() {
+        if units >= utf16_col {
+            return idx;
+        }
+        units += ch.len_utf16();
+    }
+    line_text.len()
+}
+
 fn publish_diagnostics(writer: &mut impl Write, docs: &HashMap<String, Doc>, uri: &str) {
     let Some(doc) = docs.get(uri) else { return };
     let (sources, full) = analyze(doc);
@@ -486,6 +510,18 @@ fn publish_diagnostics(writer: &mut impl Write, docs: &HashMap<String, Doc>, uri
         };
         let (l1, c1) = f.line_col(span.start as usize);
         let (l2, c2) = f.line_col(span.end as usize);
+        let line1_text = f
+            .text
+            .lines()
+            .nth(l1.saturating_sub(1) as usize)
+            .unwrap_or("");
+        let line2_text = f
+            .text
+            .lines()
+            .nth(l2.saturating_sub(1) as usize)
+            .unwrap_or("");
+        let c1 = utf16_col(line1_text, c1.saturating_sub(1) as usize);
+        let c2 = utf16_col(line2_text, c2.saturating_sub(1) as usize);
         let severity = if d.has_error() { 1 } else { 2 };
         diags_json.push(format!(
             "{{\"range\":{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}},\"severity\":{},\"code\":{},\"message\":{},\"source\":\"haplc\"}}",
@@ -509,25 +545,27 @@ fn position_byte(doc: &Doc, params: &Json) -> Option<usize> {
     let pos = params.get("position")?;
     let line = pos.get("line")?.as_u64()? as usize;
     let character = pos.get("character")?.as_u64()? as usize;
-    let mut cur_line = 0usize;
-    let mut idx = 0usize;
+    // locate line start byte offset + line text
+    let mut cur = 0usize;
+    let mut start = 0usize;
     for (off, ch) in doc.text.char_indices() {
-        if cur_line == line && off >= idx + character {
-            return Some(off.min(doc.text.len()));
+        if cur == line {
+            start = off;
+            break;
         }
         if ch == '\n' {
-            cur_line += 1;
-            idx = off + 1;
-            if cur_line == line {
-                return Some((idx + character).min(doc.text.len()));
+            cur += 1;
+            start = off + 1;
+            if cur == line {
+                break;
             }
         }
     }
-    if line == cur_line {
-        Some((idx + character).min(doc.text.len()))
-    } else {
-        None
+    if line == 0 {
+        start = 0;
     }
+    let line_text = doc.text[start..].lines().next().unwrap_or("");
+    Some(start + utf16_to_byte(line_text, character))
 }
 
 fn handle_hover(docs: &HashMap<String, Doc>, params: &Json) -> Option<String> {
@@ -622,6 +660,18 @@ fn range_json(
     };
     let (l1, c1) = f.line_col(span.start as usize);
     let (l2, c2) = f.line_col(span.end as usize);
+    let line1_text = f
+        .text
+        .lines()
+        .nth(l1.saturating_sub(1) as usize)
+        .unwrap_or("");
+    let line2_text = f
+        .text
+        .lines()
+        .nth(l2.saturating_sub(1) as usize)
+        .unwrap_or("");
+    let c1 = utf16_col(line1_text, c1.saturating_sub(1) as usize);
+    let c2 = utf16_col(line2_text, c2.saturating_sub(1) as usize);
     (
         uri,
         format!(

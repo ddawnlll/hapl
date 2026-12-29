@@ -1,6 +1,6 @@
 # ADR-0003: Tiered contracts — proven / disproven / unknown / malformed
 
-Status: proposed. Evidence: `research/contracts-verification.md`.
+Status: implemented for Tier 0–1 + Tier-2 runtime checks (2026-12-29); Tier 3 SMT is experimental opt-in (`--verify-smt`, solver-external, UNKNOWN preserved without z3). Conformance: tests/typecheck.rs contract suite + tests/toolchain.rs smt test.
 
 ## Decision (proposed)
 

@@ -1,6 +1,6 @@
 # ADR-0007: Rust workspace under `compiler/`; legacy preserved; real CI
 
-Status: proposed.
+Status: implemented (2026-12-29) — Rust workspace under compiler/ (subtree prefix unchanged); legacy OCaml moved to compiler/legacy/ocaml/ via git mv with blame preserved.
 
 ## Decision (proposed)
 

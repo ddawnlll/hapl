@@ -1,6 +1,6 @@
 # ADR-0005: Portable C17 backend; checked arithmetic; freestanding-first runtime
 
-Status: proposed. Evidence: `research/c-backend.md`. Settles the goal contract's
+Status: implemented (2026-12-29) — MLIR + C17 emitter + runtime in compiler/src/mlir.rs, cgen.rs, compiler/runtime/; conformance: tests/codegen.rs (cc/clang/gcc differential in tests/hardening.rs).
 "C11 or C17" choice: **C17 ISO mode, restricted to the portable subset below**
 (C17 toolchains — GCC/Clang, MSVC `/std:c17` — are the reach target; no GNU extensions).
 
