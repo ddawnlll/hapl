@@ -1,0 +1,41 @@
+# std/fs — file reading/writing/existence on top of the hosted runtime.
+# All fallible operations return Result[_, IoError]; nothing aborts in-library.
+
+from "std/core" use IoError
+
+pub abstraction RawBuffer of struct {
+    ptr: *const UInt8,
+    len: UIntSize,
+    err: Int32,
+}
+
+pub abstraction c_read_file of extern "hapl_fs_read_file" lambda(path: CString) -> RawBuffer
+
+pub abstraction read_file of lambda(path: String) -> Result[String, IoError] {
+    bind raw: RawBuffer = c_read_file(path.to_cstring())
+    match raw.err {
+        0 => Ok(str_from_bytes(raw.ptr, raw.len)),
+        1 => Err(IoError.NotFound(path)),
+        2 => Err(IoError.PermissionDenied(path)),
+        _ => Err(IoError.Other(path)),
+    }
+}
+
+pub abstraction c_write_file of extern "hapl_fs_write_file" lambda(path: CString, data: *const UInt8, len: UIntSize) -> Int32
+
+pub abstraction write_file of lambda(path: String, content: String) -> Result[Void, IoError] {
+    unsafe {
+        bind bytes: [UInt8] = content.to_bytes()
+        bind rc: Int32 = c_write_file(path.to_cstring(), bytes.ptr, bytes.length)
+        match rc {
+            0 => Ok(()),
+            _ => Err(IoError.Other(path)),
+        }
+    }
+}
+
+pub abstraction c_exists of extern "hapl_fs_exists" lambda(path: CString) -> Bool
+
+pub abstraction exists of lambda(path: String) -> Bool {
+    c_exists(path.to_cstring())
+}

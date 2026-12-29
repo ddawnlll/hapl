@@ -663,7 +663,7 @@ impl<'a> Lowerer<'a> {
                 if elems.is_empty() {
                     return "void".into();
                 }
-                let ets: Vec<String> = elems.iter().map(|t| self.mt(t, subst)).collect();
+                let ets: Vec<String> = elems.iter().map(|t| self.mt_field(t, subst)).collect();
                 let cname = format!(
                     "hapl__tuple_{}",
                     ets.iter()
@@ -729,6 +729,15 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    fn mt_field(&mut self, ty: &Type, subst: &mut HashMap<Symbol, Type>) -> String {
+        // Void has no C member representation; unit payloads/fields use uint8_t.
+        let substituted = ty.substitute_params(subst);
+        if matches!(substituted, Type::Void) {
+            return "uint8_t".into();
+        }
+        self.mt(ty, subst)
+    }
+
     fn mt_nominal(
         &mut self,
         id: usize,
@@ -739,12 +748,23 @@ impl<'a> Lowerer<'a> {
             return "int64_t".into();
         };
         let def_name = self.name(def.name);
+        // FFI-boundary structs shared with the C runtime (identical layout;
+        // the program typedef must be the runtime type name).
+        if def_name == "EnvResult" {
+            return "hapl_EnvResult".into();
+        }
+        if def_name == "RawBuffer" {
+            return "hapl_RawBuffer".into();
+        }
         // special imported names
         if !def.defined_here && def_name == "CString" {
             return "const char*".into();
         }
         if !def.defined_here && def_name == "Vec" {
             let elem_ty = args.first().cloned().unwrap_or(Type::Error);
+            if matches!(elem_ty.substitute_params(subst), Type::Str) {
+                return "hapl_VecStr".into();
+            }
             let et = self.mt(&elem_ty, subst);
             let cname = format!("hapl_Vec_{}", sanitize(&et));
             if !self.typedefs.contains_key(&cname) {
@@ -795,7 +815,7 @@ impl<'a> Lowerer<'a> {
                     .iter()
                     .map(|(n, t)| {
                         let substituted = t.substitute_params(&local_subst);
-                        let base = self.mt(&substituted, &mut local_subst);
+                        let base = self.mt_field(&substituted, &mut local_subst);
                         let cty = if contains_nominal(&substituted, id) {
                             format!("{base}*")
                         } else {
@@ -814,7 +834,7 @@ impl<'a> Lowerer<'a> {
                         Payload::Unit => None,
                         Payload::Tuple(tys) if tys.len() == 1 => {
                             let substituted = tys[0].substitute_params(&local_subst);
-                            let base = self.mt(&substituted, &mut local_subst);
+                            let base = self.mt_field(&substituted, &mut local_subst);
                             Some(if contains_nominal(&substituted, id) {
                                 format!("{base}*")
                             } else {
@@ -826,7 +846,7 @@ impl<'a> Lowerer<'a> {
                                 .iter()
                                 .map(|t| {
                                     let substituted = t.substitute_params(&local_subst);
-                                    let base = self.mt(&substituted, &mut local_subst);
+                                    let base = self.mt_field(&substituted, &mut local_subst);
                                     if contains_nominal(&substituted, id) {
                                         format!("{base}*")
                                     } else {
@@ -850,7 +870,7 @@ impl<'a> Lowerer<'a> {
                                     .iter()
                                     .map(|(n, t)| {
                                         let substituted = t.substitute_params(&local_subst);
-                                        let base = self.mt(&substituted, &mut local_subst);
+                                        let base = self.mt_field(&substituted, &mut local_subst);
                                         let cty = if contains_nominal(&substituted, id) {
                                             format!("{base}*")
                                         } else {
@@ -1847,6 +1867,16 @@ impl<'a> Lowerer<'a> {
                 value: v,
             }],
             TailMode::Return => {
+                let ret_c = self
+                    .fn_ctx
+                    .as_ref()
+                    .map(|c| c.ret_c.clone())
+                    .unwrap_or_default();
+                let v = if ret_c.is_empty() {
+                    v
+                } else {
+                    self.convert_to_slice(v, &ret_c)
+                };
                 let check = self
                     .fn_ctx
                     .as_ref()
@@ -2010,6 +2040,9 @@ impl<'a> Lowerer<'a> {
         };
         self.pattern_bind_stmts(&elem_var, pattern, &elem_ty, &mut body_stmts);
         body_stmts.extend(self.lower_block_stmts(body));
+        if let Some(fe) = &body.final_expr {
+            body_stmts.extend(self.lower_tail(fe, TailMode::Discard));
+        }
         self.scopes.pop();
         body_stmts.push(MirStmt::Assign {
             target: MirExpr {
@@ -2644,6 +2677,12 @@ impl<'a> Lowerer<'a> {
                 }
             }
             ExprKind::Tuple(elems) => {
+                if elems.is_empty() {
+                    return MirExpr {
+                        ty: "uint8_t".into(),
+                        kind: MirExprKind::IntLit("0".into()),
+                    };
+                }
                 let fields = elems
                     .iter()
                     .enumerate()
@@ -2708,6 +2747,118 @@ impl<'a> Lowerer<'a> {
                     kind: MirExprKind::IndexChecked {
                         base: Box::new(b),
                         index: Box::new(i),
+                    },
+                }
+            }
+            ExprKind::SliceRange { base, lo, hi } => {
+                let bt = self
+                    .expr_types
+                    .get(&base.id)
+                    .cloned()
+                    .unwrap_or(Type::Error);
+                let b = self.lower_value_expr(base);
+                let lo_m = self.lower_value_expr(lo);
+                let hi_m = self.lower_value_expr(hi);
+                let lo64 = MirExpr {
+                    ty: "uint64_t".into(),
+                    kind: MirExprKind::Cast {
+                        expr: Box::new(lo_m),
+                        to: "uint64_t".into(),
+                    },
+                };
+                let hi64 = MirExpr {
+                    ty: "uint64_t".into(),
+                    kind: MirExprKind::Cast {
+                        expr: Box::new(hi_m),
+                        to: "uint64_t".into(),
+                    },
+                };
+                if matches!(bt, Type::Str) {
+                    return MirExpr {
+                        ty: "hapl_String".into(),
+                        kind: MirExprKind::CallFn {
+                            name: "hapl_str_slice".into(),
+                            args: vec![
+                                MirCallArg {
+                                    inout: false,
+                                    expr: b,
+                                },
+                                MirCallArg {
+                                    inout: false,
+                                    expr: lo64,
+                                },
+                                MirCallArg {
+                                    inout: false,
+                                    expr: hi64,
+                                },
+                            ],
+                        },
+                    };
+                }
+                let elem_ty = match &bt {
+                    Type::Slice(e2) | Type::Array(e2, _) => (**e2).clone(),
+                    Type::Nominal(_, a) if !a.is_empty() => a[0].clone(),
+                    _ => Type::Error,
+                };
+                let mut subst2 = self.subst_now();
+                let elem_c = self.mt(&elem_ty, &mut subst2);
+                let lo64_for_len = lo64.clone();
+                let ptr_expr = match &bt {
+                    Type::Array(_, _) => MirExpr {
+                        ty: format!("{elem_c}*"),
+                        kind: MirExprKind::Cast {
+                            expr: Box::new(MirExpr {
+                                ty: format!("{elem_c}*"),
+                                kind: MirExprKind::RawBinOp {
+                                    op: "+".into(),
+                                    left: Box::new(MirExpr {
+                                        ty: format!("{elem_c}*"),
+                                        kind: MirExprKind::Member {
+                                            base: Box::new(b.clone()),
+                                            field: "elems".into(),
+                                        },
+                                    }),
+                                    right: Box::new(lo64),
+                                },
+                            }),
+                            to: format!("{elem_c}*"),
+                        },
+                    },
+                    _ => MirExpr {
+                        ty: format!("{elem_c}*"),
+                        kind: MirExprKind::Cast {
+                            expr: Box::new(MirExpr {
+                                ty: format!("{elem_c}*"),
+                                kind: MirExprKind::RawBinOp {
+                                    op: "+".into(),
+                                    left: Box::new(MirExpr {
+                                        ty: format!("{elem_c}*"),
+                                        kind: MirExprKind::Member {
+                                            base: Box::new(b.clone()),
+                                            field: "ptr".into(),
+                                        },
+                                    }),
+                                    right: Box::new(lo64),
+                                },
+                            }),
+                            to: format!("{elem_c}*"),
+                        },
+                    },
+                };
+                let len_expr = MirExpr {
+                    ty: "uint64_t".into(),
+                    kind: MirExprKind::CheckedBinOp {
+                        op: "-".into(),
+                        helper: "hapl_sub_u64".into(),
+                        left: Box::new(hi64),
+                        right: Box::new(lo64_for_len),
+                    },
+                };
+                MirExpr {
+                    ty: ty_c.clone(),
+                    kind: MirExprKind::StructInit {
+                        c_name: ty_c,
+                        fields: vec![("ptr".to_string(), ptr_expr), ("len".to_string(), len_expr)],
                     },
                 }
             }
@@ -2810,7 +2961,7 @@ impl<'a> Lowerer<'a> {
                                 },
                             },
                             _ => {
-                                let helper = format!("hapl_neg_{}", int_suffix(&vc));
+                                let helper = format!("hapl_sub_{}", int_suffix(&vc));
                                 let zero = MirExpr {
                                     ty: vc.clone(),
                                     kind: MirExprKind::IntLit("0".into()),
@@ -2842,13 +2993,13 @@ impl<'a> Lowerer<'a> {
                 self.binop_expr(*op, l, r, e, left, right)
             }
             ExprKind::Comptime(inner) => self.lower_value_expr(inner),
+            ExprKind::Lambda { .. } => self.lambda_closure_expr(e),
             ExprKind::Try(_)
             | ExprKind::Match { .. }
             | ExprKind::If { .. }
             | ExprKind::Block(_)
             | ExprKind::Region(_)
             | ExprKind::Unsafe(_)
-            | ExprKind::Lambda { .. }
             | ExprKind::While { .. }
             | ExprKind::For { .. } => {
                 self.unsupported("this expression form is only supported in statement/tail position in the v1 backend", e.span);
@@ -3417,6 +3568,74 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    fn convert_to_slice(&mut self, v: MirExpr, expected_c: &str) -> MirExpr {
+        let is_slice = matches!(
+            self.typedefs.get(expected_c),
+            Some(MirTypeKind::Slice { .. })
+        );
+        let is_array = matches!(self.typedefs.get(&v.ty), Some(MirTypeKind::ArrayDef { .. }));
+        if !is_slice || !is_array {
+            return v;
+        }
+        let len_n = match self.typedefs.get(&v.ty) {
+            Some(MirTypeKind::ArrayDef { len, .. }) => *len,
+            _ => 0,
+        };
+        MirExpr {
+            ty: expected_c.to_string(),
+            kind: MirExprKind::StructInit {
+                c_name: expected_c.to_string(),
+                fields: vec![
+                    (
+                        "ptr".to_string(),
+                        MirExpr {
+                            ty: v.ty.clone(),
+                            kind: MirExprKind::Member {
+                                base: Box::new(v),
+                                field: "elems".into(),
+                            },
+                        },
+                    ),
+                    (
+                        "len".to_string(),
+                        MirExpr {
+                            ty: "size_t".into(),
+                            kind: MirExprKind::IntLit(len_n.to_string()),
+                        },
+                    ),
+                ],
+            },
+        }
+    }
+
+    fn convert_call_args(
+        &mut self,
+        margs: Vec<MirCallArg>,
+        param_tys: &[String],
+        span: Span,
+    ) -> Vec<MirCallArg> {
+        margs
+            .into_iter()
+            .zip(param_tys.iter())
+            .map(|(mut a, pty)| {
+                if !a.inout {
+                    a.expr = self.convert_to_slice(a.expr, pty);
+                } else if matches!(self.typedefs.get(pty), Some(MirTypeKind::Slice { .. }))
+                    && matches!(
+                        self.typedefs.get(&a.expr.ty),
+                        Some(MirTypeKind::ArrayDef { .. })
+                    )
+                {
+                    self.unsupported(
+                        "inout array-to-slice conversion is not supported by the v1 backend",
+                        span,
+                    );
+                }
+                a
+            })
+            .collect()
+    }
+
     fn lower_call(&mut self, e: &Expr, callee: &Expr, args: &[CallArg]) -> MirExpr {
         let ty_c = self.expr_ty_c(e);
         // Type.make(x)
@@ -3568,6 +3787,46 @@ impl<'a> Lowerer<'a> {
                 }
                 _ => {}
             }
+            // Extern signature adaptation: hapl_str_from_bytes(slice) -> (ptr, len)
+            if let Some(decl) = self.decls_by_name.get(fsym).cloned() {
+                if let DeclRhs::Extern { symbol, .. } = &decl.rhs {
+                    if symbol == "hapl_str_from_bytes" && args.len() == 1 {
+                        if let Some(a0) = args.first() {
+                            let slice_m = self.lower_value_expr(&a0.expr);
+                            let ptr_m = MirExpr {
+                                ty: "uint8_t*".into(),
+                                kind: MirExprKind::Member {
+                                    base: Box::new(slice_m.clone()),
+                                    field: "ptr".into(),
+                                },
+                            };
+                            let len_m = MirExpr {
+                                ty: "size_t".into(),
+                                kind: MirExprKind::Member {
+                                    base: Box::new(slice_m),
+                                    field: "len".into(),
+                                },
+                            };
+                            return MirExpr {
+                                ty: "hapl_String".into(),
+                                kind: MirExprKind::CallFn {
+                                    name: "hapl_str_from_bytes".into(),
+                                    args: vec![
+                                        MirCallArg {
+                                            inout: false,
+                                            expr: ptr_m,
+                                        },
+                                        MirCallArg {
+                                            inout: false,
+                                            expr: len_m,
+                                        },
+                                    ],
+                                },
+                            };
+                        }
+                    }
+                }
+            }
             // local function variable?
             if let Some(sv) = self.lookup_scope(*fsym) {
                 let callee_m = self.access_expr(sv);
@@ -3600,6 +3859,12 @@ impl<'a> Lowerer<'a> {
                         &gps.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
                     );
                     let cname = self.instantiate_generic(*fsym, &subst, &fty);
+                    let param_tys = self
+                        .fn_sigs
+                        .get(&cname)
+                        .map(|(ps, _)| ps.clone())
+                        .unwrap_or_default();
+                    let margs = self.convert_call_args(margs, &param_tys, e.span);
                     return MirExpr {
                         ty: ty_c,
                         kind: MirExprKind::CallFn {
@@ -3620,6 +3885,12 @@ impl<'a> Lowerer<'a> {
                 } else {
                     cname
                 };
+                let param_tys = self
+                    .fn_sigs
+                    .get(&cname)
+                    .map(|(ps, _)| ps.clone())
+                    .unwrap_or_default();
+                let margs = self.convert_call_args(margs, &param_tys, e.span);
                 return MirExpr {
                     ty: ty_c,
                     kind: MirExprKind::CallFn {
@@ -3821,6 +4092,46 @@ impl<'a> Lowerer<'a> {
                     kind: MirExprKind::ToCString { expr: Box::new(b) },
                 });
             }
+            "to_bytes" if matches!(bt, Type::Str) => {
+                let b = self.lower_value_expr(base);
+                let slice_ty = Type::Slice(Box::new(Type::Int(IntKind::U8)));
+                let mut subst = self.subst_now();
+                let slice_c = self.mt(&slice_ty, &mut subst);
+                return Some(MirExpr {
+                    ty: slice_c.clone(),
+                    kind: MirExprKind::StructInit {
+                        c_name: slice_c,
+                        fields: vec![
+                            (
+                                "ptr".to_string(),
+                                MirExpr {
+                                    ty: "uint8_t*".into(),
+                                    kind: MirExprKind::Cast {
+                                        expr: Box::new(MirExpr {
+                                            ty: "char*".into(),
+                                            kind: MirExprKind::Member {
+                                                base: Box::new(b.clone()),
+                                                field: "ptr".into(),
+                                            },
+                                        }),
+                                        to: "uint8_t*".into(),
+                                    },
+                                },
+                            ),
+                            (
+                                "len".to_string(),
+                                MirExpr {
+                                    ty: "size_t".into(),
+                                    kind: MirExprKind::Member {
+                                        base: Box::new(b),
+                                        field: "len".into(),
+                                    },
+                                },
+                            ),
+                        ],
+                    },
+                });
+            }
             "get" => {
                 self.unsupported(
                     "slice/vec `.get()` is not supported by the v1 backend (use checked indexing)",
@@ -3932,19 +4243,30 @@ impl<'a> Lowerer<'a> {
     // ---------- closures ----------
 
     fn lower_closure_to_var(&mut self, e: &Expr, var_name: &str) -> Vec<MirStmt> {
-        let ExprKind::Lambda { params, body, ret } = &e.kind else {
-            return Vec::new();
+        let v = self.lambda_closure_expr(e);
+        vec![MirStmt::Let {
+            name: var_name.to_string(),
+            ty: v.ty.clone(),
+            init: Some(v),
+        }]
+    }
+
+    /// Lower a lambda expression to a closure value usable in any
+    /// expression position. Captured environments are heap-allocated
+    /// (arena) via AllocCopy so escaping closures remain valid.
+    fn lambda_closure_expr(&mut self, e: &Expr) -> MirExpr {
+        let ExprKind::Lambda { params, .. } = &e.kind else {
+            return MirExpr {
+                ty: "int64_t".into(),
+                kind: MirExprKind::ZeroInit,
+            };
         };
-        let _ = ret;
-        // free variables: idents used in body not bound inside (by name walk
-        // with a bound-name set), resolved to outer scope places
         let mut bound: HashSet<Symbol> = HashSet::new();
         for p in params {
             bound.insert(p.name);
         }
         let mut free: Vec<Symbol> = Vec::new();
         collect_free_names(e, &mut bound.clone(), &mut free, self.interner);
-        // captures with places from current scope
         let mut captures: Vec<(Symbol, Type, Place)> = Vec::new();
         for sym in &free {
             if let Some(sv) = self.lookup_scope(*sym) {
@@ -3953,7 +4275,6 @@ impl<'a> Lowerer<'a> {
                 captures.push((*sym, ty, place));
             }
         }
-        // env struct + temps (stmt context)
         let lambda_ty = self.expr_types.get(&e.id).cloned().unwrap_or(Type::Error);
         let (param_tys, ret_ty) = match &lambda_ty {
             Type::Fn(ps, r) => (ps.clone(), (**r).clone()),
@@ -3978,7 +4299,6 @@ impl<'a> Lowerer<'a> {
                 },
             );
         }
-        // queue the lambda fn body
         let fn_name = format!("hapl__lambda_{}", self.counter);
         self.counter += 1;
         let bounds = self
@@ -3993,7 +4313,6 @@ impl<'a> Lowerer<'a> {
             subst: subst.clone(),
             bounds,
         });
-        let mut stmts: Vec<MirStmt> = Vec::new();
         let env_expr: Option<MirExpr> = if captures.is_empty() {
             None
         } else {
@@ -4011,43 +4330,33 @@ impl<'a> Lowerer<'a> {
                 self.typedefs
                     .insert(env_name.clone(), MirTypeKind::Struct { fields });
             }
-            let env_var = self.fresh("t_env_");
-            stmts.push(MirStmt::Let {
-                name: env_var.clone(),
-                ty: env_name.clone(),
-                init: Some(MirExpr {
-                    ty: env_name.clone(),
-                    kind: MirExprKind::StructInit {
-                        c_name: env_name,
-                        fields: inits,
-                    },
-                }),
-            });
             Some(MirExpr {
                 ty: "void*".to_string(),
                 kind: MirExprKind::Cast {
                     expr: Box::new(MirExpr {
-                        ty: env_var.clone(),
-                        kind: MirExprKind::Var(env_var),
+                        ty: env_name.clone(),
+                        kind: MirExprKind::AllocCopy {
+                            expr: Box::new(MirExpr {
+                                ty: env_name.clone(),
+                                kind: MirExprKind::StructInit {
+                                    c_name: env_name,
+                                    fields: inits,
+                                },
+                            }),
+                        },
                     }),
                     to: "void*".into(),
                 },
             })
         };
-        stmts.push(MirStmt::Let {
-            name: var_name.to_string(),
+        MirExpr {
             ty: closure_ty.clone(),
-            init: Some(MirExpr {
-                ty: closure_ty.clone(),
-                kind: MirExprKind::ClosureInit {
-                    fn_name: fn_name.clone(),
-                    closure_ty,
-                    env: env_expr.map(Box::new),
-                },
-            }),
-        });
-        let _ = body;
-        stmts
+            kind: MirExprKind::ClosureInit {
+                fn_name,
+                closure_ty,
+                env: env_expr.map(Box::new),
+            },
+        }
     }
 
     fn access_from_place(&mut self, place: Place, ty: &Type) -> MirExpr {

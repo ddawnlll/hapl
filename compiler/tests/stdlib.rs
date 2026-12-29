@@ -1,0 +1,350 @@
+//! Standard-library end-to-end tests: HAPL programs importing std/*
+//! modules, compiled through the multi-module loader to native code.
+
+use haplc::cgen::{emit_program, RUNTIME_C, RUNTIME_H};
+use haplc::check::{special_symbols, typecheck};
+use haplc::contracts::analyze_contracts_full;
+use haplc::diagnostic::Diagnostic;
+use haplc::hlir::lower_to_hlir;
+use haplc::loader::{find_std_root, load_program};
+use haplc::memory::analyze_memory;
+use haplc::mlir::{lower_program, MirProgram};
+use haplc::resolve::resolve;
+use haplc::span::SourceMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+fn cc_available() -> bool {
+    Command::new("cc")
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+fn temp_dir(tag: &str) -> PathBuf {
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("hapl_std_{}_{}_{}", std::process::id(), tag, n));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn std_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("std")
+}
+
+fn pipeline_mir(entry: &Path) -> (MirProgram, Vec<Diagnostic>) {
+    let mut sources = SourceMap::new();
+    let (program, mut interner, load_diags) = load_program(entry, &mut sources, Some(&std_root()));
+    assert!(
+        load_diags.iter().all(|d| !d.has_error()),
+        "load: {:?}",
+        load_diags
+            .iter()
+            .map(|d| (d.code, d.message.clone()))
+            .collect::<Vec<_>>()
+    );
+    let mut diags = load_diags;
+    diags.extend(resolve(&program, &mut interner));
+    assert!(
+        diags.iter().all(|d| !d.has_error()),
+        "resolve: {:?}",
+        diags.iter().map(|d| d.code).collect::<Vec<_>>()
+    );
+    let specials = special_symbols(&mut interner);
+    let checked = typecheck(&program, &interner, &specials);
+    assert!(
+        checked.diagnostics.iter().all(|d| !d.has_error()),
+        "types: {:?}",
+        checked
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.message.clone()))
+            .collect::<Vec<_>>()
+    );
+    let (contract_diags, sites) = analyze_contracts_full(&program, &interner);
+    assert!(
+        contract_diags.iter().all(|d| !d.has_error()),
+        "contracts: {:?}",
+        contract_diags.iter().map(|d| d.code).collect::<Vec<_>>()
+    );
+    let typed = lower_to_hlir(&program, checked.expr_types.clone());
+    let memory = analyze_memory(&typed, &interner, &checked.defs);
+    assert!(
+        memory.diagnostics.iter().all(|d| !d.has_error()),
+        "memory: {:?}",
+        memory
+            .diagnostics
+            .iter()
+            .map(|d| d.code)
+            .collect::<Vec<_>>()
+    );
+    let (mir, mlir_diags) =
+        lower_program(&typed, &interner, &checked.defs, &checked.values, &sites);
+    assert!(
+        mlir_diags.iter().all(|d| !d.has_error()),
+        "mlir: {:?}",
+        mlir_diags
+            .iter()
+            .map(|d| (d.code, d.message.clone()))
+            .collect::<Vec<_>>()
+    );
+    (mir.expect("MLIR"), diags)
+}
+
+fn compile_run(src: &str, args: &[&str], envs: &[(&str, &str)]) -> (bool, String, String) {
+    if !cc_available() {
+        return (true, String::new(), "cc unavailable".into());
+    }
+    let dir = temp_dir("run");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(&src_path, src).unwrap();
+    let (mir, _) = pipeline_mir(&src_path);
+    let out = emit_program(&mir, "prog");
+    std::fs::write(dir.join("prog.h"), &out.header).unwrap();
+    std::fs::write(dir.join("prog.c"), &out.source).unwrap();
+    std::fs::write(dir.join("hapl_runtime.h"), RUNTIME_H).unwrap();
+    std::fs::write(dir.join("hapl_runtime.c"), RUNTIME_C).unwrap();
+    let exe = dir.join("prog");
+    let comp = Command::new("cc")
+        .arg("-std=c17")
+        .arg("-O2")
+        .arg("-Wall")
+        .arg("-Wextra")
+        .arg("-Werror")
+        .arg("-Wpedantic")
+        .arg("-o")
+        .arg(&exe)
+        .arg(dir.join("prog.c"))
+        .arg(dir.join("hapl_runtime.c"))
+        .output()
+        .expect("cc");
+    assert!(
+        comp.status.success(),
+        "cc failed:\n{}",
+        String::from_utf8_lossy(&comp.stderr)
+    );
+    let mut cmd = Command::new(&exe);
+    cmd.args(args);
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    let run = cmd.output().expect("run");
+    (
+        run.status.success(),
+        String::from_utf8_lossy(&run.stdout).to_string(),
+        String::from_utf8_lossy(&run.stderr).to_string(),
+    )
+}
+
+#[test]
+fn stdlib_text_math_collections_result() {
+    let src = r#"
+from "std/io" use println, trim, starts_with, contains_str, count_words_in_text
+from "std/math" use gcd_i64, pow_i64, clamp_i64
+from "std/collections" use slice_sum_i64
+from "std/result" use unwrap_or, map_result
+pub abstraction main of lambda() -> Int32 {
+    println(trim("  hello world  "))
+    println(starts_with("hello", "he"))
+    println(contains_str("hello world", "wor"))
+    println(count_words_in_text("a b  c"))
+    println(gcd_i64(48, 36))
+    println(pow_i64(2, 10))
+    println(clamp_i64(42, 0, 10))
+    println(slice_sum_i64([1, 2, 3, 36]))
+    bind r: Result[Int64, String] = Ok(40)
+    println(unwrap_or(map_result(r, lambda(x: Int64) -> Int64: x + 2), 0 - 1))
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(src, &[], &[]);
+    assert!(ok, "stderr: {err}");
+    assert_eq!(out, "hello world\ntrue\ntrue\n3\n12\n1024\n10\n42\n42\n");
+}
+
+#[test]
+fn fs_roundtrip_and_missing_file() {
+    let src = r#"
+from "std/io" use println
+from "std/fs" use read_file, write_file, exists
+from "std/core" use IoError
+pub abstraction main of lambda() -> Int32 {
+    bind path: String = "placeholder"
+    match write_file(path, "hello\n42") {
+        Ok(_) => println(exists(path)),
+        Err(_) => println("write-failed"),
+    }
+    match read_file(path) {
+        Ok(content) => println(content),
+        Err(_) => println("read-failed"),
+    }
+    match read_file(path + ".missing") {
+        Ok(_) => println("unexpected-ok"),
+        Err(IoError.NotFound(_)) => println("notfound"),
+        Err(_) => println("other-error"),
+    }
+    0
+}
+"#;
+    let dir = temp_dir("fs");
+    let target = dir.join("data.txt");
+    let src2 = src.replace("\"placeholder\"", &format!("\"{}\"", target.display()));
+    let (ok, out, err) = compile_run(&src2, &[], &[]);
+    assert!(ok, "stderr: {err}");
+    assert_eq!(out, "true\nhello\n42\nnotfound\n");
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "hello\n42");
+}
+
+#[test]
+fn env_args_and_get_env() {
+    let src = r#"
+from "std/io" use println
+from "std/env" use args, get_env_or
+pub abstraction main of lambda() -> Int32 {
+    bind argv: Vec[String] = args()
+    println(argv.length)
+    println(argv[1])
+    println(get_env_or("HAPL_STD_TEST", "fallback"))
+    println(get_env_or("HAPL_STD_MISSING_XYZ", "fallback"))
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(src, &["hello-arg"], &[("HAPL_STD_TEST", "from-env")]);
+    assert!(ok, "stderr: {err}");
+    assert_eq!(out, "2\nhello-arg\nfrom-env\nfallback\n");
+}
+
+#[test]
+fn time_monotonic_basics() {
+    let src = r#"
+from "std/io" use println
+from "std/time" use now_ns, elapsed_ms
+pub abstraction main of lambda() -> Int32 {
+    bind t0: Int64 = now_ns()
+    println(t0 >= 0)
+    println(elapsed_ms(t0) >= 0)
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(src, &[], &[]);
+    assert!(ok, "stderr: {err}");
+    assert_eq!(out, "true\ntrue\n");
+}
+
+#[test]
+fn collections_slice_range_and_max() {
+    let src = r#"
+from "std/io" use println
+from "std/collections" use slice_max_i64, slice_min_i64, slice_contains_i64, slice_index_of_i64
+from "std/core" use EmptyError
+pub abstraction main of lambda() -> Int32 {
+    bind xs: [Int64] = [3, 9, 4][0..2]
+    match slice_max_i64(xs) {
+        Ok(v) => println(v),
+        Err(EmptyError.Empty) => println(0 - 1),
+    }
+    match slice_min_i64(xs) {
+        Ok(v) => println(v),
+        Err(_) => println(0 - 2),
+    }
+    println(slice_contains_i64(xs, 9))
+    println(slice_contains_i64(xs, 4))
+    match slice_index_of_i64(xs, 9) {
+        Some(i) => println(i),
+        None => println(0 - 3),
+    }
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(src, &[], &[]);
+    assert!(ok, "stderr: {err}");
+    // xs = [3,9] (range 0..2): max 9, min 3, contains 9 true, contains 4 false, index 1
+    assert_eq!(out, "9\n3\ntrue\nfalse\n1\n");
+}
+
+#[test]
+fn io_utf8_validation() {
+    let src = r#"
+from "std/io" use println, decode_utf8, is_valid_utf8
+pub abstraction main of lambda() -> Int32 {
+    println(is_valid_utf8([104, 105]))
+    println(is_valid_utf8([255, 254]))
+    match decode_utf8([104, 105]) {
+        Ok(s) => println(s),
+        Err(_) => println("bad"),
+    }
+    match decode_utf8([237, 160, 128]) {
+        Ok(_) => println("surrogate-accepted"),
+        Err(_) => println("surrogate-rejected"),
+    }
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(src, &[], &[]);
+    assert!(ok, "stderr: {err}");
+    assert_eq!(out, "true\nfalse\nhi\nsurrogate-rejected\n");
+}
+
+#[test]
+fn loader_missing_import_is_diagnostic() {
+    let dir = temp_dir("load");
+    let entry = dir.join("main.hapl");
+    std::fs::write(
+        &entry,
+        "from \"nope\" use thing\npub abstraction main of lambda() -> Int32 { 0 }\n",
+    )
+    .unwrap();
+    let mut sources = SourceMap::new();
+    let (_prog, _interner, diags) = load_program(&entry, &mut sources, Some(&std_root()));
+    assert!(
+        diags.iter().any(|d| d.code == "HAPL_IO_IMPORT_NOT_FOUND"),
+        "{:?}",
+        diags.iter().map(|d| d.code).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn find_std_root_locates_checked_in_std() {
+    let root = find_std_root(Some(&std_root())).expect("explicit root");
+    assert!(root.join("io.hapl").exists());
+    assert!(root.join("fs.hapl").exists());
+    assert!(root.join("core.hapl").exists());
+}
+
+#[test]
+fn driver_build_finds_std_from_any_cwd() {
+    if !cc_available() {
+        return;
+    }
+    let bin = env!("CARGO_BIN_EXE_haplc");
+    let dir = temp_dir("driverstd");
+    let src_path = dir.join("p.hapl");
+    std::fs::write(
+        &src_path,
+        "from \"std/io\" use println\npub abstraction main of lambda() -> Int32 { println(\"via std\")\n 0 }\n",
+    )
+    .unwrap();
+    let exe = dir.join("p_exe");
+    let out = Command::new(bin)
+        .arg("build")
+        .arg(&src_path)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("run haplc build");
+    assert!(
+        out.status.success(),
+        "{} {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let run = Command::new(&exe).output().expect("run");
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "via std\n");
+}

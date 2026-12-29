@@ -20,6 +20,7 @@ pub mod diagnostic;
 pub mod hlir;
 pub mod interner;
 pub mod lexer;
+pub mod loader;
 pub mod memory;
 pub mod mlir;
 pub mod parser;

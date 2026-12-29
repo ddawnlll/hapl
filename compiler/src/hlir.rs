@@ -256,6 +256,11 @@ fn rewrite_expr(e: &mut Expr, next: &mut u32) {
             rewrite_expr(base, next);
             rewrite_expr(index, next);
         }
+        ExprKind::SliceRange { base, lo, hi } => {
+            rewrite_expr(base, next);
+            rewrite_expr(lo, next);
+            rewrite_expr(hi, next);
+        }
         ExprKind::Member { base, .. } => rewrite_expr(base, next),
         ExprKind::With { base, fields } => {
             rewrite_expr(base, next);

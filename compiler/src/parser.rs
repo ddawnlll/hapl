@@ -13,6 +13,8 @@ use crate::span::{FileId, Span};
 pub struct ParseOutput {
     pub program: Program,
     pub diagnostics: Vec<Diagnostic>,
+    /// Next free ExprId after this parse (for multi-file id offsets).
+    pub id_end: u32,
 }
 
 pub struct Parser<'a> {
@@ -28,12 +30,21 @@ type PResult<T> = Option<T>;
 
 impl<'a> Parser<'a> {
     pub fn new(tokens: Vec<Token>, interner: &'a mut Interner, file: FileId) -> Self {
+        Parser::with_id_seed(tokens, interner, file, 0)
+    }
+
+    pub fn with_id_seed(
+        tokens: Vec<Token>,
+        interner: &'a mut Interner,
+        file: FileId,
+        id_seed: u32,
+    ) -> Self {
         Parser {
             tokens,
             pos: 0,
             interner,
             file,
-            next_id: 0,
+            next_id: id_seed,
             diagnostics: Vec::new(),
         }
     }
@@ -200,6 +211,7 @@ impl<'a> Parser<'a> {
         ParseOutput {
             program: Program { items },
             diagnostics: std::mem::take(&mut self.diagnostics),
+            id_end: self.next_id,
         }
     }
 
@@ -1233,6 +1245,24 @@ impl<'a> Parser<'a> {
                 TokenKind::LBracket => {
                     self.bump();
                     let idx = self.parse_expr()?;
+                    if self.eat(&TokenKind::DotDot) {
+                        let hi = self.parse_expr()?;
+                        let rb = self.expect(&TokenKind::RBracket, "']' after slice range")?;
+                        let span = Span {
+                            file: expr.span.file,
+                            start: expr.span.start,
+                            end: rb.span.end,
+                        };
+                        expr = self.mk_expr(
+                            span,
+                            ExprKind::SliceRange {
+                                base: Box::new(expr),
+                                lo: Box::new(idx),
+                                hi: Box::new(hi),
+                            },
+                        );
+                        continue;
+                    }
                     let rb = self.expect(&TokenKind::RBracket, "']' after index")?;
                     let span = Span {
                         file: expr.span.file,
@@ -2017,4 +2047,19 @@ pub fn lex_and_parse(text: &str, file: FileId) -> (ParseOutput, Interner, Vec<Di
     let mut parser = Parser::new(lexed.tokens, &mut interner, file);
     let out = parser.parse_program();
     (out, interner, lex_diags)
+}
+
+/// Like [`lex_and_parse`] but with a caller-owned interner (multi-module
+/// loading shares one interner across files so symbols unify).
+pub fn lex_and_parse_with(
+    text: &str,
+    file: FileId,
+    interner: &mut Interner,
+    id_seed: u32,
+) -> (ParseOutput, Vec<Diagnostic>) {
+    let lexed = Lexer::new(text, file, 0, interner).tokenize();
+    let lex_diags = lexed.diagnostics;
+    let mut parser = Parser::with_id_seed(lexed.tokens, interner, file, id_seed);
+    let out = parser.parse_program();
+    (out, lex_diags)
 }

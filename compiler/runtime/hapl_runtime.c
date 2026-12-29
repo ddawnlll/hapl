@@ -271,6 +271,11 @@ HAPL_NARROW_UNSIGNED(u32, uint32_t, UINT32_MAX)
 HAPL_NARROW_UNSIGNED(u16, uint16_t, UINT16_MAX)
 HAPL_NARROW_UNSIGNED(u8, uint8_t, UINT8_MAX)
 
+int64_t hapl_neg_i64(int64_t a) { return hapl_sub_i64(0, a); }
+int32_t hapl_neg_i32(int32_t a) { return hapl_check_range_i32(hapl_sub_i64(0, (int64_t)a)); }
+int16_t hapl_neg_i16(int16_t a) { return hapl_check_range_i16(hapl_sub_i64(0, (int64_t)a)); }
+int8_t hapl_neg_i8(int8_t a) { return hapl_check_range_i8(hapl_sub_i64(0, (int64_t)a)); }
+
 int32_t hapl_add_i32(int32_t a, int32_t b) { return hapl_check_range_i32(hapl_add_i64((int64_t)a, (int64_t)b)); }
 int32_t hapl_sub_i32(int32_t a, int32_t b) { return hapl_check_range_i32(hapl_sub_i64((int64_t)a, (int64_t)b)); }
 int32_t hapl_mul_i32(int32_t a, int32_t b) { return hapl_check_range_i32(hapl_mul_i64((int64_t)a, (int64_t)b)); }
@@ -559,4 +564,150 @@ hapl_VecStr hapl_runtime_args(int argc, char **argv) {
         out.ptr[i] = hapl_str_from_cstr(argv[i]);
     }
     return out;
+}
+
+
+/* ---------- filesystem / env / time (hosted implementations) ---------- */
+
+#ifndef HAPL_FREESTANDING
+#include <time.h>
+#include <unistd.h>
+#endif
+
+hapl_RawBuffer hapl_fs_read_file(const char *path) {
+    hapl_RawBuffer out;
+    out.ptr = NULL;
+    out.len = 0;
+    out.err = 3;
+#ifndef HAPL_FREESTANDING
+    {
+        FILE *f = fopen(path, "rb");
+        unsigned char *buf = NULL;
+        size_t len = 0;
+        size_t cap = 0;
+        if (f == NULL) {
+            out.err = 1;
+            return out;
+        }
+        for (;;) {
+            unsigned char chunk[8192];
+            size_t n = fread(chunk, 1u, sizeof(chunk), f);
+            if (n == 0) {
+                if (ferror(f)) {
+                    fclose(f);
+                    out.err = 3;
+                    return out;
+                }
+                break;
+            }
+            if (len + n > cap) {
+                size_t ncap = (len + n) * 2u + 8192u;
+                unsigned char *nbuf = (unsigned char *)hapl_alloc(ncap, 1u);
+                if (len > 0) {
+                    memcpy(nbuf, buf, len);
+                }
+                buf = nbuf;
+                cap = ncap;
+            }
+            memcpy(buf + len, chunk, n);
+            len += n;
+        }
+        fclose(f);
+        out.ptr = buf;
+        out.len = len;
+        out.err = 0;
+        return out;
+    }
+#else
+    (void)path;
+    hapl_fail("hapl_fs_read_file requires a hosted runtime");
+    return out;
+#endif
+}
+
+int32_t hapl_fs_write_file(const char *path, const uint8_t *data, uint64_t len) {
+#ifndef HAPL_FREESTANDING
+    FILE *f = fopen(path, "wb");
+    if (f == NULL) {
+        return 3;
+    }
+    if (len > 0 && fwrite(data, 1u, (size_t)len, f) != (size_t)len) {
+        fclose(f);
+        return 3;
+    }
+    if (fclose(f) != 0) {
+        return 3;
+    }
+    return 0;
+#else
+    (void)path;
+    (void)data;
+    (void)len;
+    hapl_fail("hapl_fs_write_file requires a hosted runtime");
+    return 3;
+#endif
+}
+
+bool hapl_fs_exists(const char *path) {
+#ifndef HAPL_FREESTANDING
+    return access(path, F_OK) == 0;
+#else
+    (void)path;
+    hapl_fail("hapl_fs_exists requires a hosted runtime");
+    return false;
+#endif
+}
+
+hapl_EnvResult hapl_getenv2(const char *name) {
+    hapl_EnvResult out;
+    out.found = false;
+    out.value = hapl_str_borrow("", 0u);
+#ifndef HAPL_FREESTANDING
+    {
+        const char *v = getenv(name);
+        if (v != NULL) {
+            out.found = true;
+            out.value = hapl_str_from_cstr(v);
+        }
+        return out;
+    }
+#else
+    (void)name;
+    hapl_fail("hapl_getenv2 requires a hosted runtime");
+    return out;
+#endif
+}
+
+hapl_String hapl_str_from_bytes(const uint8_t *ptr, uint64_t len_) {
+    size_t len = (size_t)len_;
+    hapl_String s;
+    char *buf = (char *)hapl_alloc(len + 1u, 1u);
+    if (len > 0) {
+        memcpy(buf, ptr, len);
+    }
+    buf[len] = '\0';
+    s.ptr = buf;
+    s.len = len;
+    s.cap = len + 1u;
+    return s;
+}
+
+hapl_String hapl_str_slice(hapl_String s, uint64_t lo, uint64_t hi) {
+    if (lo > hi || hi > (uint64_t)s.len) {
+        hapl_fail("string slice bounds out of range");
+    }
+    return hapl_str_copy_n(s.ptr + (size_t)lo, (size_t)(hi - lo));
+}
+
+int64_t hapl_time_now_ns(void) {
+#ifndef HAPL_FREESTANDING
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        hapl_fail("clock_gettime failed");
+    }
+    return (int64_t)ts.tv_sec * 1000000000LL + (int64_t)ts.tv_nsec;
+#else
+    hapl_fail("hapl_time_now_ns requires a hosted runtime");
+    return 0;
+#endif
 }

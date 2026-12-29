@@ -674,6 +674,11 @@ impl<'a> Walker<'a> {
                 self.walk_expr(base, Ctx::Read);
                 self.walk_expr(index, Ctx::Read);
             }
+            ExprKind::SliceRange { base, lo, hi } => {
+                self.walk_expr(base, Ctx::Read);
+                self.walk_expr(lo, Ctx::Read);
+                self.walk_expr(hi, Ctx::Read);
+            }
             ExprKind::Member { base, .. } => {
                 self.walk_expr(base, Ctx::Read);
             }

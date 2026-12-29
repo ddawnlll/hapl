@@ -1,0 +1,25 @@
+# std/core — core error/value types shared across the standard library.
+# Result[T,E] and Optional[T] are compiler-seeded generic enums;
+# these nominal error types are the canonical error payloads.
+
+pub abstraction ValidationError of struct {
+    message: String,
+}
+
+pub abstraction AllocError of enum {
+    OutOfMemory,
+}
+
+pub abstraction EmptyError of enum {
+    Empty,
+}
+
+pub abstraction ContractError of enum {
+    Failed(String),
+}
+
+pub abstraction IoError of enum {
+    NotFound(String),
+    PermissionDenied(String),
+    Other(String),
+}

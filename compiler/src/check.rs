@@ -35,6 +35,7 @@ pub struct Specials {
     pub optional: Symbol,
     pub ordering: Symbol,
     pub validation_error: Symbol,
+    pub cstring: Symbol,
     pub t: Symbol,
     pub e: Symbol,
     pub ok: Symbol,
@@ -67,6 +68,7 @@ pub struct Checker<'a> {
     result_def: usize,
     optional_def: usize,
     validation_error_def: usize,
+    cstring_def: usize,
 }
 
 pub struct CheckOutput {
@@ -101,6 +103,7 @@ impl<'a> Checker<'a> {
             result_def: 0,
             optional_def: 0,
             validation_error_def: 0,
+            cstring_def: 0,
         }
     }
 
@@ -307,6 +310,9 @@ impl<'a> Checker<'a> {
             (Type::Slice(a), Type::Slice(b)) | (Type::Inout(a), Type::Inout(b)) => {
                 self.unify_ctx(a, b, span, ctx)
             }
+            (Type::Slice(a), Type::Array(b, _)) | (Type::Array(b, _), Type::Slice(a)) => {
+                self.unify_ctx(a, b, span, ctx)
+            }
             (Type::Array(a, na), Type::Array(b, nb)) => {
                 if let (Some(x), Some(y)) = (na, nb) {
                     if x != y {
@@ -474,6 +480,15 @@ impl<'a> Checker<'a> {
         });
         self.def_by_name
             .insert(sp.validation_error, self.validation_error_def);
+        self.cstring_def = self.defs.len();
+        self.defs.push(NominalDef {
+            name: sp.cstring,
+            params: Vec::new(),
+            kind: NominalKind::Imported,
+            span: dummy_span,
+            defined_here: false,
+        });
+        self.def_by_name.insert(sp.cstring, self.cstring_def);
     }
 
     fn result_type(&self, ok: Type, err: Type) -> Type {
@@ -1248,6 +1263,9 @@ impl<'a> Checker<'a> {
                 Type::Str
             }
             ExprKind::Tuple(elems) => {
+                if elems.is_empty() {
+                    return Type::Void;
+                }
                 let mut ts = Vec::new();
                 let exp_elems: Vec<Option<Type>> = match &expected {
                     Some(Type::Tuple(ts)) if ts.len() == elems.len() => {
@@ -1423,6 +1441,36 @@ impl<'a> Checker<'a> {
                         self.err(
                             "HAPL_TYPE_NOT_INDEXABLE",
                             format!("type {} cannot be indexed", self.type_name(&bt)),
+                            base.span,
+                        );
+                        Type::Error
+                    }
+                }
+            }
+            ExprKind::SliceRange { base, lo, hi } => {
+                let bt_raw = self.check_expr(base, None);
+                let bt = self.prune(&bt_raw);
+                for bound in [lo, hi] {
+                    let t = self.check_expr(bound, Some(Type::usize_ty()));
+                    self.unify_ctx(
+                        &Type::usize_ty(),
+                        &t,
+                        bound.span,
+                        "slice bound must be UIntSize",
+                    );
+                }
+                match &bt {
+                    Type::Slice(e) => Type::Slice(e.clone()),
+                    Type::Array(e, _) => Type::Slice(e.clone()),
+                    Type::Str => Type::Str,
+                    Type::Nominal(id, a) if self.def_name_is(*id, "Vec") && !a.is_empty() => {
+                        Type::Slice(Box::new(a[0].clone()))
+                    }
+                    Type::Error => Type::Error,
+                    _ => {
+                        self.err(
+                            "HAPL_TYPE_NOT_SLICEABLE",
+                            format!("type {} cannot be sliced", self.type_name(&bt)),
                             base.span,
                         );
                         Type::Error
@@ -1762,6 +1810,16 @@ impl<'a> Checker<'a> {
             }
         }
 
+        // Intrinsic println/print: Display-polymorphic (spec §7 intrinsics).
+        if let ExprKind::Ident(fsym) = &callee.kind {
+            let fname = self.name(*fsym);
+            if fname == "println" || fname == "print" {
+                for a in args {
+                    self.check_expr(&a.expr, None);
+                }
+                return Type::Void;
+            }
+        }
         // Method call dispatch (Member callee on a value)
         if let ExprKind::Member {
             base,
@@ -2009,6 +2067,14 @@ impl<'a> Checker<'a> {
                 self.check_no_args(expr, args, &mname);
                 Some(Type::Str)
             }
+            "to_cstring" if is_str => {
+                self.check_no_args(expr, args, &mname);
+                Some(Type::Nominal(self.cstring_def, Vec::new()))
+            }
+            "to_bytes" if is_str => {
+                self.check_no_args(expr, args, &mname);
+                Some(Type::Slice(Box::new(Type::Int(IntKind::U8))))
+            }
             "get" => {
                 let elem = match &base_pruned {
                     Type::Slice(e) | Type::Array(e, _) => Some((**e).clone()),
@@ -2143,7 +2209,22 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
-            Type::Slice(_) | Type::Array(_, _) | Type::Str => {
+            Type::Slice(elem) => match self.name(name).as_str() {
+                "length" => Type::usize_ty(),
+                "ptr" => Type::Ptr {
+                    mutable: false,
+                    inner: elem.clone(),
+                },
+                _ => {
+                    self.err(
+                        "HAPL_TYPE_UNKNOWN_MEMBER",
+                        format!("slice has no member '{}'", self.name(name)),
+                        name_span,
+                    );
+                    Type::Error
+                }
+            },
+            Type::Array(_, _) | Type::Str => {
                 if self.name(name) == "length" {
                     Type::usize_ty()
                 } else {
@@ -2656,6 +2737,7 @@ pub fn special_symbols(interner: &mut Interner) -> Specials {
         optional: interner.intern("Optional"),
         ordering: interner.intern("Ordering"),
         validation_error: interner.intern("ValidationError"),
+        cstring: interner.intern("CString"),
         t: interner.intern("T"),
         e: interner.intern("E"),
         ok: interner.intern("Ok"),

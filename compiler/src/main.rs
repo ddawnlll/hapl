@@ -9,9 +9,8 @@
 use haplc::cgen::{emit_program, RUNTIME_C, RUNTIME_H};
 use haplc::diagnostic::{render_json_document, Diagnostic, Severity};
 use haplc::mlir::MirProgram;
-use haplc::parser::lex_and_parse;
 use haplc::resolve::resolve;
-use haplc::span::{FileId, SourceFile, SourceMap};
+use haplc::span::SourceMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -66,43 +65,31 @@ fn main() -> ExitCode {
 /// Stages stop at the first stage with errors. Returns diagnostics and,
 /// on success, the MLIR program.
 fn run_pipeline(path: &str, sources: &mut SourceMap) -> (Vec<Diagnostic>, Option<MirProgram>) {
-    let mut diags: Vec<Diagnostic> = Vec::new();
-    let text = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(e) => {
-            let mut d =
-                Diagnostic::error("HAPL_IO_READ_FAILED", format!("cannot read '{path}': {e}"));
-            d.children
-                .push("help: check the path and file permissions".into());
-            diags.push(d);
-            return (diags, None);
-        }
-    };
-    let file_id = sources.add(SourceFile::new(path.to_string(), text.clone()));
-    let (mut out, mut interner, lex_diags) = lex_and_parse(&text, FileId(file_id.0));
-    diags.extend(lex_diags);
-    diags.append(&mut out.diagnostics);
+    let std_root = haplc::loader::find_std_root(None);
+    let (program, mut interner, load_diags) =
+        haplc::loader::load_program(Path::new(path), sources, std_root.as_deref());
+    let mut diags = load_diags;
     if diags.iter().any(Diagnostic::has_error) {
         return (diags, None);
     }
-    diags.extend(resolve(&out.program, &mut interner));
+    diags.extend(resolve(&program, &mut interner));
     if diags.iter().any(Diagnostic::has_error) {
         return (diags, None);
     }
     let specials = haplc::check::special_symbols(&mut interner);
-    let checked = haplc::check::typecheck(&out.program, &interner, &specials);
+    let checked = haplc::check::typecheck(&program, &interner, &specials);
     let type_diags = checked.diagnostics.clone();
     diags.extend(type_diags);
     if diags.iter().any(Diagnostic::has_error) {
         return (diags, None);
     }
-    let (contract_diags, sites) = haplc::contracts::analyze_contracts_full(&out.program, &interner);
+    let (contract_diags, sites) = haplc::contracts::analyze_contracts_full(&program, &interner);
     let contracts_clean = !contract_diags.iter().any(Diagnostic::has_error);
     diags.extend(contract_diags);
     if !contracts_clean {
         return (diags, None);
     }
-    let hlir = haplc::hlir::lower_to_hlir(&out.program, checked.expr_types.clone());
+    let hlir = haplc::hlir::lower_to_hlir(&program, checked.expr_types.clone());
     let memory = haplc::memory::analyze_memory(&hlir, &interner, &checked.defs);
     let memory_clean = !memory.diagnostics.iter().any(Diagnostic::has_error);
     diags.extend(memory.diagnostics);

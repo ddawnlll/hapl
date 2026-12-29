@@ -322,6 +322,11 @@ impl<'a> ContractPass<'a> {
             }
             ExprKind::Unop { expr, .. } => self.tier0_walk(expr, env, kind, ctx, malformed),
             ExprKind::Member { base, .. } => self.tier0_walk(base, env, kind, ctx, malformed),
+            ExprKind::SliceRange { base, lo, hi } => {
+                self.tier0_walk(base, env, kind, ctx, malformed);
+                self.tier0_walk(lo, env, kind, ctx, malformed);
+                self.tier0_walk(hi, env, kind, ctx, malformed);
+            }
             ExprKind::Index { base, index } => {
                 self.tier0_walk(base, env, kind, ctx, malformed);
                 self.tier0_walk(index, env, kind, ctx, malformed);
@@ -931,6 +936,11 @@ impl<'a> ContractPass<'a> {
             ExprKind::Index { base, index } => {
                 self.walk_expr(base, env);
                 self.walk_expr(index, env);
+            }
+            ExprKind::SliceRange { base, lo, hi } => {
+                self.walk_expr(base, env);
+                self.walk_expr(lo, env);
+                self.walk_expr(hi, env);
             }
             ExprKind::Interp(parts) => {
                 for p in parts {

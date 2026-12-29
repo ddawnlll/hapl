@@ -1,78 +1,36 @@
-#d#
-Result type for error handling in HAPL.
+# std/result — combinators for Result/Optional (generic, monomorphised).
 
-The Result type represents computations that may succeed or fail.
-It has two variants:
-- Ok(T): Success with a value of type T
-- Err(E): Error with an error value of type E
+pub abstraction is_ok[T, E] of lambda(r: Result[T, E]) -> Bool {
+    match r {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
 
-Usage:
-  42 |>> Ok                     # Creates Ok(42)
-  "error" |>> Err               # Creates Err("error")
+pub abstraction is_err[T, E] of lambda(r: Result[T, E]) -> Bool {
+    match r {
+        Ok(_) => false,
+        Err(_) => true,
+    }
+}
 
-  match result:
-      | Ok(value) -> process(value)
-      | Err(error) -> handle_error(error)
-#d#
+pub abstraction unwrap_or[T, E] of lambda(r: Result[T, E], fallback: T) -> T {
+    match r {
+        Ok(v) => v,
+        Err(_) => fallback,
+    }
+}
 
-type Result[T, E] = Ok(T) | Err(E)
+pub abstraction unwrap_or_opt[T] of lambda(o: Optional[T], fallback: T) -> T {
+    match o {
+        Some(v) => v,
+        None => fallback,
+    }
+}
 
-#d# Check if result is Ok #d#
-abstraction is_ok of lambda result of Result[T, E] -> Bool:
-    match result:
-        | Ok(_) -> true
-        | Err(_) -> false
-
-#d# Check if result is Err #d#
-abstraction is_err of lambda result of Result[T, E] -> Bool:
-    match result:
-        | Ok(_) -> false
-        | Err(_) -> true
-
-#d# 
-Extract the Ok value, panic on Err.
-Only use when you are certain the result is Ok.
-#d#
-abstraction unwrap of function result of Result[T, E] -> T:
-    | match result:
-        | Ok(value) -> return value
-        | Err(_) -> failwith "called unwrap on Err"
-
-#d# Extract the Ok value or return a default #d#
-abstraction unwrap_or of function result of Result[T, E], default of T -> T:
-    | match result:
-        | Ok(value) -> return value
-        | Err(_) -> return default
-
-#d# 
-Extract the Err value, panic if Ok. 
-Only use when you are certain the result is Err.
-#d#
-abstraction unwrap_err of function result of Result[T, E] -> E:
-    | match result:
-        | Ok(_) -> failwith "called unwrap_err on Ok"
-        | Err(error) -> return error
-
-#d# Map the Ok value with a function #d#
-abstraction map of function result of Result[T, E], f of T -> U -> Result[U, E]:
-    | match result:
-        | Ok(value) -> return f(value) |>> Ok
-        | Err(e) -> return e |>> Err
-
-#d# Map the Err value with a function #d#
-abstraction map_err of function result of Result[T, E], f of E -> F -> Result[T, F]:
-    | match result:
-        | Ok(value) -> return value |>> Ok
-        | Err(e) -> return f(e) |>> Err
-
-#d# Apply a function that returns Result to the Ok value #d#
-abstraction and_then of function result of Result[T, E], f of T -> Result[U, E] -> Result[U, E]:
-    | match result:
-        | Ok(value) -> return f(value)
-        | Err(e) -> return e |>> Err
-
-#d# Return default result if Err #d#
-abstraction or_else of function result of Result[T, E], default of Result[T, E] -> Result[T, E]:
-    | match result:
-        | Ok(value) -> return value |>> Ok
-        | Err(_) -> return default
+pub abstraction map_result[T, E, U] of lambda(r: Result[T, E], f: (T) -> U) -> Result[U, E] {
+    match r {
+        Ok(v) => Ok(f(v)),
+        Err(e) => Err(e),
+    }
+}

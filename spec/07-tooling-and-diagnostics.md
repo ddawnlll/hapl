@@ -27,6 +27,17 @@ Project manifest (`hapl.toml`): name, version, edition, entry module, profiles
 (no registry). Lockfile (`hapl.lock`) records resolved path-dependency revisions
 for reproducibility; vendoring is the v1 distribution story.
 
+## 7.1a Compiler intrinsics (implemented)
+
+A small set of names are intrinsics with compiler-known signatures,
+independent of any single module declaration: `println`/`print`
+(Display-polymorphic: accepts any Display-able argument, rendering via
+`to_string`) and `args` (returns `Vec[String]`). The standard library
+declares typed wrappers for them (`std/io`, `std/env`); the checker and
+backend treat the names consistently whether or not the wrapper is
+imported. Arrays coerce to slices at call/return/bind boundaries
+(`[T; N]` → `[T]`), per §5.6.
+
 ## 7.2 Formatter (canonical, normative rules)
 
 - Indent: 4 spaces. Braces on the declaration line. Max line width 100 (soft:

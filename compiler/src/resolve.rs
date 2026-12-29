@@ -30,6 +30,8 @@ const PRELUDE: &[&str] = &[
     "AllocError",
     "Ordering",
     "EmptyError",
+    "Vec",
+    "CString",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,28 +138,27 @@ impl<'a> Resolver<'a> {
         for item in &program.items {
             match item {
                 Item::Import(imp) => {
+                    // Merged-program semantics (loader v1): an import binding
+                    // and the defining declaration are the same entity, and
+                    // repeated imports of one name are idempotent. Genuine
+                    // conflicts (two definitions) are caught below.
                     for (name, span) in &imp.names {
-                        if let Some(prev) = self.imports.get(name) {
-                            let _ = prev;
-                            self.err(
-                                "HAPL_RESOLVE_DUPLICATE_IMPORT",
-                                format!("duplicate import of '{}'", self.name(*name)),
-                                *span,
-                            );
-                        } else {
-                            self.imports.insert(*name, *span);
-                        }
+                        self.imports.entry(*name).or_insert(*span);
                     }
                 }
                 Item::Decl(d) => {
-                    if self.top_level.contains_key(&d.name) || self.imports.contains_key(&d.name) {
-                        self.err(
-                            "HAPL_RESOLVE_DUPLICATE_DEFINITION",
-                            format!("duplicate definition of '{}'", self.name(d.name)),
-                            d.name_span,
-                        );
-                    } else {
-                        self.top_level.insert(d.name, d.name_span);
+                    use std::collections::hash_map::Entry;
+                    match self.top_level.entry(d.name) {
+                        Entry::Vacant(e) => {
+                            e.insert(d.name_span);
+                        }
+                        Entry::Occupied(_) => {
+                            self.err(
+                                "HAPL_RESOLVE_DUPLICATE_DEFINITION",
+                                format!("duplicate definition of '{}'", self.name(d.name)),
+                                d.name_span,
+                            );
+                        }
                     }
                     if let DeclRhs::Enum { variants, .. } = &d.rhs {
                         for v in variants {
@@ -541,6 +542,11 @@ impl<'a> Resolver<'a> {
             ExprKind::Index { base, index } => {
                 self.resolve_expr(base);
                 self.resolve_expr(index);
+            }
+            ExprKind::SliceRange { base, lo, hi } => {
+                self.resolve_expr(base);
+                self.resolve_expr(lo);
+                self.resolve_expr(hi);
             }
             ExprKind::Member { base, .. } => self.resolve_expr(base),
             ExprKind::With { base, fields } => {

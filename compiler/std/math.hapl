@@ -1,54 +1,56 @@
-/// Returns the square root of x
-pub external "std.math.sqrt" abstraction sqrt of function x of Float -> Float
+# std/math — checked integer/float helpers.
+# Arithmetic traps on overflow (checked runtime ops); contracts state the
+# one boundary case (abs of INT64_MIN) explicitly.
 
-/// Returns base raised to the power of exp
-pub external "std.math.pow" abstraction pow of function base of Float, exp of Float -> Float
+pub abstraction abs_i64 of lambda(x: Int64) -> Int64
+    requires x != -9223372036854775807 - 1
+{
+    if x < 0 {
+        0 - x
+    } else {
+        x
+    }
+}
 
-/// Returns the largest integer less than or equal to x
-pub external "std.math.floor" abstraction floor of function x of Float -> Float
+pub abstraction min_i64 of lambda(a: Int64, b: Int64) -> Int64 {
+    if a < b { a } else { b }
+}
 
-/// Returns the smallest integer greater than or equal to x
-pub external "std.math.ceil" abstraction ceil of function x of Float -> Float
+pub abstraction max_i64 of lambda(a: Int64, b: Int64) -> Int64 {
+    if a > b { a } else { b }
+}
 
-/// Rounds x to the nearest integer
-pub external "std.math.round" abstraction round of function x of Float -> Float
+pub abstraction clamp_i64 of lambda(v: Int64, lo: Int64, hi: Int64) -> Int64
+    requires lo <= hi
+{
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
 
-/// Returns the integer part of x
-pub external "std.math.trunc" abstraction trunc of function x of Float -> Float
+pub abstraction gcd_i64 of lambda(a: Int64, b: Int64) -> Int64 {
+    bind mut x: Int64 = abs_i64(a)
+    bind mut y: Int64 = abs_i64(b)
+    while y != 0 {
+        bind t: Int64 = y
+        y = x % y
+        x = t
+    }
+    x
+}
 
-/// Returns the absolute value of x
-pub external "std.math.fabs" abstraction abs of function x of Float -> Float
+pub abstraction pow_i64 of lambda(base: Int64, exp: UInt32) -> Int64 {
+    bind mut result: Int64 = 1
+    bind mut i: UInt32 = 0
+    while i < exp {
+        result *= base
+        i += 1
+    }
+    result
+}
 
-pub external "std.math.sin" abstraction sin of function x of Float -> Float
+pub abstraction min_f64 of lambda(a: Float64, b: Float64) -> Float64 {
+    if a < b { a } else { b }
+}
 
-pub external "std.math.cos" abstraction cos of function x of Float -> Float
-
-pub external "std.math.tan" abstraction tan of function x of Float -> Float
-
-pub external "std.math.asin" abstraction asin of function x of Float -> Float
-
-pub external "std.math.acos" abstraction acos of function x of Float -> Float
-
-pub external "std.math.atan" abstraction atan of function x of Float -> Float
-
-pub external "std.math.atan2" abstraction atan2 of function y of Float, x of Float -> Float
-
-pub external "std.math.exp" abstraction exp of function x of Float -> Float
-
-pub external "std.math.exp2" abstraction exp2 of function x of Float -> Float
-
-pub external "std.math.log" abstraction log of function x of Float -> Float
-
-pub external "std.math.log2" abstraction log2 of function x of Float -> Float
-
-pub external "std.math.log10" abstraction log10 of function x of Float -> Float
-
-pub external "std.math.min" abstraction min of function a of Float, b of Float -> Float
-
-pub external "std.math.max" abstraction max of function a of Float, b of Float -> Float
-
-pub external "std.math.pi" abstraction PI of static const Float
-
-pub external "std.math.e" abstraction E of static const Float
-
-pub external "std.math.tau" abstraction TAU of static const Float
+pub abstraction max_f64 of lambda(a: Float64, b: Float64) -> Float64 {
+    if a > b { a } else { b }
+}

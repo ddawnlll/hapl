@@ -117,6 +117,7 @@ unary_expr     = ("-" | "!") unary_expr | postfix_expr ;
 postfix_expr   = primary_expr { postfix } ;
 postfix        = "(" [ call_arg { "," call_arg } ] ")"     (* call *)
                | "[" expr "]"                             (* index *)
+               | "[" expr ".." expr "]"                   (* slice range *)
                | "." IDENT                                (* member / .raw / .length *)
                | "?"                                      (* Result/Optional propagate *)
                | "with" "{" field_inits "}" ;             (* partial update *)

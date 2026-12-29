@@ -298,6 +298,12 @@ pub enum ExprKind {
         base: Box<Expr>,
         index: Box<Expr>,
     },
+    /// `base[lo..hi]` slice range (spec §5.6 as amended for stdlib).
+    SliceRange {
+        base: Box<Expr>,
+        lo: Box<Expr>,
+        hi: Box<Expr>,
+    },
     Member {
         base: Box<Expr>,
         name: Symbol,

@@ -69,6 +69,11 @@ uint8_t hapl_sub_u8(uint8_t a, uint8_t b);
 uint8_t hapl_mul_u8(uint8_t a, uint8_t b);
 uint8_t hapl_div_u8(uint8_t a, uint8_t b);
 uint8_t hapl_mod_u8(uint8_t a, uint8_t b);
+/* Checked negation (traps on INT64_MIN etc.) */
+int64_t hapl_neg_i64(int64_t a);
+int32_t hapl_neg_i32(int32_t a);
+int16_t hapl_neg_i16(int16_t a);
+int8_t hapl_neg_i8(int8_t a);
 
 /* ---------- strings ---------- */
 typedef struct hapl_String {
@@ -94,6 +99,27 @@ const char *hapl_str_to_cstring(const hapl_String *s); /* arena copy + NUL; fail
 void hapl_print(hapl_String s);
 void hapl_println(hapl_String s);
 extern void (*hapl_write_hook)(const char *data, size_t len);
+
+/* ---------- byte strings / filesystem (hosted; freestanding fails) ---------- */
+/* Raw buffer returned across the FFI boundary to stdlib wrappers.
+ * Layout must match the HAPL struct declared in std/fs.hapl. */
+typedef struct hapl_RawBuffer {
+    const uint8_t *ptr;
+    size_t len;
+    int32_t err; /* 0 ok, 1 not found, 2 permission, 3 other */
+} hapl_RawBuffer;
+hapl_RawBuffer hapl_fs_read_file(const char *path);
+int32_t hapl_fs_write_file(const char *path, const uint8_t *data, uint64_t len);
+bool hapl_fs_exists(const char *path);
+typedef struct hapl_EnvResult {
+    bool found;
+    hapl_String value;
+} hapl_EnvResult;
+hapl_EnvResult hapl_getenv2(const char *name);
+hapl_String hapl_str_from_bytes(const uint8_t *ptr, uint64_t len);
+hapl_String hapl_str_slice(hapl_String s, uint64_t lo, uint64_t hi);
+/* Monotonic clock nanoseconds (hosted); freestanding fails. */
+int64_t hapl_time_now_ns(void);
 
 /* ---------- arguments ---------- */
 typedef struct hapl_VecStr {

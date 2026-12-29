@@ -225,6 +225,26 @@ fn emit_header(
         s.push_str(&format!("extern {} {};\n", g.ty, g.c_name));
     }
     for f in &prog.functions {
+        // Functions already declared in hapl_runtime.h are not redeclared
+        // (their runtime signatures are authoritative at the FFI boundary).
+        const RUNTIME_DECLARED: &[&str] = &[
+            "hapl_print",
+            "hapl_println",
+            "hapl_str_from_bytes",
+            "hapl_fs_read_file",
+            "hapl_fs_write_file",
+            "hapl_fs_exists",
+            "hapl_getenv2",
+            "hapl_time_now_ns",
+            "hapl_runtime_args",
+            "hapl_fail",
+            "hapl_alloc",
+            "hapl_alloc_copy",
+            "hapl_check_index",
+        ];
+        if f.is_extern && RUNTIME_DECLARED.contains(&f.c_name.as_str()) {
+            continue;
+        }
         s.push_str(&format!(
             "{} {}({});\n",
             f.ret,
@@ -277,6 +297,9 @@ fn emit_source(prog: &MirProgram, module: &str, typedefs: &HashMap<String, MirTy
             f.c_name,
             fn_params(&f.params)
         ));
+        for (pname, _) in &f.params {
+            s.push_str(&format!("    (void){pname};\n"));
+        }
         let mut body = String::new();
         em.stmts(&f.body, 1, &mut body);
         s.push_str(&body);
@@ -502,14 +525,21 @@ impl<'a> Emitter<'a> {
             MirExprKind::IndexChecked { base, index } => {
                 let b = self.expr(base);
                 let i = format!("(uint64_t)({})", self.expr(index));
-                match self.typedefs.get(&base.ty) {
-                    Some(MirTypeKind::ArrayDef { len, .. }) => {
-                        format!("({b}).elems[hapl_check_index((size_t){len}u, {i})]")
-                    }
-                    Some(MirTypeKind::Slice { .. }) | Some(MirTypeKind::VecOf { .. }) => {
-                        format!("({b}).ptr[hapl_check_index(({b}).len, {i})]")
-                    }
-                    _ => format!("({b})[hapl_check_index((size_t)0u, {i})]"),
+                let arr_len = match self.typedefs.get(&base.ty) {
+                    Some(MirTypeKind::ArrayDef { len, .. }) => Some(*len),
+                    _ => None,
+                };
+                let slice_like = base.ty == "hapl_VecStr"
+                    || matches!(
+                        self.typedefs.get(&base.ty),
+                        Some(MirTypeKind::Slice { .. } | MirTypeKind::VecOf { .. })
+                    );
+                if let Some(len) = arr_len {
+                    format!("({b}).elems[hapl_check_index((size_t){len}u, {i})]")
+                } else if slice_like {
+                    format!("({b}).ptr[hapl_check_index(({b}).len, {i})]")
+                } else {
+                    format!("({b})[hapl_check_index((size_t)0u, {i})]")
                 }
             }
             MirExprKind::StructInit { c_name, fields } => {
