@@ -5,9 +5,12 @@
 //! maps under the stdlib root; other paths are relative to the
 //! importing file. `.hapl` suffix is added when missing.
 //!
-//! v1 limitation (documented): all modules are merged into one program
-//! for checking, so top-level names share one namespace across files
-//! and module privacy (`pub`/`.raw`) is not yet enforced across files.
+//! Modules are merged into one program for checking (shared interner),
+//! but cross-module visibility is enforced downstream: the resolver
+//! requires `pub` declarations to be explicitly imported, and the
+//! checker scopes `.raw` to the defining module. Remaining limitation:
+//! top-level names share one registration namespace, so the same
+//! top-level name defined in two modules collides as a duplicate.
 
 use crate::ast::{Item, Program};
 use crate::diagnostic::Diagnostic;

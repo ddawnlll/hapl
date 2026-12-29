@@ -125,8 +125,9 @@ postfix        = "(" [ call_arg { "," call_arg } ] ")"     (* call *)
 call_arg       = "inout" expr | expr ;
 primary_expr   = literal | IDENT
                | IDENT "which" "{" field_inits "}"        (* exhaustive construction *)
-               | "(" expr ")" | tuple_lit | array_lit
-               | lambda_expr | if_expr | match_expr
+               | "(" expr ")" | tuple_lit | array_lit | vec_lit
+               | lambda_expr | if_expr | match_expr ;
+vec_lit        = "vec" "!" "[" [ expr { "," expr } ] "]"   (* Vec literal *)
                | while_expr | for_expr | region_expr | unsafe_expr
                | "comptime" unary_expr ;
 lambda_expr    = "lambda" "(" params ")" [ "->" type_expr ] ( ":" expr | block ) ;
