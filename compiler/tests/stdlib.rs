@@ -536,3 +536,75 @@ fn multi_module_same_helper_names_coexist() {
         "11\n110\n"
     );
 }
+
+#[test]
+fn unicode_case_mapping_latin() {
+    let src = r#"
+from "std/io" use println, to_upper, to_lower
+pub abstraction main of lambda() -> Int32 {
+    println(to_upper("café ÿ ā"))
+    println(to_lower("CAFÉ Ÿ Ā"))
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(src, &[], &[]);
+    assert!(ok, "run failed: {err}");
+    assert_eq!(out, "CAFÉ Ÿ Ā\ncafé ÿ ā\n");
+}
+
+#[test]
+fn expanded_thread_time_process_helpers() {
+    let src = r#"
+from "std/io" use println
+from "std/thread" use yield_now, current_thread_id
+from "std/time" use sleep_ms, elapsed_ns, deadline_passed, now_ns
+from "std/process" use cwd
+pub abstraction main of lambda() -> Int32 {
+    yield_now()
+    sleep_ms(1)
+    println(current_thread_id() != 0)
+    println(cwd() != "")
+    bind t0: Int64 = now_ns()
+    println(elapsed_ns(t0) >= 0)
+    println(deadline_passed(t0, 0))
+    println(deadline_passed(now_ns(), 3600000))
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(src, &[], &[]);
+    assert!(ok, "run failed: {err}");
+    assert_eq!(out, "true\ntrue\ntrue\ntrue\nfalse\n");
+}
+
+#[test]
+fn exit_with_compiles_clean() {
+    let dir = temp_dir("exitwith");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        "from \"std/process\" use exit_with\npub abstraction main of lambda() -> Int32 {\n    bind code: Int64 = exit_with(3)\n    0\n}\n",
+    )
+    .unwrap();
+    let (_mir, _) = pipeline_mir(&src_path);
+}
+
+#[test]
+fn printed_owned_strings_stay_valid() {
+    let src = r#"
+from "std/io" use println, to_upper
+pub abstraction main of lambda() -> Int32 {
+    bind s: String = to_upper("abc")
+    println(s)
+    println(s)
+    {
+        bind t: String = to_upper("xyz")
+        println(t)
+    }
+    println(s)
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(src, &[], &[]);
+    assert!(ok, "run failed: {err}");
+    assert_eq!(out, "ABC\nABC\nXYZ\nABC\n");
+}
