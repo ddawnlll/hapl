@@ -30,7 +30,7 @@ Usage:
   haplc fmt [--check] [<files…>]
   haplc query type|symbols|definition|references|contract|context <file.hapl>[:<byte>] [name]
   haplc explain <CODE> [--json]
-  haplc fix <file.hapl> [--dry-run] [--all]
+  haplc fix <file.hapl> [--dry-run|--safe|--all]
   haplc doc [<file.hapl>] [--out <dir>]
   haplc lsp
 
@@ -43,8 +43,8 @@ Flags:
   --freestanding  Compile with -DHAPL_FREESTANDING (static arena, no libc I/O)
 
 Status: lex/parse/resolve/typecheck/contracts/memory/MLIR/C-backend implemented
-for single-file modules (see ../PLAN.md). The legacy OCaml compiler remains in
-lib/+bin/ until the Rust compiler is feature-complete.
+for single-file modules (see ../PLAN.md). The legacy OCaml compiler is preserved under
+compiler/legacy/ocaml/ (historical only; not built — see its README-LEGACY.md).
 ";
 
 fn main() -> ExitCode {
@@ -1192,6 +1192,9 @@ fn cmd_explain(args: &[String]) -> ExitCode {
 fn cmd_fix(args: &[String]) -> ExitCode {
     let dry_run = args.iter().any(|a| a == "--dry-run");
     let apply_all = args.iter().any(|a| a == "--all");
+    // `--safe` is the default behaviour made explicit: apply only
+    // machine-applicable fixes. `--all` additionally applies the rest.
+    let _safe_only = args.iter().any(|a| a == "--safe");
     let file = args.iter().find(|a| !a.starts_with('-'));
     let Some(path) = file else {
         eprintln!("error[HAPL_CLI_USAGE]: fix requires a <file.hapl> argument");

@@ -38,10 +38,16 @@ This is the normative statement tasks 5 (analysis) and 6 (C backend) implement.
   assigned over; arguments to the print family and to runtime `hapl_*`
   externs — which read but do not retain — do not count as transfers).
   String/Vec buffers of such locals are freed (hosted malloc/realloc)
-  or no-ops (freestanding arena). Values transferred into returns,
-  aggregates, closures, or arbitrary callee parameters are leak-safe by
-  design and relied on region teardown at process exit — they are NOT
-  freed, which is the documented v1 deviation from full RAII. `drop` closes owned resources
+  or no-ops (freestanding arena). Reassigning a fresh-owned local frees
+  its previous buffer after the new value is evaluated (which may read
+  it), making the local the owner of the new value. A fresh-owned local
+  whose only use is as an argument to a top-level function whose
+  corresponding parameter provably does not escape (never returned,
+  stored, captured, or passed onward to an escaping parameter) is freed
+  right after the call. Values transferred into returns, aggregates,
+  closures, or escaping callee parameters are leak-safe by design and
+  relied on region teardown at process exit — they are NOT freed, which
+  is the documented v1 deviation from full RAII. `drop` closes owned resources
   (files, handles) via the same generated functions when typed so.
 
 ## 5.3 Mutable projections (`inout`)
@@ -67,12 +73,11 @@ environment and the region/allocator handle it lives in — visibly, in their ty
 
 ## 5.5 Allocation failure
 
-Allocating operations return `Result[T, AllocError]` (or propagate it with `?`).
-**Implemented deviation:** the runtime allocator itself traps via
-`hapl_fail` on out-of-memory (hosted malloc failure / freestanding arena
-exhaustion) rather than returning `AllocError`; `Result`-level allocation
-errors surface at API boundaries that can fail (e.g. file I/O). Library
-code still never aborts on *recoverable* failures (I/O, parse, generation
+Allocating operations trap via `hapl_fail` on out-of-memory (hosted
+malloc failure / freestanding arena exhaustion): the runtime allocator
+never returns an `AllocError` in v1. `Result`-level errors surface only
+at API boundaries that can fail recoverably (e.g. file I/O), and library
+code never aborts on *recoverable* failures (I/O, parse, generation
 allocation handled by callers via `?`). Freestanding embedders may install
 a panicking allocator inside `unsafe` — the only sanctioned abort path.
 
