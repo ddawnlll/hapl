@@ -34,7 +34,7 @@ owner authorisation.
 | 7 | `standard-library` | **complete (milestone)** 2026-12-29 | `compiler/std/` in Syntax A: core (error types), io (print/println, UTF-8 validation+decode, text helpers, trim), fs (read/write/exists via runtime FFI structs), env (args/get_env), math (checked int helpers incl. gcd/pow), collections (slice algorithms), time (monotonic clock), result (generic combinators). Multi-module loader (`src/loader.rs`, shared interner, per-file ExprId offsets, `std/` resolution + `$HAPL_STDPATH`). Slice-range syntax `xs[lo..hi]` + array→slice coercion added to spec/parser/checker/MLIR. 9 stdlib e2e tests. **Known limits:** merged-program namespace (no per-module privacy yet), Vec is runtime-backed for args only (no Vec methods/push yet), `split` not implemented, UTF-8 case mapping is ASCII-only in io helpers. |
 | 8 | `toolchain-and-ai-dx` | **complete (milestone)** 2026-12-29 | Driver commands: `new/init` (scaffold), project-aware `build` (hapl.toml profiles dev/release, target/), `run` (args after `--`), `test` (tests/ + src/*_test.hapl discovery, built+run, text/JSON reports), `fmt` (AST printer w/ comment reinsertion, `--check`, idempotent on corpus+stdlib), `query type|symbols|definition|references|contract|context` (JSON schema 1), `explain`, `fix` (resolver did-you-mean fixes, `--dry-run`/`--all`, recheck-by-design), `doc` (HTML from `##` comments), `lsp` (stdio JSON-RPC: diagnostics/hover/definition/references, tested over the wire). Shared pipeline extracted to `src/pipeline.rs`; per-expression rendered type names in checker output. VS Code extension updated for Syntax A (grammar, config, TS LSP client compiles clean with tsc; node_modules/out gitignored). 91 tests total. **Known limits:** project entry is single-file (+imports); LSP documents analyzed via temp mirror (relative imports approximate); positions count UTF-8 bytes not UTF-16 units; go-to-definition is name-based (top-level exact, locals heuristic); formatter relocates in-expression comments to stmt boundaries; contract policy in manifest is recorded but not yet wired into the analyzer (always check-unknown semantics). |
 | 9 | `validation-programs-benchmarks` | **complete (milestone)** 2026-12-29 | examples/ (cli-grep, config-tool, JSON parser/serializer + round-trip self-test, expression interpreter, domain-model, FFI demo, loopback httpd over socket FFI, freestanding, multi-module hapl.toml project) all built+run in tests/validation.rs (10 tests: live HTTP probe over TcpStream, freestanding object compile, multi-module project build in a temp copy). benchmarks/: bench.hapl vs baseline.c outputs identical; run_benchmarks.sh preserves raw results (HAPL 4.16ms vs C 1.83ms median @scale1 on this machine — checked arithmetic/arena costs are real and recorded, no superiority claimed). Vec[T] (vec_new/push/pop/get/len/index) implemented across checker/MLIR/cgen helpers to support these programs. |
-| 10 | `testing-quality-docs-repo` | **in progress** | Next: property/fuzz hardening, cross-compiler differential checks, spec↔implementation audit, AGENTS.md, repo layout (legacy OCaml move decision), docs sync, independent-developer walkthrough. |
+| 10 | `testing-quality-docs-repo` | **complete (milestone)** 2026-12-29 | Hardening suite (tests/hardening.rs: 300-iteration mutation fuzz no-panic, depth-guard diagnostics, generated-expression property vs interpreter, cc/clang/gcc × -O0/-O2 differential, sanitizer O0/O2 parity); parser depth guard + 64MB-stack driver thread (fuzz found a depth-underflow bug, fixed with saturating resets); CI matrix now ubuntu+macos+windows (remote run unverified — no push without owner authorization); legacy OCaml moved to compiler/legacy/ocaml/ via git mv (history/blame preserved, subtree prefix compiler/ unchanged); AGENTS.md + compiler/Makefile + new compiler/README; root README rewritten for Rust/C17 reality; docs getting-started/index updated with legacy-status honesty note; spec honesty pass (implemented statuses, drop-glue deviation, merged-module limitation, conforms pending, tuple projections + conversion intrinsics documented); independent-developer walkthrough verified manually + in tests (new→fmt--check→build→run→test). **106 tests pass total; fmt/clippy clean.** |
 
 ## Key audit findings driving the redesign
 
@@ -72,6 +72,26 @@ Full detail: `research/audit-current-state.md`. Headlines:
    disjointness) with compile-pass/fail tests driven by corpus a3.
 7. ~~Task 6 C backend + runtime~~ — done 2026-12-29 (75 tests pass total). Legacy move deferred to multi-module support (task 8).
 8. Task 7: standard library in HAPL + validation programs (task 9) as its driver.
+
+| 2026-12-29 | Hardening: mutation fuzz (300 iters), depth guard, differential cc/clang/gcc × O0/O2, sanitizer parity, generated-expression property | **Pass** — fuzz found depth-underflow panic (fixed); all suites green |
+| 2026-12-29 | VS Code extension `tsc -p ./` | **Pass** (node_modules/out gitignored; compiled output verified then cleaned) |
+| 2026-12-29 | Independent-developer walkthrough (new → fmt --check → build → run → test) in fresh temp dir | **Pass** manually + automated in tests/toolchain.rs |
+| 2026-12-29 | Remote CI (GitHub Actions incl. windows-latest) | **Not run** — pushing requires owner authorization; workflow is defined and locally equivalent checks pass |
+
+## Known limitations (v0.1) — honest list
+
+- Modules are merged into one namespace/C translation unit (loader v1):
+  cross-file `pub`/`.raw` privacy and per-module C files are pending.
+- No drop glue emitted (arena never frees individually; leak-safe).
+- No interface conformance implementations yet (bounded generic method
+  calls on concrete types are backend-unsupported diagnostics).
+- Vec: no literal syntax, no iterators; `split` on strings not in stdlib.
+- Contracts: Tier 3 (SMT) not implemented; float intervals are f64-based.
+- Formatter relocates in-expression comments to statement boundaries.
+- LSP: temp-file mirror (relative imports approximate), byte-based
+  positions (not UTF-16), name-based definition lookup.
+- MSVC `cl` build path exists but is untested locally; remote CI not
+  run (no push authorization). Legacy docs pages remain historical.
 
 ## Decision log
 

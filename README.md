@@ -1,252 +1,117 @@
 # HAPL — HOLY Abstractive Programming Language
 
-A meta-paradigm programming language focused on **semantic correctness alongside
-computational correctness**, together with its compiler, standard library,
-documentation, website, and editor support — all in one monorepo.
+A semantics-first native programming language: values carry declared
+meaning (nominal semantic types, invariants, contracts) that the
+compiler checks, compiled by a Rust compiler to portable C17 and then
+to native executables with stock C toolchains. HAPL is designed for
+both human developers and autonomous AI coding agents.
 
-HAPL code is built around *abstractions* with semantic types and contracts, so
-that values carry meaning the compiler can check (for example, a `Celsius`
-should not silently be added to a `Fahrenheit`). The compiler is written in
-OCaml and generates Zig, which is then built into a native binary.
-
-> **Status:** early / experimental. The compiler is at version `0.2.0`
-> (`haplc --version`); APIs, syntax, and the standard library may change.
-
-- Compiler deep-dive: [`compiler/README.md`](compiler/README.md)
-- Language documentation: [`docs/`](docs/)
-- Repository: [github.com/ddawnlll/hapl](https://github.com/ddawnlll/hapl) ·
-  [codeberg.org/dawn_ll/hapl](https://codeberg.org/dawn_ll/hapl)
+> **Status:** `0.1.0-dev` — a working Rust compiler (frontend → MLIR →
+> C17), HAPL standard library, toolchain (build/run/test/fmt/query/
+> fix/doc/LSP), and validated example programs. The previous
+> OCaml→Zig compiler (v0.2.0) is preserved under
+> [`compiler/legacy/ocaml/`](compiler/legacy/ocaml/) for reference and
+> is no longer built. APIs/syntax may still change; see
+> [`PLAN.md`](PLAN.md) for the honest limitation list.
 
 ## Example
 
-Auto-imported `print` from the standard library (`compiler/std/print.hapl`):
-
 ```hapl
-from "std/print" use println
+from "std/io" use println
 
-pub abstraction main of lambda():
-    println("Hello")
+pub abstraction main of lambda() -> Int32 {
+    println("Hello from HAPL!")
+    0
+}
 ```
-
-Compiling and running it (see [Getting started](#getting-started)):
 
 ```bash
-cd compiler
-dune exec bin/main.exe -- ../your-file.hapl --run
+haplc new demo && cd demo
+haplc run     # build + execute
+haplc test    # run tests/smoke_test.hapl
 ```
-
-More examples live in [`compiler/test/general/`](compiler/test/general/)
-(match, lambdas, functions, sets) and in the
-[language docs](docs/docs/basics/hello-world.md).
 
 ## Highlights
 
-- **Abstractions & semantic types** — named abstractions such as `Celsius` /
-  `Fahrenheit` whose operations are validated; incompatible mixing requires an
-  explicit cast (`compiler/lib/core/semantic_types.ml`,
-  `compiler/lib/core/sem_ty.ml`).
-- **Contracts** — `requires` / `ensures` clauses analysed alongside types
-  (`compiler/lib/core/contract.ml`).
-- **Pipeline operators** — `|>`, `<|`, `|>>`, `<->`, … for composing
-  transformations (`compiler/lib/preprocessor/operator_normalizer.ml`).
-- **Match & lambdas** — `match … | pattern -> …`, multi-parameter lambdas.
-- **Zig code generation** — the compiler emits Zig source and invokes the Zig
-  toolchain; extra flags can be passed through with
-  `ZGARGS="-target x86_64-freestanding" haplc kernel.hapl`.
-- **Zig interop / bindings** — generated bindings for parts of the Zig standard
-  library (`compiler/lib/bindings/`, `compiler/lib/gen_bindings/`), plus a
-  standard library written in HAPL (`compiler/std/`: `prelude`, `print`,
-  `math`, `time`, `collections`, `buffer`, `result`, `string_util`,
-  `allocators`, `platform`, `builtins`, `mstring`).
-- **Bare-metal example** — a VGA kernel written in HAPL
-  (`compiler/test/kernel/vga_kernel.hapl`).
+- **Semantic types** — opaque nominal types (`UserId` ≠ `OrderId`,
+  `Celsius` ≠ `Fahrenheit`, `MoneyUSD` ≠ `TaxRate`) with validated
+  `make` construction, closed operator tables, and explicit named
+  conversions. Identity never silently degrades to the representation.
+- **Contracts** — `requires`/`ensures` with an honest four-state
+  verdict (proven / disproven / unknown / malformed): constant folding
+  + interval analysis statically, runtime trap checks for unknowns.
+  Unverified is never reported as proven.
+- **Memory model without a borrow checker or GC** — value ownership,
+  lexical regions, and one-call `inout` mutable projections; `unsafe`
+  blocks are the only escape.
+- **Portable C backend** — deterministic, readable C17 (checked
+  arithmetic, no UB for safe programs), built with cc/clang/gcc/MSVC;
+  a minimal freestanding-friendly runtime lives in `compiler/runtime/`.
+- **Agent-first tooling** — structured JSON diagnostics with stable
+  codes and confidence-rated fixes, `haplc query …`, `context`,
+  `explain`, `fix`, and an LSP server over stdio.
 
-## Monorepo layout
+## Repository layout
 
-| Path | What it is | Stack | Published to (Codeberg subtree) |
-| --- | --- | --- | --- |
-| [`compiler/`](compiler/) | The `haplc` compiler + HAPL standard library + tests | OCaml 5.1+, Dune, Menhir, ocamllex; emits Zig | `dawn_ll/haplc` |
-| [`docs/`](docs/) | Language documentation site | VitePress | `dawn_ll/holy-apl-docs` |
-| [`website/`](website/) | Project landing website | React 19, TypeScript, Vite, Tailwind CSS | `dawn_ll/holy-apl-website` |
-| [`vscode/`](vscode/) | VS Code extension: syntax highlighting + editor config for `.hapl` | TextMate grammar, `language-configuration.json` | `dawn_ll/hapl-vscode` |
-| [`scripts/`](scripts/) | Monorepo maintenance: `sync.sh` / `pull.sh` (git-subtree push/pull of each component) | Bash | — |
-| [`.woodpecker/sync-repos.yml`](.woodpecker/sync-repos.yml) | CI that subtree-pushes every component on pushes to `main` | Woodpecker | — |
+| Path | What |
+|---|---|
+| [`compiler/`](compiler/) | Active `haplc` (Rust) + HAPL stdlib + C runtime + tests → Codeberg `dawn_ll/haplc` |
+| [`compiler/legacy/ocaml/`](compiler/legacy/ocaml/) | Original OCaml→Zig compiler, preserved (not built) |
+| [`spec/`](spec/) | Language specification (Syntax A) |
+| [`rfcs/`](rfcs/) | Architecture decision records |
+| [`research/`](research/) | Repo audit + cited language/compiler research |
+| [`examples/`](examples/) | Validation programs (grep, JSON, config, interpreter, httpd, …) |
+| [`benchmarks/`](benchmarks/) | HAPL vs C micro-benchmarks with raw results |
+| [`docs/`](docs/) | VitePress documentation → Codeberg `dawn_ll/holy-apl-docs` |
+| [`website/`](website/) | Landing site (React/TS) → `dawn_ll/holy-apl-website` |
+| [`vscode/`](vscode/) | VS Code extension (grammar + LSP client) → `dawn_ll/hapl-vscode` |
+| [`PLAN.md`](PLAN.md) / [`AGENTS.md`](AGENTS.md) | Living plan/ledger and contributor+agent guide |
 
-Each component also keeps its own README where useful
-([compiler](compiler/README.md), [docs](docs/README.md),
-[vscode](vscode/README.md)); this root README is the map of the whole project.
-
-## How the compiler works
-
-```mermaid
-graph TB
-    subgraph Frontend
-        A[".hapl files"] --> B["Preprocessor → Lexer → Parser"]
-        C[".zig files"] --> D["Zig lexer / parser"]
-        B --> E["HAPL AST"]
-        D --> F["Zig AST"]
-    end
-    subgraph "Unified IR"
-        E --> G["Elaborate to Core IR"]
-        F --> H["zig_lower"]
-        G --> I["HIR"]
-        H --> I
-    end
-    subgraph Backend
-        I --> J["Optimise"]
-        J --> K["Translate / emit"]
-        K --> L["Generated Zig"]
-        L --> M["zig build"]
-        M --> N["Native binary"]
-    end
-```
-
-Pipeline (`compiler/bin/main.ml` drives the phases):
-
-1. **Preprocessor** (`compiler/lib/preprocessor/`) — comment stripping
-   (`#`, `###`, `#d#`), static defines/macros, operator + Unicode normalisation.
-2. **Lexer / parser** (`compiler/lib/parser/`) — ocamllex lexer and Menhir
-   grammar producing the parsed AST; a parallel Zig front-end lives in
-   `compiler/lib/parser/zig/`.
-3. **Elaboration** (`compiler/lib/core/elaborate.ml`) — parsed AST → Core IR.
-   Atomic literals stay `Literal`; everything else becomes a typed
-   `AbsValue { of_type; repr }`. Names live in binders, not expressions.
-4. **Semantic analysis** (`compiler/lib/core/`) — type inference/checking,
-   semantic-type validation, contract analysis, diagnostics and warnings.
-5. **Lowering / optimisation** (`lower.ml`, `hir.ml`, `optimize.ml`) — Core IR → HIR.
-6. **Code generation** (`compiler/lib/codegen/`) — HIR → Zig source
-   (`translate.ml`, `emit.ml`, `zig_lower.ml`), then the Zig compiler produces
-   the binary.
-
-Full detail, including the Core IR design, is in
-[`compiler/README.md`](compiler/README.md).
+The four component directories are subtree-published to Codeberg
+(`scripts/sync.sh`, `.woodpecker/sync-repos.yml`); the monorepo root is
+GitHub `ddawnlll/hapl` + Codeberg `dawn_ll/hapl`. Do not rename the
+subtree prefixes.
 
 ## Getting started
 
-### Prerequisites
-
-| Component | Needs |
-| --- | --- |
-| `compiler/` | OCaml ≥ 5.1, `opam`, Dune ≥ 3.17 (deps: Menhir, Yojson, UUTF, UUNF; Alcotest for tests). Zig 0.15.1 to build/run generated programs — the provided Dockerfile installs it. |
-| `docs/` | Bun (per `docs/README.md`) |
-| `website/` | Node.js + Yarn (`website/yarn.lock`) |
-| `vscode/` | VS Code ≥ 1.107.0 |
-
-### Compiler
+Requirements: Rust ≥ 1.74 and a C compiler (`cc`, `clang`, `gcc`, or
+MSVC `cl` on Windows). No network/OCaml/Zig needed.
 
 ```bash
-cd compiler
+git clone https://github.com/ddawnlll/hapl.git
+cd hapl/compiler
+cargo build            # or: make build
+export PATH="$PWD/target/debug:$PATH"
+cargo test             # full suite incl. compile-and-run codegen tests
 
-# Install dependencies into your opam switch
-opam install . --deps-only --with-test   # installs everything in dune-project
-
-# Build
-make build                               # alias: dune build
-
-# Run the compiler on a file
-dune exec bin/main.exe -- path/to/file.hapl
-make run ARGS="path/to/file.hapl --run"  # compile (and run)
-
-# Tests
-make test                                # dune runtest
-make test-parser                         # or test-lexer / test-preprocessor /
-                                         #     test-haplc / test-codegen
-VERBOSE=1 make test                      # verbose Alcotest output
-
-# Containerised build/test (Docker or Podman)
-make ctr-test                            # CTR=docker to force Docker
-make CTR=docker ctr-test
-
-# Install system-wide: /usr/bin/haplc + stdlib in /usr/lib/haplstd
-make install                             # local (opam), or:
-make ctr-install                         # build in container, install to /usr/bin
+haplc new demo && cd demo
+haplc run && haplc test && haplc fmt --check
+haplc build --release  # release profile from hapl.toml
 ```
 
-Useful `haplc` flags (run `haplc --help` for the full list):
+Single files also work: `haplc build path/to/file.hapl --out exe`.
+`haplc --help` lists all commands (`check`, `emit-c`, `query`,
+`explain`, `fix`, `doc`, `lsp`, …). Set `$HAPL_STDPATH` if you run the
+binary away from the repo and the stdlib isn't found automatically.
 
-| Flag | Effect |
-| --- | --- |
-| `-o <file>` | Output file name |
-| `--run` | Compile and run immediately |
-| `--emit-zig` | Emit Zig source only |
-| `-O` / `--optimize` | Enable optimisations |
-| `-da`, `-dc`, `-do`, `-dty`, `-dh` | Dump AST / Core IR / optimised IR / types / HIR |
-| `--stdpath <path>` | HAPL standard-library path (default `/usr/lib/haplstd`) |
-| `ZGARGS=…` (env) | Extra arguments forwarded to the Zig backend |
+## How it works
 
-On Windows, use opam's Windows setup and `dune build` /
-`dune exec bin/main.exe` directly — see [`compiler/README.md`](compiler/README.md).
-
-### Documentation site
-
-```bash
-cd docs
-bun install
-bun docs:dev        # VitePress dev server (docs:build / docs:preview also available)
+```mermaid
+graph TB
+    A[".hapl source (+ imports)"] --> B["Lexer + Pratt parser"]
+    B --> C["Name resolution"]
+    C --> D["Type checking<br/>(rigid nominal semantic types)"]
+    D --> E["Contract tiers 0–1<br/>(proven/disproven/unknown)"]
+    E --> F["HLIR (pipes desugared)"]
+    F --> G["Memory analysis<br/>(DefIds, move/copy, regions, inout)"]
+    G --> H["MLIR (checked ops, contract checks)"]
+    H --> I["C17 emitter + hapl_runtime"]
+    I --> J["cc / clang / gcc / cl"]
+    J --> K["Native executable"]
 ```
-
-### Website
-
-```bash
-cd website
-yarn install
-yarn dev            # Vite dev server; also: yarn build, yarn lint, yarn preview
-```
-
-### VS Code extension
-
-Open [`vscode/`](vscode/) in VS Code and run the extension from there
-(extension host / F5). It contributes the `.hapl` language definition and a
-TextMate grammar (`vscode/syntaxes/hapl.tmLanguage.json`) covering keywords
-(`abstraction`, `bind`, `lambda`, `function`, `requires`, `ensures`, `match`),
-pipeline operators, and `#` / `###` / `#d#` comments. See
-[`vscode/README.md`](vscode/README.md).
-
-## Repository structure
-
-```
-.
-├── compiler/        # haplc (OCaml) + std/ (HAPL stdlib) + test/
-│   ├── bin/         # CLI frontend (main.ml)
-│   ├── lib/
-│   │   ├── preprocessor/   # normalisation, comments, macros
-│   │   ├── parser/         # lexer (lexer.mll), Menhir grammar (parser.mly), Zig front-end
-│   │   ├── core/           # Core IR, elaboration, infer/typecheck, contracts,
-│   │   │                   #   semantic types, HIR lowering, optimiser
-│   │   ├── codegen/        # HIR → Zig (translate, emit, zig_lower)
-│   │   ├── bindings/       # Zig stdlib bindings used by generated code
-│   │   └── gen_bindings/   # binding generator (Zig stdlib scrape → OCaml/HAPL)
-│   ├── std/         # HAPL standard library (.hapl + print.zig)
-│   └── test/        # preprocessor / lexer / parser / haplc / codegen /
-│                    #   core unit tests, general + std .hapl tests, kernel example
-├── docs/            # VitePress documentation (docs/docs/ = content)
-├── website/         # React + TypeScript + Vite landing site
-├── vscode/          # VS Code extension (TextMate grammar + language config)
-├── scripts/         # sync.sh / pull.sh — subtree sync of the components
-└── .woodpecker/     # CI: subtree-push each component on push to main
-```
-
-## Developing in this monorepo
-
-The four components are also published as standalone repositories on Codeberg
-(by `git subtree push --prefix=<dir> …`, see [`scripts/sync.sh`](scripts/sync.sh)):
-
-- `compiler/` → `dawn_ll/haplc`
-- `docs/` → `dawn_ll/holy-apl-docs`
-- `vscode/` → `dawn_ll/hapl-vscode`
-- `website/` → `dawn_ll/holy-apl-website`
-
-```bash
-./scripts/sync.sh   # subtree-push all components + push the monorepo root
-./scripts/pull.sh   # subtree-pull all components back in
-```
-
-Woodpecker CI (`.woodpecker/sync-repos.yml`) runs the same subtree pushes on
-every push to `main`, using the `git_push_ssh_key` secret. Day to day, just
-work in the component directories above and commit to `main` as usual.
 
 ## License
 
-MIT — see [`compiler/LICENSE`](compiler/LICENSE)
-(the VS Code extension carries its own copy in [`vscode/LICENSE`](vscode/LICENSE)).
-Copyright © 2025 dawn_ll.
+MIT — see [`compiler/LICENSE`](compiler/LICENSE) (the VS Code extension
+carries its own copy in [`vscode/LICENSE`](vscode/LICENSE)).
+Copyright © 2025 dawn_ll and HAPL contributors.

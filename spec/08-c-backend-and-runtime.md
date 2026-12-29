@@ -4,7 +4,8 @@ Status: proposed (ADR-0005). Evidence: `research/c-backend.md`.
 
 ## 8.1 Output contract
 
-- One `.c`/`.h` pair per HAPL module + `hapl_runtime.{c,h}` (checked arithmetic,
+- One `.c`/`.h` pair per compilation (v1: merged modules, see §6.1
+  limitation) + `hapl_runtime.{c,h}` (checked arithmetic,
   bounds, `hapl_fail`, minimal memory helpers). C17, ISO mode (`-std=c17`),
   no GNU extensions, no `__int128`, no statement expressions, no `typeof`.
 - Deterministic: same input ⇒ byte-identical output (sorted declarations,

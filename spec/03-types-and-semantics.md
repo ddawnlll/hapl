@@ -68,11 +68,14 @@ are allowed; the compiler stores recursive payloads indirectly (region allocatio
 Variant construction is `Type.Variant(args)` or bare `Variant(args)` when expected
 type is known. Exhaustiveness is checked for every `match` (03 §3.6).
 
-Interfaces (`interface` RHS) declare method lambda-types. A nominal type satisfies an
-interface by declaring conformance in its module:
-`abstraction Foo of struct {…} conforms Comparable[Foo]` — syntax to be finalised in
-task 4; generic code is monomorphised, so conformance is a compile-time table, no
-trait objects/vtables in v1 (ADR-0004/0005 consequences).
+Interfaces (`interface` RHS) declare method lambda-types. Conformance
+declarations (`conforms`) are **not yet implemented**: in the current
+compiler, bounded generic code can call interface methods on type
+parameters only through the checker's bound table, and the backend
+currently rejects instantiations needing a conformance implementation
+(no stdlib conformances exist yet). Generic code is monomorphised,
+so conformance will be a compile-time table, no trait objects/vtables
+in v1 (ADR-0004/0005 consequences).
 
 ## 3.3 Functions, closures, inference
 
@@ -104,6 +107,10 @@ trait objects/vtables in v1 (ADR-0004/0005 consequences).
   operation is a declared operator returning `Result` or Tier-1 proof discharges it.
   Unsigned wrap does not exist silently; `wrapping_*` functions live in core and are
   visibly named. `%` follows truncated-division sign rules (state in conformance tests).
+- Explicit numeric conversions are the intrinsics `to_i64`, `to_u64`,
+  `to_i32`, `to_u32`, `to_i16`, `to_u16`, `to_i8`, `to_u8`, `to_isize`,
+  `to_usize`, `to_f64`, `to_f32` (C-cast/wrapping semantics), plus the
+  checked narrowing `i64_to_i32`-style functions in `std/math`.
 - Evaluation order is defined: left-to-right for operands and call arguments
   (after the callee expression); short-circuit `&&`/`||`; `|>` desugars to a call
   with the left operand as first argument. The C backend enforces this with

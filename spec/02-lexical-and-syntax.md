@@ -119,6 +119,7 @@ postfix        = "(" [ call_arg { "," call_arg } ] ")"     (* call *)
                | "[" expr "]"                             (* index *)
                | "[" expr ".." expr "]"                   (* slice range *)
                | "." IDENT                                (* member / .raw / .length *)
+               | "." integer_literal                      (* tuple projection .0 .1 *)
                | "?"                                      (* Result/Optional propagate *)
                | "with" "{" field_inits "}" ;             (* partial update *)
 call_arg       = "inout" expr | expr ;

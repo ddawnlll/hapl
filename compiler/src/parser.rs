@@ -25,6 +25,7 @@ pub struct Parser<'a> {
     interner: &'a mut Interner,
     file: FileId,
     next_id: u32,
+    depth: u32,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -47,6 +48,7 @@ impl<'a> Parser<'a> {
             interner,
             file,
             next_id: id_seed,
+            depth: 0,
             diagnostics: Vec::new(),
         }
     }
@@ -157,6 +159,7 @@ impl<'a> Parser<'a> {
     // ---- recovery ----
 
     fn sync_item(&mut self) {
+        self.depth = 0;
         // Advance to (but not past) the next plausible item start.
         loop {
             match self.peek() {
@@ -175,6 +178,7 @@ impl<'a> Parser<'a> {
     }
 
     fn sync_stmt(&mut self) {
+        self.depth = 0;
         // Advance until a token that could start a statement on a fresh line,
         // a closing brace, or EOF. Always make progress if stuck on '}'.
         let start_pos = self.pos;
@@ -1122,6 +1126,25 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_binary(&mut self, min_prec: u8) -> PResult<Expr> {
+        self.depth += 1;
+        if self.depth > 256 {
+            let tok = self.peek_token().clone();
+            self.diagnostics.push(
+                Diagnostic::error(
+                    "HAPL_PARSE_TOO_DEEP",
+                    "expression nesting too deep (limit 256); simplify the expression",
+                )
+                .with_span(tok.span),
+            );
+            self.depth = self.depth.saturating_sub(1);
+            return None;
+        }
+        let r = self.parse_binary_inner(min_prec);
+        self.depth = self.depth.saturating_sub(1);
+        r
+    }
+
+    fn parse_binary_inner(&mut self, min_prec: u8) -> PResult<Expr> {
         let mut left = self.parse_unary()?;
         loop {
             // assignment (prec 1, right-assoc)
@@ -1171,6 +1194,25 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_unary(&mut self) -> PResult<Expr> {
+        self.depth += 1;
+        if self.depth > 512 {
+            let tok = self.peek_token().clone();
+            self.diagnostics.push(
+                Diagnostic::error(
+                    "HAPL_PARSE_TOO_DEEP",
+                    "expression nesting too deep (limit 512); simplify the expression",
+                )
+                .with_span(tok.span),
+            );
+            self.depth = self.depth.saturating_sub(1);
+            return None;
+        }
+        let r = self.parse_unary_inner();
+        self.depth = self.depth.saturating_sub(1);
+        r
+    }
+
+    fn parse_unary_inner(&mut self) -> PResult<Expr> {
         match self.peek() {
             TokenKind::Minus => {
                 let t = self.bump();

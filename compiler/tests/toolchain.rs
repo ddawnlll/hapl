@@ -101,6 +101,8 @@ fn new_project_builds_runs_and_tests() {
     assert!(proj.join("src/main.hapl").exists());
     let (ok, out, err) = run_haplc(&["build"], &proj);
     assert!(ok, "build failed: {err}\n{out}");
+    let (ok, _out, err) = run_haplc(&["fmt", "--check"], &proj);
+    assert!(ok, "scaffolded project must pass fmt --check: {err}");
     let (ok, out, err) = run_haplc(&["run"], &proj);
     assert!(ok, "run failed: {err}");
     assert!(out.contains("Hello from HAPL!"), "{out}");

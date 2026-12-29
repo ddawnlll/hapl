@@ -49,6 +49,22 @@ lib/+bin/ until the Rust compiler is feature-complete.
 ";
 
 fn main() -> ExitCode {
+    // Run on a large-stack thread: recursive-descent parsing/checking of
+    // deeply nested (but under-limit) inputs needs more than the default
+    // main-thread stack on some platforms.
+    let handle = std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(real_main);
+    match handle {
+        Ok(h) => match h.join() {
+            Ok(code) => code,
+            Err(_) => ExitCode::FAILURE,
+        },
+        Err(_) => real_main(),
+    }
+}
+
+fn real_main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("--version") | Some("-V") | Some("version") => {

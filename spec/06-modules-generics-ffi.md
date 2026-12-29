@@ -6,6 +6,11 @@ Status: proposed.
 
 - One module = one `.hapl` file. Module path is derived from the project tree
   (project manifest §7), not from the file's internal declarations.
+  **v1 limitation:** modules are loaded by `src/loader.rs` and merged
+  into one namespace for checking/codegen (one C translation unit per
+  compilation, not per module). Cross-module `pub`/`.raw` privacy is
+  therefore not yet enforced between files of one compilation; within
+  the merged program, duplicate top-level names are errors.
 - Imports: `from "<path>" use name1, name2 as alias` binds those names locally.
   No glob imports, no transitive re-export unless the source module re-exports
   with its own `pub use` (syntax: `pub from "…" use x` — to be confirmed in task 4).
