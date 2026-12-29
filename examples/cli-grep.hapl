@@ -1,0 +1,35 @@
+# cli-grep — print lines of a file containing a substring.
+# Usage: cli-grep <pattern> <file>
+
+from "std/io" use println, split_lines, contains_str
+from "std/fs" use read_file
+from "std/env" use args
+
+pub abstraction main of lambda() -> Int32 {
+    bind argv: Vec[String] = args()
+    if argv.length < 3 {
+        println("usage: cli-grep <pattern> <file>")
+        return 2
+    }
+    match read_file(argv[2]) {
+        Ok(content) => {
+            bind lines: Vec[String] = split_lines(content)
+            bind pat: String = argv[1]
+            bind mut hits: UInt64 = 0
+            bind mut i: UIntSize = 0
+            while i < lines.length {
+                if contains_str(lines[i], pat) {
+                    println(lines[i])
+                    hits += 1
+                }
+                i += 1
+            }
+            println("matches: " + hits.to_string())
+            0
+        }
+        Err(_) => {
+            println("cli-grep: cannot read file")
+            1
+        }
+    }
+}

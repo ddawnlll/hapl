@@ -1,0 +1,24 @@
+# freestanding — pure computation, no I/O, freestanding-buildable.
+# Build check: haplc build --freestanding (compile-only object proof
+# lives in tests/validation.rs; linking needs an embedder entry shim).
+
+pub abstraction fib of lambda(n: Int64) -> Int64 {
+    bind mut a: Int64 = 0
+    bind mut b: Int64 = 1
+    bind mut i: Int64 = 0
+    while i < n {
+        bind t: Int64 = a + b
+        a = b
+        b = t
+        i += 1
+    }
+    a
+}
+
+pub abstraction main of lambda() -> Int32 {
+    if fib(20) == 6765 {
+        0
+    } else {
+        1
+    }
+}

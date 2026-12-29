@@ -1282,6 +1282,25 @@ impl<'a> Parser<'a> {
                 }
                 TokenKind::Dot => {
                     self.bump();
+                    // tuple projection: .0 .1 ...
+                    if let TokenKind::IntLit(raw) = self.peek().clone() {
+                        let itok = self.bump();
+                        let name = self.interner.intern(&raw);
+                        let span = Span {
+                            file: expr.span.file,
+                            start: expr.span.start,
+                            end: itok.span.end,
+                        };
+                        expr = self.mk_expr(
+                            span,
+                            ExprKind::Member {
+                                base: Box::new(expr),
+                                name,
+                                name_span: itok.span,
+                            },
+                        );
+                        continue;
+                    }
                     let (name, name_span) = self.expect_ident("member name after '.'")?;
                     let span = Span {
                         file: expr.span.file,

@@ -1,0 +1,518 @@
+# json-tool — JSON parser + serializer written in HAPL.
+# Usage:
+#   json-tool test                 run the built-in self-test
+#   json-tool minify <file>        parse and re-emit compact JSON
+#   json-tool get <file> <key>     print a top-level object member
+
+from "std/io" use println, string_from_bytes, parse_f64
+from "std/fs" use read_file
+from "std/env" use args
+
+pub abstraction JsonError of struct {
+    message: String,
+    pos: UIntSize,
+}
+
+pub abstraction JsonPair of struct {
+    key: String,
+    value: Json,
+}
+
+pub abstraction Json of enum {
+    Null,
+    Bool(Bool),
+    Num(Float64),
+    Str(String),
+    Arr(Vec[Json]),
+    Obj(Vec[JsonPair]),
+}
+
+pub abstraction skip_ws of lambda(bytes: [UInt8], pos: UIntSize) -> UIntSize {
+    bind mut i: UIntSize = pos
+    while i < bytes.length && (bytes[i] == 32 || bytes[i] == 9 || bytes[i] == 10 || bytes[i] == 13) {
+        i += 1
+    }
+    i
+}
+
+pub abstraction push_utf8 of lambda(out: inout Vec[UInt8], scalar: UInt32) -> Void {
+    if scalar < 128 {
+        out.push(u8_of(scalar))
+    } else if scalar < 2048 {
+        out.push(u8_of(192 + scalar / 64))
+        out.push(u8_of(128 + scalar % 64))
+    } else if scalar < 65536 {
+        out.push(u8_of(224 + scalar / 4096))
+        out.push(u8_of(128 + (scalar / 64) % 64))
+        out.push(u8_of(128 + scalar % 64))
+    } else {
+        out.push(u8_of(240 + scalar / 262144))
+        out.push(u8_of(128 + (scalar / 4096) % 64))
+        out.push(u8_of(128 + (scalar / 64) % 64))
+        out.push(u8_of(128 + scalar % 64))
+    }
+}
+
+pub abstraction u8_of of lambda(v: UInt32) -> UInt8 {
+    to_u8(v)
+}
+
+pub abstraction parse_string of lambda(bytes: [UInt8], pos: UIntSize) -> Result[(String, UIntSize), JsonError] {
+    bind mut out: Vec[UInt8] = vec_new()
+    bind mut i: UIntSize = pos + 1
+    bind mut error: Optional[JsonError] = None
+    bind mut done: Bool = false
+    while !done {
+        if i >= bytes.length {
+            error = Some(JsonError which { message: "unterminated string", pos: i })
+            done = true
+        } else if bytes[i] == 34 {
+            done = true
+        } else if bytes[i] == 92 {
+            if i + 1 >= bytes.length {
+                error = Some(JsonError which { message: "unterminated escape", pos: i })
+                done = true
+            } else {
+                bind e: UInt8 = bytes[i + 1]
+                if e == 110 {
+                    out.push(10)
+                    i += 2
+                } else if e == 116 {
+                    out.push(9)
+                    i += 2
+                } else if e == 114 {
+                    out.push(13)
+                    i += 2
+                } else if e == 98 {
+                    out.push(8)
+                    i += 2
+                } else if e == 102 {
+                    out.push(12)
+                    i += 2
+                } else if e == 34 || e == 92 || e == 47 {
+                    out.push(e)
+                    i += 2
+                } else if e == 117 {
+                    if i + 5 >= bytes.length {
+                        error = Some(JsonError which { message: "invalid \\u escape", pos: i })
+                        done = true
+                    } else {
+                        bind mut scalar: UInt32 = 0
+                        bind mut j: UIntSize = 0
+                        bind mut bad: Bool = false
+                        while j < 4 {
+                            bind h: UInt8 = bytes[i + 2 + j]
+                            bind d: UInt32 = if h >= 48 && h <= 57 {
+                                to_u32(h - 48)
+                            } else if h >= 65 && h <= 70 {
+                                to_u32(h - 55)
+                            } else if h >= 97 && h <= 102 {
+                                to_u32(h - 87)
+                            } else {
+                                bad = true
+                                to_u32(0)
+                            }
+                            scalar = scalar * 16 + d
+                            j += 1
+                        }
+                        if bad {
+                            error = Some(JsonError which { message: "invalid \\u hex digit", pos: i })
+                            done = true
+                        } else {
+                            push_utf8(inout out, scalar)
+                            i += 6
+                        }
+                    }
+                } else {
+                    error = Some(JsonError which { message: "invalid escape character", pos: i })
+                    done = true
+                }
+            }
+        } else if bytes[i] < 32 {
+            error = Some(JsonError which { message: "control character in string", pos: i })
+            done = true
+        } else {
+            out.push(bytes[i])
+            i += 1
+        }
+    }
+    match error {
+        Some(e) => Err(e),
+        None => Ok((string_from_bytes(out), i + 1)),
+    }
+}
+
+pub abstraction parse_array of lambda(bytes: [UInt8], pos: UIntSize) -> Result[(Json, UIntSize), JsonError] {
+    bind mut items: Vec[Json] = vec_new()
+    bind mut i: UIntSize = skip_ws(bytes, pos + 1)
+    bind mut error: Optional[JsonError] = None
+    bind mut done: Bool = false
+    if i < bytes.length && bytes[i] == 93 {
+        return Ok((Json.Arr(items), i + 1))
+    }
+    while !done {
+        match parse_value_impl(bytes, i) {
+            Ok(pair) => {
+                items.push(pair.0)
+                i = skip_ws(bytes, pair.1)
+                if i < bytes.length && bytes[i] == 44 {
+                    i = skip_ws(bytes, i + 1)
+                } else if i < bytes.length && bytes[i] == 93 {
+                    done = true
+                } else {
+                    error = Some(JsonError which { message: "expected ',' or ']' in array", pos: i })
+                    done = true
+                }
+            }
+            Err(e) => {
+                error = Some(e)
+                done = true
+            }
+        }
+    }
+    match error {
+        Some(e) => Err(e),
+        None => Ok((Json.Arr(items), i + 1)),
+    }
+}
+
+pub abstraction parse_object of lambda(bytes: [UInt8], pos: UIntSize) -> Result[(Json, UIntSize), JsonError] {
+    bind mut pairs: Vec[JsonPair] = vec_new()
+    bind mut i: UIntSize = skip_ws(bytes, pos + 1)
+    bind mut error: Optional[JsonError] = None
+    bind mut done: Bool = false
+    if i < bytes.length && bytes[i] == 125 {
+        return Ok((Json.Obj(pairs), i + 1))
+    }
+    while !done {
+        if i >= bytes.length || bytes[i] != 34 {
+            error = Some(JsonError which { message: "expected object key string", pos: i })
+            done = true
+        } else {
+            match parse_string(bytes, i) {
+                Err(e) => {
+                    error = Some(e)
+                    done = true
+                }
+                Ok(kpair) => {
+                    bind key: String = kpair.0
+                    bind after_key: UIntSize = skip_ws(bytes, kpair.1)
+                    if after_key >= bytes.length || bytes[after_key] != 58 {
+                        error = Some(JsonError which { message: "expected ':' after object key", pos: after_key })
+                        done = true
+                    } else {
+                        match parse_value_impl(bytes, skip_ws(bytes, after_key + 1)) {
+                            Err(e) => {
+                                error = Some(e)
+                                done = true
+                            }
+                            Ok(vpair) => {
+                                pairs.push(JsonPair which { key: key, value: vpair.0 })
+                                i = skip_ws(bytes, vpair.1)
+                                if i < bytes.length && bytes[i] == 44 {
+                                    i = skip_ws(bytes, i + 1)
+                                } else if i < bytes.length && bytes[i] == 125 {
+                                    done = true
+                                } else {
+                                    error = Some(JsonError which { message: "expected ',' or '}' in object", pos: i })
+                                    done = true
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    match error {
+        Some(e) => Err(e),
+        None => Ok((Json.Obj(pairs), i + 1)),
+    }
+}
+
+pub abstraction starts_with_at of lambda(bytes: [UInt8], pos: UIntSize, word: [UInt8]) -> Bool {
+    bind mut ok: Bool = pos + word.length <= bytes.length
+    bind mut j: UIntSize = 0
+    while ok && j < word.length {
+        if bytes[pos + j] != word[j] {
+            ok = false
+        }
+        j += 1
+    }
+    ok
+}
+
+pub abstraction parse_number of lambda(bytes: [UInt8], pos: UIntSize) -> Result[(Json, UIntSize), JsonError] {
+    bind mut i: UIntSize = pos
+    while i < bytes.length && ((bytes[i] >= 48 && bytes[i] <= 57) || bytes[i] == 45 || bytes[i] == 46 || bytes[i] == 43 || bytes[i] == 101 || bytes[i] == 69) {
+        i += 1
+    }
+    bind text: String = string_from_bytes(bytes[pos..i])
+    match parse_f64(text) {
+        Some(v) => Ok((Json.Num(v), i)),
+        None => Err(JsonError which { message: "invalid number", pos: pos }),
+    }
+}
+
+pub abstraction parse_value_impl of lambda(bytes: [UInt8], pos: UIntSize) -> Result[(Json, UIntSize), JsonError] {
+    bind p: UIntSize = skip_ws(bytes, pos)
+    if p >= bytes.length {
+        Err(JsonError which { message: "unexpected end of input", pos: p })
+    } else if bytes[p] == 123 {
+        parse_object(bytes, p)
+    } else if bytes[p] == 91 {
+        parse_array(bytes, p)
+    } else if bytes[p] == 34 {
+        match parse_string(bytes, p) {
+            Ok(pair) => Ok((Json.Str(pair.0), pair.1)),
+            Err(e) => Err(e),
+        }
+    } else if starts_with_at(bytes, p, [116, 114, 117, 101]) {
+        Ok((Json.Bool(true), p + 4))
+    } else if starts_with_at(bytes, p, [102, 97, 108, 115, 101]) {
+        Ok((Json.Bool(false), p + 5))
+    } else if starts_with_at(bytes, p, [110, 117, 108, 108]) {
+        Ok((Json.Null, p + 4))
+    } else if bytes[p] == 45 || (bytes[p] >= 48 && bytes[p] <= 57) {
+        parse_number(bytes, p)
+    } else {
+        Err(JsonError which { message: "unexpected character", pos: p })
+    }
+}
+
+pub abstraction parse_json of lambda(text: String) -> Result[Json, JsonError] {
+    bind bytes: [UInt8] = text.to_bytes()
+    match parse_value_impl(bytes, 0) {
+        Err(e) => Err(e),
+        Ok(pair) => {
+            bind rest: UIntSize = skip_ws(bytes, pair.1)
+            if rest < bytes.length {
+                Err(JsonError which { message: "trailing characters after JSON value", pos: rest })
+            } else {
+                Ok(pair.0)
+            }
+        }
+    }
+}
+
+pub abstraction escape_into of lambda(out: inout Vec[UInt8], s: String) -> Void {
+    bind bytes: [UInt8] = s.to_bytes()
+    for b in bytes {
+        if b == 34 {
+            out.push(92)
+            out.push(34)
+        } else if b == 92 {
+            out.push(92)
+            out.push(92)
+        } else if b == 10 {
+            out.push(92)
+            out.push(110)
+        } else if b == 13 {
+            out.push(92)
+            out.push(114)
+        } else if b == 9 {
+            out.push(92)
+            out.push(116)
+        } else if b < 32 {
+            out.push(92)
+            out.push(117)
+            out.push(48)
+            out.push(48)
+            out.push(48)
+            out.push(u8_of(to_u32(b) / 16))
+            out.push(u8_of(to_u32(b) % 16))
+        } else {
+            out.push(b)
+        }
+    }
+}
+
+pub abstraction write_json of lambda(v: Json) -> String {
+    match v {
+        Json.Null => "null",
+        Json.Bool(b) => b.to_string(),
+        Json.Num(n) => n.to_string(),
+        Json.Str(s) => {
+            bind mut out: Vec[UInt8] = vec_new()
+            out.push(34)
+            escape_into(inout out, s)
+            out.push(34)
+            string_from_bytes(out)
+        }
+        Json.Arr(items) => {
+            bind mut out: Vec[UInt8] = vec_new()
+            out.push(91)
+            bind mut first: Bool = true
+            for item in items {
+                if first {
+                    first = false
+                } else {
+                    out.push(44)
+                }
+                bind piece: [UInt8] = write_json(item).to_bytes()
+                for b in piece {
+                    out.push(b)
+                }
+            }
+            out.push(93)
+            string_from_bytes(out)
+        }
+        Json.Obj(pairs) => {
+            bind mut out: Vec[UInt8] = vec_new()
+            out.push(123)
+            bind mut first: Bool = true
+            for pair in pairs {
+                if first {
+                    first = false
+                } else {
+                    out.push(44)
+                }
+                out.push(34)
+                escape_into(inout out, pair.key)
+                out.push(34)
+                out.push(58)
+                bind piece: [UInt8] = write_json(pair.value).to_bytes()
+                for b in piece {
+                    out.push(b)
+                }
+            }
+            out.push(125)
+            string_from_bytes(out)
+        }
+    }
+}
+
+pub abstraction json_eq of lambda(a: Json, b: Json) -> Bool {
+    match a {
+        Json.Null => match b {
+            Json.Null => true,
+            _ => false,
+        },
+        Json.Bool(x) => match b {
+            Json.Bool(y) => x == y,
+            _ => false,
+        },
+        Json.Num(x) => match b {
+            Json.Num(y) => x == y,
+            _ => false,
+        },
+        Json.Str(x) => match b {
+            Json.Str(y) => x == y,
+            _ => false,
+        },
+        Json.Arr(xs) => match b {
+            Json.Arr(ys) => {
+                bind mut ok: Bool = xs.length == ys.length
+                bind mut i: UIntSize = 0
+                while ok && i < xs.length {
+                    if !json_eq(xs[i], ys[i]) {
+                        ok = false
+                    }
+                    i += 1
+                }
+                ok
+            }
+            _ => false,
+        },
+        Json.Obj(xs) => match b {
+            Json.Obj(ys) => {
+                bind mut ok: Bool = xs.length == ys.length
+                bind mut i: UIntSize = 0
+                while ok && i < xs.length {
+                    if xs[i].key != ys[i].key || !json_eq(xs[i].value, ys[i].value) {
+                        ok = false
+                    }
+                    i += 1
+                }
+                ok
+            }
+            _ => false,
+        },
+    }
+}
+
+pub abstraction get_member of lambda(v: Json, key: String) -> Optional[Json] {
+    match v {
+        Json.Obj(pairs) => {
+            bind mut found: Optional[Json] = None
+            for p in pairs {
+                if p.key == key {
+                    found = Some(p.value)
+                }
+            }
+            found
+        }
+        _ => None,
+    }
+}
+
+pub abstraction self_test of lambda() -> Bool {
+    bind sample: String = "{{\"name\":\"hapl\",\"alpha\":1,\"list\":[1,2.5,true,null],\"nested\":{{\"ok\":true}},\"esc\":\"a\\nb\\u0041\"}}"
+    match parse_json(sample) {
+        Err(_) => false,
+        Ok(v) => match parse_json(write_json(v)) {
+            Ok(w) => json_eq(v, w),
+            Err(_) => false,
+        },
+    }
+}
+
+pub abstraction main of lambda() -> Int32 {
+    bind argv: Vec[String] = args()
+    if argv.length < 2 {
+        println("usage: json-tool <test|minify <file>|get <file> <key>>")
+        return 2
+    }
+    if argv[1] == "test" {
+        if self_test() {
+            println("json ok")
+            0
+        } else {
+            println("json self-test FAILED")
+            1
+        }
+    } else if argv[1] == "minify" && argv.length >= 3 {
+        match read_file(argv[2]) {
+            Ok(content) => match parse_json(content) {
+                Ok(v) => {
+                    println(write_json(v))
+                    0
+                }
+                Err(e) => {
+                    println("parse error: " + e.message + " at " + e.pos.to_string())
+                    1
+                }
+            },
+            Err(_) => {
+                println("json-tool: cannot read file")
+                1
+            }
+        }
+    } else if argv[1] == "get" && argv.length >= 4 {
+        match read_file(argv[2]) {
+            Ok(content) => match parse_json(content) {
+                Ok(v) => match get_member(v, argv[3]) {
+                    Some(found) => {
+                        println(write_json(found))
+                        0
+                    }
+                    None => {
+                        println("json-tool: key not found: " + argv[3])
+                        2
+                    }
+                },
+                Err(e) => {
+                    println("parse error: " + e.message + " at " + e.pos.to_string())
+                    1
+                }
+            },
+            Err(_) => {
+                println("json-tool: cannot read file")
+                1
+            }
+        }
+    } else {
+        println("usage: json-tool <test|minify <file>|get <file> <key>>")
+        return 2
+    }
+}

@@ -57,3 +57,19 @@ pub abstraction slice_index_of_i64 of lambda(xs: [Int64], v: Int64) -> Optional[
     }
     result
 }
+
+pub abstraction vec_push[T] of lambda(v: inout Vec[T], x: T) -> Void {
+    v.push(x)
+}
+
+pub abstraction vec_pop[T] of lambda(v: inout Vec[T]) -> Optional[T] {
+    v.pop()
+}
+
+pub abstraction vec_sum_i64 of lambda(xs: Vec[Int64]) -> Int64 {
+    bind mut total: Int64 = 0
+    for x in xs {
+        total += x
+    }
+    total
+}

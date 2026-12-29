@@ -156,3 +156,54 @@ pub abstraction contains_str of lambda(s: String, needle: String) -> Bool {
         found
     }
 }
+
+pub abstraction split_lines of lambda(s: String) -> Vec[String] {
+    bind bytes: [UInt8] = s.to_bytes()
+    bind mut result: Vec[String] = vec_new()
+    bind mut start: UIntSize = 0
+    bind mut i: UIntSize = 0
+    while i < bytes.length {
+        if bytes[i] == 10 {
+            bind end: UIntSize = if i > start && bytes[i - 1] == 13 { i - 1 } else { i }
+            result.push(string_from_bytes(bytes[start..end]))
+            start = i + 1
+        }
+        i += 1
+    }
+    if start < bytes.length {
+        result.push(string_from_bytes(bytes[start..bytes.length]))
+    }
+    result
+}
+
+pub abstraction F64Result of struct {
+    found: Bool,
+    value: Float64,
+}
+
+pub abstraction c_parse_f64 of extern "hapl_parse_f64" lambda(s: String) -> F64Result
+
+pub abstraction parse_f64 of lambda(s: String) -> Optional[Float64] {
+    bind r: F64Result = c_parse_f64(s)
+    if r.found {
+        Some(r.value)
+    } else {
+        None
+    }
+}
+
+pub abstraction I64Result of struct {
+    found: Bool,
+    value: Int64,
+}
+
+pub abstraction c_parse_i64 of extern "hapl_parse_i64" lambda(s: String) -> I64Result
+
+pub abstraction parse_i64 of lambda(s: String) -> Optional[Int64] {
+    bind r: I64Result = c_parse_i64(s)
+    if r.found {
+        Some(r.value)
+    } else {
+        None
+    }
+}

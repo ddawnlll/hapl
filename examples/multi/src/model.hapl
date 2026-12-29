@@ -1,0 +1,9 @@
+# model — money types for the multi-module demo project.
+
+pub abstraction MoneyUSD of Int64 opaque
+    operators {
+        + : (MoneyUSD, MoneyUSD) -> MoneyUSD,
+        - : (MoneyUSD, MoneyUSD) -> MoneyUSD,
+    }
+
+pub abstraction TaxRate of Int64 opaque

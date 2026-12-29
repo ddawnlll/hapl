@@ -1,0 +1,10 @@
+[project]
+name = "multi-demo"
+version = "0.1.0"
+entry = "src/main.hapl"
+
+[profile.dev]
+opt = "0"
+
+[profile.release]
+opt = "2"

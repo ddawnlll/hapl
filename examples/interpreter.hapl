@@ -1,0 +1,183 @@
+# interpreter — integer arithmetic expression evaluator.
+# Usage: interpreter "<expr>"     e.g. interpreter "2 + 3 * (4 - 1)"
+# Grammar: expr := term (('+'|'-') term)*; term := factor (('*'|'/'|'%') factor)*;
+#          factor := number | '(' expr ')' | '-' factor
+
+from "std/io" use println, string_from_bytes
+from "std/env" use args
+
+pub abstraction EvalError of struct {
+    message: String,
+    pos: UIntSize,
+}
+
+pub abstraction skip_ws of lambda(bytes: [UInt8], pos: UIntSize) -> UIntSize {
+    bind mut i: UIntSize = pos
+    while i < bytes.length && (bytes[i] == 32 || bytes[i] == 9 || bytes[i] == 10 || bytes[i] == 13) {
+        i += 1
+    }
+    i
+}
+
+pub abstraction parse_factor of lambda(bytes: [UInt8], pos: UIntSize) -> Result[(Int64, UIntSize), EvalError] {
+    bind p: UIntSize = skip_ws(bytes, pos)
+    if p >= bytes.length {
+        Err(EvalError which { message: "unexpected end of expression", pos: p })
+    } else if bytes[p] == 40 {
+        match parse_expr_impl(bytes, p + 1) {
+            Ok(pair) => {
+                bind q: UIntSize = skip_ws(bytes, pair.1)
+                if q < bytes.length && bytes[q] == 41 {
+                    Ok((pair.0, q + 1))
+                } else {
+                    Err(EvalError which { message: "expected ')'", pos: q })
+                }
+            }
+            Err(e) => Err(e),
+        }
+    } else if bytes[p] == 45 {
+        match parse_factor(bytes, p + 1) {
+            Ok(pair) => Ok((0 - pair.0, pair.1)),
+            Err(e) => Err(e),
+        }
+    } else if bytes[p] >= 48 && bytes[p] <= 57 {
+        bind mut value: Int64 = 0
+        bind mut i: UIntSize = p
+        bind mut overflow: Bool = false
+        while i < bytes.length && bytes[i] >= 48 && bytes[i] <= 57 {
+            bind d: Int64 = to_i64(bytes[i] - 48)
+            if value > (9223372036854775807 - d) / 10 {
+                overflow = true
+            }
+            value = value * 10 + d
+            i += 1
+        }
+        if overflow {
+            Err(EvalError which { message: "integer literal overflow", pos: p })
+        } else {
+            Ok((value, i))
+        }
+    } else {
+        Err(EvalError which { message: "unexpected character", pos: p })
+    }
+}
+
+pub abstraction parse_term of lambda(bytes: [UInt8], pos: UIntSize) -> Result[(Int64, UIntSize), EvalError] {
+    match parse_factor(bytes, pos) {
+        Err(e) => Err(e),
+        Ok(first) => {
+            bind mut acc: Int64 = first.0
+            bind mut i: UIntSize = first.1
+            bind mut error: Optional[EvalError] = None
+            bind mut done: Bool = false
+            while !done {
+                bind p: UIntSize = skip_ws(bytes, i)
+                if p < bytes.length && (bytes[p] == 42 || bytes[p] == 47 || bytes[p] == 37) {
+                    match parse_factor(bytes, p + 1) {
+                        Ok(rhs) => {
+                            if bytes[p] == 42 {
+                                acc = acc * rhs.0
+                            } else if rhs.0 == 0 {
+                                error = Some(EvalError which { message: "division by zero", pos: p })
+                                done = true
+                            } else if bytes[p] == 47 {
+                                acc = acc / rhs.0
+                            } else {
+                                acc = acc % rhs.0
+                            }
+                            i = rhs.1
+                        }
+                        Err(e) => {
+                            error = Some(e)
+                            done = true
+                        }
+                    }
+                } else {
+                    i = p
+                    done = true
+                }
+            }
+            match error {
+                Some(e) => Err(e),
+                None => Ok((acc, i)),
+            }
+        }
+    }
+}
+
+pub abstraction parse_expr_impl of lambda(bytes: [UInt8], pos: UIntSize) -> Result[(Int64, UIntSize), EvalError] {
+    match parse_term(bytes, pos) {
+        Err(e) => Err(e),
+        Ok(first) => {
+            bind mut acc: Int64 = first.0
+            bind mut i: UIntSize = first.1
+            bind mut error: Optional[EvalError] = None
+            bind mut done: Bool = false
+            while !done {
+                bind p: UIntSize = skip_ws(bytes, i)
+                if p < bytes.length && (bytes[p] == 43 || bytes[p] == 45) {
+                    match parse_term(bytes, p + 1) {
+                        Ok(rhs) => {
+                            if bytes[p] == 43 {
+                                acc = acc + rhs.0
+                            } else {
+                                acc = acc - rhs.0
+                            }
+                            i = rhs.1
+                        }
+                        Err(e) => {
+                            error = Some(e)
+                            done = true
+                        }
+                    }
+                } else {
+                    i = p
+                    done = true
+                }
+            }
+            match error {
+                Some(e) => Err(e),
+                None => Ok((acc, i)),
+            }
+        }
+    }
+}
+
+pub abstraction eval_text of lambda(text: String) -> Result[Int64, EvalError] {
+    bind bytes: [UInt8] = text.to_bytes()
+    match parse_expr_impl(bytes, 0) {
+        Ok(pair) => {
+            bind rest: UIntSize = skip_ws(bytes, pair.1)
+            if rest < bytes.length {
+                Err(EvalError which { message: "trailing characters after expression", pos: rest })
+            } else {
+                Ok(pair.0)
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+pub abstraction main of lambda() -> Int32 {
+    bind argv: Vec[String] = args()
+    if argv.length < 2 {
+        println("usage: interpreter \"<expr>\"")
+        return 2
+    }
+    bind mut text: String = argv[1]
+    bind mut i: UIntSize = 2
+    while i < argv.length {
+        text = text + " " + argv[i]
+        i += 1
+    }
+    match eval_text(text) {
+        Ok(v) => {
+            println(v)
+            0
+        }
+        Err(e) => {
+            println("error: " + e.message + " at " + e.pos.to_string())
+            1
+        }
+    }
+}

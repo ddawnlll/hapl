@@ -1,0 +1,61 @@
+# bench — micro-benchmarks also implemented in baseline.c.
+# Output format must match baseline.c exactly:
+#   fib=<n> sum=<n> vec=<n>
+
+from "std/io" use println, parse_i64
+from "std/env" use args
+
+pub abstraction fib of lambda(n: Int64) -> Int64 {
+    bind mut a: Int64 = 0
+    bind mut b: Int64 = 1
+    bind mut i: Int64 = 0
+    while i < n {
+        bind t: Int64 = a + b
+        a = b
+        b = t
+        i += 1
+    }
+    a
+}
+
+pub abstraction sum_loop of lambda(n: Int64) -> Int64 {
+    bind mut total: Int64 = 0
+    bind mut i: Int64 = 1
+    while i <= n {
+        total += i
+        i += 1
+    }
+    total
+}
+
+pub abstraction vec_bench of lambda(n: UIntSize) -> UInt64 {
+    bind mut xs: Vec[UInt64] = vec_new()
+    bind mut i: UIntSize = 0
+    while i < n {
+        xs.push(to_u64(i))
+        i += 1
+    }
+    bind mut total: UInt64 = 0
+    for x in xs {
+        total += x
+    }
+    total
+}
+
+pub abstraction main of lambda() -> Int32 {
+    bind argv: Vec[String] = args()
+    bind mut scale: Int64 = 1
+    if argv.length >= 2 {
+        match parse_i64(argv[1]) {
+            Some(v) => {
+                scale = v
+            }
+            None => {
+                println("usage: bench [scale]")
+                return 2
+            }
+        }
+    }
+    println("fib=" + fib(30 * scale).to_string() + " sum=" + sum_loop(1000000 * scale).to_string() + " vec=" + vec_bench(to_usize(100000 * scale)).to_string())
+    0
+}

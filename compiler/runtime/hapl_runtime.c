@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 /* hapl_runtime.c — see hapl_runtime.h for the contract.
  *
  * ISO C17. Hosted builds (default) use malloc/free + libc string/memory.
@@ -709,5 +710,161 @@ int64_t hapl_time_now_ns(void) {
 #else
     hapl_fail("hapl_time_now_ns requires a hosted runtime");
     return 0;
+#endif
+}
+
+
+/* ---------- parsing / conversion ---------- */
+
+hapl_F64Result hapl_parse_f64(hapl_String s) {
+    hapl_F64Result out;
+    out.found = false;
+    out.value = 0.0;
+#ifndef HAPL_FREESTANDING
+    {
+        char *copy = (char *)hapl_str_to_cstring(&s);
+        char *end = NULL;
+        double v = strtod(copy, &end);
+        if (end != copy && end != NULL && *end == '\0') {
+            out.found = true;
+            out.value = v;
+        }
+        return out;
+    }
+#else
+    (void)s;
+    hapl_fail("hapl_parse_f64 requires a hosted runtime");
+    return out;
+#endif
+}
+
+hapl_I64Result hapl_parse_i64(hapl_String s) {
+    hapl_I64Result out;
+    out.found = false;
+    out.value = 0;
+#ifndef HAPL_FREESTANDING
+    {
+        char *copy = (char *)hapl_str_to_cstring(&s);
+        char *end = NULL;
+        long long v = strtoll(copy, &end, 10);
+        if (end != copy && end != NULL && *end == '\0') {
+            out.found = true;
+            out.value = (int64_t)v;
+        }
+        return out;
+    }
+#else
+    (void)s;
+    hapl_fail("hapl_parse_i64 requires a hosted runtime");
+    return out;
+#endif
+}
+
+int32_t hapl_i64_to_i32(int64_t v) {
+    return hapl_check_range_i32(v);
+}
+
+/* ---------- sockets ---------- */
+
+#ifndef HAPL_FREESTANDING
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+int32_t hapl_socket_listen(int32_t port) {
+#ifndef HAPL_FREESTANDING
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    struct sockaddr_in addr;
+    if (fd < 0) {
+        return -1;
+    }
+    (void)setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons((uint16_t)port);
+    addr.sin_addr.s_addr = htonl(0x7F000001u); /* 127.0.0.1 */
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        close(fd);
+        return -1;
+    }
+    if (listen(fd, 16) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+#else
+    (void)port;
+    hapl_fail("sockets require a hosted runtime");
+    return -1;
+#endif
+}
+
+int32_t hapl_socket_accept(int32_t listen_fd) {
+#ifndef HAPL_FREESTANDING
+    int fd = accept(listen_fd, NULL, NULL);
+    return fd;
+#else
+    (void)listen_fd;
+    hapl_fail("sockets require a hosted runtime");
+    return -1;
+#endif
+}
+
+hapl_RawBuffer hapl_conn_read(int32_t fd, uint64_t cap_) {
+    hapl_RawBuffer out;
+    out.ptr = NULL;
+    out.len = 0;
+    out.err = 3;
+#ifndef HAPL_FREESTANDING
+    {
+        size_t cap = (size_t)cap_;
+        unsigned char *buf = (unsigned char *)hapl_alloc(cap + 1u, 1u);
+        ssize_t n = recv(fd, buf, cap, 0);
+        if (n < 0) {
+            out.err = 3;
+            return out;
+        }
+        out.ptr = buf;
+        out.len = (size_t)n;
+        out.err = 0;
+        return out;
+    }
+#else
+    (void)fd;
+    (void)cap_;
+    hapl_fail("sockets require a hosted runtime");
+    return out;
+#endif
+}
+
+int32_t hapl_conn_write(int32_t fd, const uint8_t *data, uint64_t len_) {
+#ifndef HAPL_FREESTANDING
+    size_t len = (size_t)len_;
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t n = send(fd, data + sent, len - sent, 0);
+        if (n <= 0) {
+            return -1;
+        }
+        sent += (size_t)n;
+    }
+    return 0;
+#else
+    (void)fd;
+    (void)data;
+    (void)len_;
+    hapl_fail("sockets require a hosted runtime");
+    return -1;
+#endif
+}
+
+void hapl_conn_close(int32_t fd) {
+#ifndef HAPL_FREESTANDING
+    close(fd);
+#else
+    (void)fd;
 #endif
 }

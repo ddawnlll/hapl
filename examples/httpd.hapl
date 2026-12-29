@@ -1,0 +1,84 @@
+# httpd — tiny HTTP/1.1 server over the stdlib socket FFI helpers.
+# Usage: httpd [port]     (default 8080; loopback only)
+# Routes: GET /hello -> greeting, GET /echo -> request line, else 404.
+
+from "std/io" use println, str_from_bytes, contains_str
+from "std/env" use args
+from "std/math" use i64_to_i32
+from "std/io" use parse_i64
+
+pub abstraction RawBuffer of struct {
+    ptr: *const UInt8,
+    len: UIntSize,
+    err: Int32,
+}
+
+pub abstraction c_listen of extern "hapl_socket_listen" lambda(port: Int32) -> Int32
+
+pub abstraction c_accept of extern "hapl_socket_accept" lambda(listen_fd: Int32) -> Int32
+
+pub abstraction c_read of extern "hapl_conn_read" lambda(fd: Int32, cap: UIntSize) -> RawBuffer
+
+pub abstraction c_write of extern "hapl_conn_write" lambda(fd: Int32, data: *const UInt8, len: UIntSize) -> Int32
+
+pub abstraction c_close of extern "hapl_conn_close" lambda(fd: Int32) -> Void
+
+pub abstraction handle of lambda(request: String) -> String {
+    bind body: String = if contains_str(request, "GET /hello") {
+        "Hello from HAPL httpd!\n"
+    } else if contains_str(request, "GET /echo") {
+        request
+    } else if contains_str(request, "GET /") {
+        "Usage: GET /hello or GET /echo\n"
+    } else {
+        "Bad request\n"
+    }
+    "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: " + body.length.to_string() + "\r\nConnection: close\r\n\r\n" + body
+}
+
+pub abstraction respond of lambda(fd: Int32) -> Void {
+    bind raw: RawBuffer = c_read(fd, 8192)
+    if raw.err == 0 {
+        bind request: String = str_from_bytes(raw.ptr, raw.len)
+        bind response: String = handle(request)
+        unsafe {
+            bind bytes: [UInt8] = response.to_bytes()
+            c_write(fd, bytes.ptr, to_usize(bytes.length))
+            c_close(fd)
+        }
+    }
+}
+
+pub abstraction serve of lambda(port: Int32) -> Int32 {
+    bind listen_fd: Int32 = c_listen(port)
+    if listen_fd < 0 {
+        println("httpd: cannot listen on port " + port.to_string())
+        return 1
+    }
+    println("httpd: listening on 127.0.0.1:" + port.to_string())
+    bind mut running: Bool = true
+    while running {
+        bind fd: Int32 = c_accept(listen_fd)
+        if fd >= 0 {
+            respond(fd)
+        }
+    }
+    0
+}
+
+pub abstraction main of lambda() -> Int32 {
+    bind argv: Vec[String] = args()
+    bind mut port: Int64 = 8080
+    if argv.length >= 2 {
+        match parse_i64(argv[1]) {
+            Some(v) => {
+                port = v
+            }
+            None => {
+                println("httpd: invalid port '" + argv[1] + "'")
+                return 2
+            }
+        }
+    }
+    serve(i64_to_i32(port))
+}

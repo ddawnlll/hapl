@@ -1,0 +1,12 @@
+# main — multi-module demo entry point.
+
+from "std/io" use println
+from "model" use MoneyUSD, TaxRate
+from "pricing" use invoice_total
+
+pub abstraction main of lambda() -> Int32 {
+    bind price: MoneyUSD = MoneyUSD.make(20000)
+    bind rate: TaxRate = TaxRate.make(1000)
+    println("total cents: " + invoice_total(price, rate).raw.to_string())
+    0
+}

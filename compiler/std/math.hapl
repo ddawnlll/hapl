@@ -54,3 +54,5 @@ pub abstraction min_f64 of lambda(a: Float64, b: Float64) -> Float64 {
 pub abstraction max_f64 of lambda(a: Float64, b: Float64) -> Float64 {
     if a > b { a } else { b }
 }
+
+pub abstraction i64_to_i32 of extern "hapl_i64_to_i32" lambda(x: Int64) -> Int32

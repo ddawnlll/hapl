@@ -144,8 +144,9 @@ fn write_emit_out(mir: &MirProgram, stem: &str, out_dir: &Path) -> Result<PathBu
     std::fs::create_dir_all(out_dir)
         .map_err(|e| format!("cannot create {}: {e}", out_dir.display()))?;
     let emitted = emit_program(mir, stem);
-    let header_path = out_dir.join(format!("{stem}.h"));
-    let source_path = out_dir.join(format!("{stem}.c"));
+    let file_stem = haplc::mlir::sanitize(stem);
+    let header_path = out_dir.join(format!("{file_stem}.h"));
+    let source_path = out_dir.join(format!("{file_stem}.c"));
     std::fs::write(&header_path, &emitted.header)
         .map_err(|e| format!("cannot write {}: {e}", header_path.display()))?;
     std::fs::write(&source_path, &emitted.source)
@@ -440,6 +441,7 @@ fn build_exe(
         }
         cmd.arg("-o").arg(out_exe);
         cmd.arg(&source_path).arg(&runtime_c);
+        cmd.arg("-lm");
     }
     match cmd.status() {
         Ok(s) if s.success() => Ok(out_exe.to_path_buf()),

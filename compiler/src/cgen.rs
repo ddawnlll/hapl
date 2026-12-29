@@ -77,8 +77,10 @@ fn by_value_refs(kind: &MirTypeKind, names: &HashSet<String>) -> Vec<String> {
             }
         }
         MirTypeKind::Opaque { repr } => visit(repr, &mut refs),
-        MirTypeKind::Slice { elem } => visit(elem, &mut refs),
-        MirTypeKind::VecOf { elem } => visit(elem, &mut refs),
+        // Slice/Vec store `elem*` — a pointer to a merely forward-declared
+        // element type is complete enough in C, so no ordering constraint.
+        MirTypeKind::Slice { .. } => {}
+        MirTypeKind::VecOf { .. } => {}
         MirTypeKind::ArrayDef { elem, .. } => visit(elem, &mut refs),
         MirTypeKind::Closure { params, ret } => {
             for t in params {
@@ -236,6 +238,17 @@ fn emit_header(
             "hapl_fs_exists",
             "hapl_getenv2",
             "hapl_time_now_ns",
+            "strlen",
+            "sqrt",
+            "malloc",
+            "free",
+            "realloc",
+            "puts",
+            "putchar",
+            "memcpy",
+            "memmove",
+            "memset",
+            "memcmp",
             "hapl_runtime_args",
             "hapl_fail",
             "hapl_alloc",
@@ -284,6 +297,7 @@ fn emit_source(prog: &MirProgram, module: &str, typedefs: &HashMap<String, MirTy
     if !prog.globals.is_empty() {
         s.push('\n');
     }
+    s.push_str(&emit_vec_helpers(prog, typedefs));
     for f in &prog.functions {
         if f.is_extern {
             continue;
@@ -705,6 +719,171 @@ pub fn c_string(s: &str) -> String {
 
 pub const RUNTIME_H: &str = include_str!("../runtime/hapl_runtime.h");
 pub const RUNTIME_C: &str = include_str!("../runtime/hapl_runtime.c");
+
+/// Collect `hapl_vec_push_*` / `hapl_vec_pop_*` calls used in the program
+/// and generate their per-element C helpers (arena-growing Vec ops).
+fn emit_vec_helpers(prog: &MirProgram, typedefs: &HashMap<String, MirTypeKind>) -> String {
+    // (helper name, elem c-type, optional return type for pop)
+    let mut found: std::collections::BTreeMap<String, (String, String)> =
+        std::collections::BTreeMap::new();
+    fn visit_expr(e: &MirExpr, found: &mut std::collections::BTreeMap<String, (String, String)>) {
+        match &e.kind {
+            MirExprKind::CallFn { name, args } => {
+                if name.starts_with("hapl_vec_push_") || name.starts_with("hapl_vec_pop_") {
+                    found.insert(name.clone(), (e.ty.clone(), String::new()));
+                }
+                for a in args {
+                    visit_expr(&a.expr, found);
+                }
+            }
+            MirExprKind::CheckedBinOp { left, right, .. }
+            | MirExprKind::RawBinOp { left, right, .. } => {
+                visit_expr(left, found);
+                visit_expr(right, found);
+            }
+            MirExprKind::UnaryOp { expr, .. }
+            | MirExprKind::Deref { expr }
+            | MirExprKind::ToString { expr, .. }
+            | MirExprKind::ToCString { expr }
+            | MirExprKind::Cast { expr, .. }
+            | MirExprKind::AllocCopy { expr } => visit_expr(expr, found),
+            MirExprKind::CallValue { callee, args } => {
+                visit_expr(callee, found);
+                for a in args {
+                    visit_expr(&a.expr, found);
+                }
+            }
+            MirExprKind::Member { base, .. } => visit_expr(base, found),
+            MirExprKind::IndexChecked { base, index } => {
+                visit_expr(base, found);
+                visit_expr(index, found);
+            }
+            MirExprKind::StructInit { fields, .. } => {
+                for (_, f) in fields {
+                    visit_expr(f, found);
+                }
+            }
+            MirExprKind::ArrayInit { elems, .. } => {
+                for el in elems {
+                    visit_expr(el, found);
+                }
+            }
+            MirExprKind::EnumInit {
+                payload: Some(p), ..
+            } => visit_expr(p, found),
+            MirExprKind::EnumInit { .. } => {}
+            MirExprKind::OpaqueInit { value, .. } => visit_expr(value, found),
+            MirExprKind::ClosureInit { env: Some(ev), .. } => visit_expr(ev, found),
+            MirExprKind::ClosureInit { .. } => {}
+            MirExprKind::StringConcat { parts } => {
+                for p in parts {
+                    visit_expr(p, found);
+                }
+            }
+            MirExprKind::CheckExpr { cond, value, .. } => {
+                visit_expr(cond, found);
+                visit_expr(value, found);
+            }
+            _ => {}
+        }
+    }
+    fn visit_stmts(
+        stmts: &[MirStmt],
+        found: &mut std::collections::BTreeMap<String, (String, String)>,
+    ) {
+        for st in stmts {
+            match st {
+                MirStmt::Let { init: Some(i), .. } => visit_expr(i, found),
+                MirStmt::Let { .. } => {}
+                MirStmt::Assign { target, value } => {
+                    visit_expr(target, found);
+                    visit_expr(value, found);
+                }
+                MirStmt::Return(Some(e)) => visit_expr(e, found),
+                MirStmt::If {
+                    cond,
+                    then_body,
+                    else_body,
+                } => {
+                    visit_expr(cond, found);
+                    visit_stmts(then_body, found);
+                    visit_stmts(else_body, found);
+                }
+                MirStmt::While { cond, body } => {
+                    visit_expr(cond, found);
+                    visit_stmts(body, found);
+                }
+                MirStmt::Expr(e) => visit_expr(e, found),
+                MirStmt::Block(body) => visit_stmts(body, found),
+                MirStmt::Check { cond, .. } => visit_expr(cond, found),
+                MirStmt::Match { arms, .. } => {
+                    for a in arms {
+                        for c in &a.conds {
+                            visit_expr(c, found);
+                        }
+                        visit_stmts(&a.binds, found);
+                        visit_stmts(&a.body, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    for f in &prog.functions {
+        visit_stmts(&f.body, &mut found);
+    }
+    for g in &prog.globals {
+        if let Some(i) = &g.init {
+            visit_expr(i, &mut found);
+        }
+    }
+    visit_stmts(&prog.init_stmts, &mut found);
+    if found.is_empty() {
+        return String::new();
+    }
+    let primitives = [
+        "int64_t",
+        "uint64_t",
+        "int32_t",
+        "uint32_t",
+        "int16_t",
+        "uint16_t",
+        "int8_t",
+        "uint8_t",
+        "float",
+        "double",
+        "bool",
+        "hapl_String",
+        "char*",
+    ];
+    let mut candidates: Vec<String> = typedefs.keys().cloned().collect();
+    candidates.extend(primitives.iter().map(|s| s.to_string()));
+    let mut out = String::new();
+    for (name, (ret_ty, _)) in &found {
+        let suffix = name
+            .strip_prefix("hapl_vec_push_")
+            .or_else(|| name.strip_prefix("hapl_vec_pop_"))
+            .unwrap_or("");
+        let Some(elem_c) = candidates.iter().find(|c| sanitize(c) == suffix).cloned() else {
+            continue;
+        };
+        let vec_c = if elem_c == "hapl_String" {
+            "hapl_VecStr".to_string()
+        } else {
+            format!("hapl_Vec_{}", sanitize(&elem_c))
+        };
+        if name.starts_with("hapl_vec_push_") {
+            out.push_str(&format!(
+                "static void {name}({vec_c}* v, {elem_c} x) {{\n    if (v->len == v->cap) {{\n        size_t ncap = v->cap == 0 ? 4u : v->cap * 2u;\n        {elem_c}* nbuf = ({elem_c}*)hapl_alloc(ncap * sizeof({elem_c}), _Alignof({elem_c}));\n        if (v->len > 0) {{ memcpy(nbuf, v->ptr, v->len * sizeof({elem_c})); }}\n        v->ptr = nbuf;\n        v->cap = ncap;\n    }}\n    v->ptr[v->len] = x;\n    v->len++;\n}}\n\n"
+            ));
+        } else {
+            out.push_str(&format!(
+                "static {ret_ty} {name}({vec_c}* v) {{\n    {ret_ty} r;\n    if (v->len == 0) {{ r.tag = 1u; r.u._unused = 0; return r; }}\n    v->len--;\n    r.tag = 0u;\n    r.u.f0 = v->ptr[v->len];\n    return r;\n}}\n\n"
+            ));
+        }
+    }
+    out
+}
 
 #[cfg(test)]
 mod tests {

@@ -36,6 +36,7 @@ pub struct Specials {
     pub ordering: Symbol,
     pub validation_error: Symbol,
     pub cstring: Symbol,
+    pub vec: Symbol,
     pub t: Symbol,
     pub e: Symbol,
     pub ok: Symbol,
@@ -69,6 +70,7 @@ pub struct Checker<'a> {
     optional_def: usize,
     validation_error_def: usize,
     cstring_def: usize,
+    vec_def: usize,
 }
 
 pub struct CheckOutput {
@@ -106,6 +108,7 @@ impl<'a> Checker<'a> {
             optional_def: 0,
             validation_error_def: 0,
             cstring_def: 0,
+            vec_def: 0,
         }
     }
 
@@ -315,6 +318,13 @@ impl<'a> Checker<'a> {
             (Type::Slice(a), Type::Array(b, _)) | (Type::Array(b, _), Type::Slice(a)) => {
                 self.unify_ctx(a, b, span, ctx)
             }
+            (Type::Slice(a), Type::Nominal(id, args))
+            | (Type::Nominal(id, args), Type::Slice(a))
+                if self.def_name_is(*id, "Vec") && args.len() == 1 =>
+            {
+                let b = args[0].clone();
+                self.unify_ctx(a, &b, span, ctx)
+            }
             (Type::Array(a, na), Type::Array(b, nb)) => {
                 if let (Some(x), Some(y)) = (na, nb) {
                     if x != y {
@@ -491,6 +501,7 @@ impl<'a> Checker<'a> {
             defined_here: false,
         });
         self.def_by_name.insert(sp.cstring, self.cstring_def);
+        self.vec_def = self.find_or_create_imported(sp.vec, dummy_span);
     }
 
     fn result_type(&self, ok: Type, err: Type) -> Type {
@@ -839,7 +850,15 @@ impl<'a> Checker<'a> {
         }
         match &block.final_expr {
             Some(e) => self.check_expr(e, expected),
-            None => Type::Void,
+            None => {
+                // A block that returns at this level has bottom type
+                // (it never falls through), unifying with any branch type.
+                if block.stmts.iter().any(|s| matches!(s, Stmt::Return { .. })) {
+                    Type::Nothing
+                } else {
+                    Type::Void
+                }
+            }
         }
     }
 
@@ -1487,6 +1506,20 @@ impl<'a> Checker<'a> {
             ExprKind::Try(e) => {
                 let bt_raw = self.check_expr(e, None);
                 let bt = self.prune(&bt_raw);
+                // `?` requires an enclosing Result/Optional-returning function
+                // (or an as-yet-unresolved return type).
+                if let Some(ret) = self.fn_ret_stack.last().cloned() {
+                    let retp = self.prune(&ret);
+                    let ok_ctx = matches!(retp, Type::Var(_) | Type::Error | Type::Nothing)
+                        || matches!(&retp, Type::Nominal(rid, rargs) if (*rid == self.result_def && rargs.len() == 2) || (*rid == self.optional_def && rargs.len() == 1));
+                    if !ok_ctx {
+                        self.err(
+                            "HAPL_TYPE_TRY_IN_NON_RESULT_FN",
+                            format!("'?' propagation requires the enclosing function to return Result or Optional, not {}", self.type_name(&retp)),
+                            expr.span,
+                        );
+                    }
+                }
                 match &bt {
                     Type::Nominal(id, args) if *id == self.result_def && args.len() == 2 => {
                         // unify error component with enclosing fn return if Result
@@ -1812,6 +1845,68 @@ impl<'a> Checker<'a> {
             }
         }
 
+        // Intrinsic numeric conversions to_i64/to_u64/... (wrapping C-cast semantics).
+        if let ExprKind::Ident(fsym) = &callee.kind {
+            let cname = self.name(*fsym);
+            let target: Option<Type> = match cname.as_str() {
+                "to_i64" => Some(Type::Int(IntKind::I64)),
+                "to_u64" => Some(Type::Int(IntKind::U64)),
+                "to_i32" => Some(Type::Int(IntKind::I32)),
+                "to_u32" => Some(Type::Int(IntKind::U32)),
+                "to_f64" => Some(Type::Float(FloatKind::F64)),
+                "to_f32" => Some(Type::Float(FloatKind::F32)),
+                "to_u8" => Some(Type::Int(IntKind::U8)),
+                "to_i8" => Some(Type::Int(IntKind::I8)),
+                "to_u16" => Some(Type::Int(IntKind::U16)),
+                "to_i16" => Some(Type::Int(IntKind::I16)),
+                "to_usize" => Some(Type::Int(IntKind::USize)),
+                "to_isize" => Some(Type::Int(IntKind::ISize)),
+                _ => None,
+            };
+            if let Some(target_ty) = target {
+                if args.len() != 1 {
+                    self.err(
+                        "HAPL_TYPE_ARG_COUNT",
+                        format!(
+                            "conversion '{cname}' expects 1 argument, found {}",
+                            args.len()
+                        ),
+                        expr.span,
+                    );
+                }
+                for a in args {
+                    let t = self.check_expr(&a.expr, None);
+                    let pt = self.prune(&t);
+                    if !(pt.is_numeric() || matches!(pt, Type::Var(_) | Type::Error)) {
+                        self.err(
+                            "HAPL_TYPE_MISMATCH",
+                            format!(
+                                "conversion '{cname}' requires a numeric argument, found {}",
+                                self.type_name(&pt)
+                            ),
+                            a.expr.span,
+                        );
+                    }
+                }
+                if let Some(exp) = &expected {
+                    let e2 = exp.clone();
+                    self.unify_ctx(&e2, &target_ty, expr.span, "conversion result type");
+                }
+                return target_ty;
+            }
+        }
+        // Intrinsic vec_new(): fresh Vec[T] (T from expected type or a fresh var).
+        if let ExprKind::Ident(fsym) = &callee.kind {
+            if self.name(*fsym) == "vec_new" && args.is_empty() {
+                let elem = self.fresh_var();
+                let ty = Type::Nominal(self.vec_def, vec![elem]);
+                if let Some(exp) = &expected {
+                    let e2 = exp.clone();
+                    self.unify_ctx(&e2, &ty, expr.span, "vec_new result type");
+                }
+                return ty;
+            }
+        }
         // Intrinsic println/print: Display-polymorphic (spec §7 intrinsics).
         if let ExprKind::Ident(fsym) = &callee.kind {
             let fname = self.name(*fsym);
@@ -2077,6 +2172,42 @@ impl<'a> Checker<'a> {
                 self.check_no_args(expr, args, &mname);
                 Some(Type::Slice(Box::new(Type::Int(IntKind::U8))))
             }
+            "push" => {
+                let is_vec =
+                    matches!(&base_pruned, Type::Nominal(id, _) if self.def_name_is(*id, "Vec"));
+                if is_vec {
+                    let elem = match &base_pruned {
+                        Type::Nominal(_, a) if !a.is_empty() => a[0].clone(),
+                        _ => Type::Error,
+                    };
+                    if args.len() != 1 {
+                        self.err(
+                            "HAPL_TYPE_ARG_COUNT",
+                            format!("'push' expects 1 argument, found {}", args.len()),
+                            expr.span,
+                        );
+                    }
+                    for a in args {
+                        let t = self.check_expr(&a.expr, Some(elem.clone()));
+                        self.unify_ctx(&elem, &t, a.expr.span, "push argument type");
+                    }
+                    return Some(Type::Void);
+                }
+                None
+            }
+            "pop" => {
+                let is_vec =
+                    matches!(&base_pruned, Type::Nominal(id, _) if self.def_name_is(*id, "Vec"));
+                if is_vec {
+                    self.check_no_args(expr, args, &mname);
+                    let elem = match &base_pruned {
+                        Type::Nominal(_, a) if !a.is_empty() => a[0].clone(),
+                        _ => Type::Error,
+                    };
+                    return Some(Type::Nominal(self.optional_def, vec![elem]));
+                }
+                None
+            }
             "get" => {
                 let elem = match &base_pruned {
                     Type::Slice(e) | Type::Array(e, _) => Some((**e).clone()),
@@ -2240,6 +2371,20 @@ impl<'a> Checker<'a> {
                         name_span,
                     );
                     Type::Error
+                }
+            }
+            Type::Tuple(elems) => {
+                let n = self.name(name);
+                match n.parse::<usize>() {
+                    Ok(idx) if idx < elems.len() => elems[idx].clone(),
+                    _ => {
+                        self.err(
+                            "HAPL_TYPE_UNKNOWN_MEMBER",
+                            format!("tuple has no component '{}'", n),
+                            name_span,
+                        );
+                        Type::Error
+                    }
                 }
             }
             Type::Ptr { inner, .. } => {
@@ -2740,6 +2885,7 @@ pub fn special_symbols(interner: &mut Interner) -> Specials {
         ordering: interner.intern("Ordering"),
         validation_error: interner.intern("ValidationError"),
         cstring: interner.intern("CString"),
+        vec: interner.intern("Vec"),
         t: interner.intern("T"),
         e: interner.intern("E"),
         ok: interner.intern("Ok"),

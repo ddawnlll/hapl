@@ -12,6 +12,16 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#ifndef HAPL_FREESTANDING
+#include <string.h>
+#include <stdlib.h>
+#include <math.h>
+#else
+void *memcpy(void *dst, const void *src, size_t n);
+void *memmove(void *dst, const void *src, size_t n);
+void *memset(void *dst, int c, size_t n);
+int memcmp(const void *a, const void *b, size_t n);
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -120,6 +130,20 @@ hapl_String hapl_str_from_bytes(const uint8_t *ptr, uint64_t len);
 hapl_String hapl_str_slice(hapl_String s, uint64_t lo, uint64_t hi);
 /* Monotonic clock nanoseconds (hosted); freestanding fails. */
 int64_t hapl_time_now_ns(void);
+
+/* ---------- parsing / numeric conversion (hosted) ---------- */
+typedef struct hapl_F64Result { bool found; double value; } hapl_F64Result;
+typedef struct hapl_I64Result { bool found; int64_t value; } hapl_I64Result;
+hapl_F64Result hapl_parse_f64(hapl_String s);
+hapl_I64Result hapl_parse_i64(hapl_String s);
+int32_t hapl_i64_to_i32(int64_t v);
+
+/* ---------- sockets (hosted loopback servers) ---------- */
+int32_t hapl_socket_listen(int32_t port);
+int32_t hapl_socket_accept(int32_t listen_fd);
+hapl_RawBuffer hapl_conn_read(int32_t fd, uint64_t cap);
+int32_t hapl_conn_write(int32_t fd, const uint8_t *data, uint64_t len);
+void hapl_conn_close(int32_t fd);
 
 /* ---------- arguments ---------- */
 typedef struct hapl_VecStr {

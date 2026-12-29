@@ -1,0 +1,18 @@
+# ffi-demo — calling libc directly through extern declarations.
+# All FFI calls sit inside explicit `unsafe` blocks; CString values
+# come from String.to_cstring() (arena copies, interior NUL rejected).
+
+from "std/io" use println
+
+pub abstraction c_strlen of extern "strlen" lambda(s: CString) -> UIntSize
+
+pub abstraction c_sqrt of extern "sqrt" lambda(x: Float64) -> Float64
+
+pub abstraction main of lambda() -> Int32 {
+    unsafe {
+        bind n: UIntSize = c_strlen("hello".to_cstring())
+        println(n)
+        println(c_sqrt(2.0))
+    }
+    0
+}

@@ -1,0 +1,80 @@
+# config-tool — read a simple INI-style config file.
+# Usage: config-tool <file> <key>     prints the value, exit 2 if missing
+#        config-tool <file> --list   prints all keys
+
+from "std/io" use println, split_lines, trim, starts_with, string_from_bytes
+from "std/fs" use read_file
+from "std/env" use args
+
+pub abstraction ConfigPair of struct {
+    key: String,
+    value: String,
+}
+
+pub abstraction parse_config of lambda(content: String) -> Vec[ConfigPair] {
+    bind mut result: Vec[ConfigPair] = vec_new()
+    for line in split_lines(content) {
+        bind t: String = trim(line)
+        if t.length > 0 && !starts_with(t, "#") {
+            bind bytes: [UInt8] = t.to_bytes()
+            bind mut eq: UIntSize = bytes.length
+            bind mut i: UIntSize = 0
+            while i < bytes.length {
+                if bytes[i] == 61 {
+                    eq = i
+                }
+                i += 1
+            }
+            if eq < bytes.length {
+                bind key: String = trim(string_from_bytes(bytes[0..eq]))
+                bind value: String = trim(string_from_bytes(bytes[eq + 1..bytes.length]))
+                result.push(ConfigPair which { key: key, value: value })
+            }
+        }
+    }
+    result
+}
+
+pub abstraction lookup of lambda(pairs: Vec[ConfigPair], key: String) -> Optional[String] {
+    bind mut found: Optional[String] = None
+    for p in pairs {
+        if p.key == key {
+            found = Some(p.value)
+        }
+    }
+    found
+}
+
+pub abstraction main of lambda() -> Int32 {
+    bind argv: Vec[String] = args()
+    if argv.length < 3 {
+        println("usage: config-tool <file> <key|--list>")
+        return 2
+    }
+    match read_file(argv[1]) {
+        Ok(content) => {
+            bind pairs: Vec[ConfigPair] = parse_config(content)
+            if argv[2] == "--list" {
+                for p in pairs {
+                    println(p.key)
+                }
+                0
+            } else {
+                match lookup(pairs, argv[2]) {
+                    Some(v) => {
+                        println(v)
+                        0
+                    }
+                    None => {
+                        println("config-tool: key not found: " + argv[2])
+                        2
+                    }
+                }
+            }
+        }
+        Err(_) => {
+            println("config-tool: cannot read file")
+            1
+        }
+    }
+}
