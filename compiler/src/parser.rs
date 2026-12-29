@@ -7,7 +7,7 @@
 use crate::ast::*;
 use crate::diagnostic::Diagnostic;
 use crate::interner::{Interner, Symbol};
-use crate::lexer::{Lexer, RawStrPart, Token, TokenKind};
+use crate::lexer::{Comment, Lexer, RawStrPart, Token, TokenKind};
 use crate::span::{FileId, Span};
 
 pub struct ParseOutput {
@@ -15,6 +15,8 @@ pub struct ParseOutput {
     pub diagnostics: Vec<Diagnostic>,
     /// Next free ExprId after this parse (for multi-file id offsets).
     pub id_end: u32,
+    /// Comments recorded by the lexer (for formatter/doc generation).
+    pub comments: Vec<Comment>,
 }
 
 pub struct Parser<'a> {
@@ -212,6 +214,7 @@ impl<'a> Parser<'a> {
             program: Program { items },
             diagnostics: std::mem::take(&mut self.diagnostics),
             id_end: self.next_id,
+            comments: Vec::new(), // filled by lex_and_parse_with via attach_comments
         }
     }
 
@@ -2044,8 +2047,10 @@ pub fn lex_and_parse(text: &str, file: FileId) -> (ParseOutput, Interner, Vec<Di
     let mut interner = Interner::new();
     let lexed = Lexer::new(text, file, 0, &mut interner).tokenize();
     let lex_diags = lexed.diagnostics;
+    let comments = lexed.comments;
     let mut parser = Parser::new(lexed.tokens, &mut interner, file);
-    let out = parser.parse_program();
+    let mut out = parser.parse_program();
+    out.comments = comments;
     (out, interner, lex_diags)
 }
 
@@ -2059,7 +2064,9 @@ pub fn lex_and_parse_with(
 ) -> (ParseOutput, Vec<Diagnostic>) {
     let lexed = Lexer::new(text, file, 0, interner).tokenize();
     let lex_diags = lexed.diagnostics;
+    let comments = lexed.comments;
     let mut parser = Parser::with_id_seed(lexed.tokens, interner, file, id_seed);
-    let out = parser.parse_program();
+    let mut out = parser.parse_program();
+    out.comments = comments;
     (out, lex_diags)
 }

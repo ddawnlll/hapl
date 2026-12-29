@@ -40,7 +40,9 @@ fn std_root() -> PathBuf {
 
 fn pipeline_mir(entry: &Path) -> (MirProgram, Vec<Diagnostic>) {
     let mut sources = SourceMap::new();
-    let (program, mut interner, load_diags) = load_program(entry, &mut sources, Some(&std_root()));
+    let (loaded, load_diags) = load_program(entry, &mut sources, Some(&std_root()));
+    let program = loaded.program;
+    let mut interner = loaded.interner;
     assert!(
         load_diags.iter().all(|d| !d.has_error()),
         "load: {:?}",
@@ -301,7 +303,7 @@ fn loader_missing_import_is_diagnostic() {
     )
     .unwrap();
     let mut sources = SourceMap::new();
-    let (_prog, _interner, diags) = load_program(&entry, &mut sources, Some(&std_root()));
+    let (_loaded, diags) = load_program(&entry, &mut sources, Some(&std_root()));
     assert!(
         diags.iter().any(|d| d.code == "HAPL_IO_IMPORT_NOT_FOUND"),
         "{:?}",

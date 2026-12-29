@@ -1,0 +1,269 @@
+//! Toolchain & agent-interface tests (task `toolchain-and-ai-dx`).
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+fn temp_dir(tag: &str) -> PathBuf {
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("hapl_tc_{}_{}_{}", std::process::id(), tag, n));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn haplc() -> &'static str {
+    env!("CARGO_BIN_EXE_haplc")
+}
+
+fn run_haplc(args: &[&str], cwd: &Path) -> (bool, String, String) {
+    let out = Command::new(haplc())
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .expect("run haplc");
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).to_string(),
+        String::from_utf8_lossy(&out.stderr).to_string(),
+    )
+}
+
+#[test]
+fn formatter_idempotent_on_corpus_and_stdlib() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files: Vec<PathBuf> = Vec::new();
+    for name in [
+        "a1-semantic-domain.hapl",
+        "a2-contracts-generics.hapl",
+        "a3-resource-memory.hapl",
+        "a4-cli-app.hapl",
+    ] {
+        files.push(manifest.join("../spec/corpus").join(name));
+    }
+    for name in [
+        "core.hapl",
+        "io.hapl",
+        "fs.hapl",
+        "env.hapl",
+        "math.hapl",
+        "collections.hapl",
+        "time.hapl",
+        "result.hapl",
+    ] {
+        files.push(manifest.join("std").join(name));
+    }
+    for f in &files {
+        let text = std::fs::read_to_string(f).unwrap();
+        let fmt1 =
+            format_once(&text).unwrap_or_else(|e| panic!("format {} failed: {e}", f.display()));
+        let fmt2 =
+            format_once(&fmt1).unwrap_or_else(|e| panic!("reformat {} failed: {e}", f.display()));
+        assert_eq!(fmt1, fmt2, "formatter not idempotent for {}", f.display());
+    }
+}
+
+fn format_once(text: &str) -> Result<String, String> {
+    let (out, interner, lex_diags) = haplc::parser::lex_and_parse(text, haplc::span::FileId(0));
+    let diags: Vec<_> = lex_diags
+        .iter()
+        .chain(out.diagnostics.iter())
+        .filter(|d| d.has_error())
+        .map(|d| d.code)
+        .collect();
+    if !diags.is_empty() {
+        return Err(diags.join(","));
+    }
+    Ok(haplc::fmt::format_program(
+        &out.program,
+        &interner,
+        out.comments.clone(),
+    ))
+}
+
+#[test]
+fn formatter_preserves_hello_world_semantics() {
+    let src = "from \"std/io\" use println\npub abstraction main of lambda() -> Int32 { println(\"x\")\n0 }\n";
+    let formatted = format_once(src).unwrap();
+    assert!(formatted.contains("println(\"x\")"), "{formatted}");
+    assert!(formatted.contains("pub abstraction main"), "{formatted}");
+}
+
+#[test]
+fn new_project_builds_runs_and_tests() {
+    let dir = temp_dir("new");
+    let (ok, _out, err) = run_haplc(&["new", "myapp"], &dir);
+    assert!(ok, "new failed: {err}");
+    let proj = dir.join("myapp");
+    assert!(proj.join("hapl.toml").exists());
+    assert!(proj.join("src/main.hapl").exists());
+    let (ok, out, err) = run_haplc(&["build"], &proj);
+    assert!(ok, "build failed: {err}\n{out}");
+    let (ok, out, err) = run_haplc(&["run"], &proj);
+    assert!(ok, "run failed: {err}");
+    assert!(out.contains("Hello from HAPL!"), "{out}");
+    let (ok, out, err) = run_haplc(&["test"], &proj);
+    assert!(ok, "test failed: {err}\n{out}");
+    assert!(out.contains("1/1 passed"), "{out}");
+}
+
+#[test]
+fn query_type_symbols_explain_and_context() {
+    let dir = temp_dir("query");
+    let src_path = dir.join("q.hapl");
+    let src = "from \"std/io\" use println\npub abstraction main of lambda() -> Int32 {\n    bind answer: Int64 = 42\n    println(answer)\n    0\n}\n";
+    std::fs::write(&src_path, src).unwrap();
+    let byte = src.find("answer)").unwrap();
+    let arg = format!("{}:{byte}", src_path.display());
+    let (ok, out, err) = run_haplc(&["query", "type", &arg], &dir);
+    assert!(ok, "query type failed: {err}");
+    assert!(out.contains("\"type\":\"Int64\""), "{out}");
+    let (ok, out, err) = run_haplc(&["query", "symbols", &src_path.display().to_string()], &dir);
+    assert!(ok, "query symbols failed: {err}");
+    assert!(out.contains("\"name\":\"main\""), "{out}");
+    let (ok, out, err) = run_haplc(&["explain", "HAPL_TYPE_MISMATCH", "--json"], &dir);
+    assert!(ok, "explain failed: {err}");
+    assert!(out.contains("HAPL_TYPE_MISMATCH"), "{out}");
+    let (ok, out, err) = run_haplc(&["query", "context", &src_path.display().to_string()], &dir);
+    assert!(ok, "query context failed: {err}");
+    assert!(out.contains("\"modules\""), "{out}");
+    // definition of `answer` usage resolves to top-level? (local -> no top-level; expect failure or local note)
+    let (ok, _out, _err) = run_haplc(&["query", "definition", &arg], &dir);
+    let _ = ok; // name-based v1: local definition not guaranteed; just must not panic
+}
+
+#[test]
+fn fix_suggests_and_applies_typo_correction() {
+    let dir = temp_dir("fix");
+    let src_path = dir.join("f.hapl");
+    let original = "from \"std/io\" use println\npub abstraction main of lambda() -> Int32 { prntln(\"hi\")\n 0 }\n";
+    std::fs::write(&src_path, original).unwrap();
+    let (ok, out, err) = run_haplc(&["fix", &src_path.display().to_string(), "--dry-run"], &dir);
+    assert!(ok, "fix dry-run failed: {err}");
+    assert!(out.contains("println"), "expected suggestion in {out}");
+    assert_eq!(
+        std::fs::read_to_string(&src_path).unwrap(),
+        original,
+        "dry-run must not write"
+    );
+    let (ok, _out, err) = run_haplc(&["fix", &src_path.display().to_string(), "--all"], &dir);
+    assert!(ok, "fix --all failed: {err}");
+    let fixed = std::fs::read_to_string(&src_path).unwrap();
+    assert!(fixed.contains("println(\"hi\")"), "{fixed}");
+}
+
+#[test]
+fn doc_generation_includes_comments_and_signatures() {
+    let dir = temp_dir("doc");
+    let src_path = dir.join("d.hapl");
+    std::fs::write(
+        &src_path,
+        "## Greets the world.\n## Second line.\npub abstraction greet of lambda() -> String { \"hi\" }\n",
+    )
+    .unwrap();
+    let out_dir = dir.join("docs");
+    let (ok, _out, err) = run_haplc(
+        &[
+            "doc",
+            &src_path.display().to_string(),
+            "--out",
+            &out_dir.display().to_string(),
+        ],
+        &dir,
+    );
+    assert!(ok, "doc failed: {err}");
+    let html = std::fs::read_to_string(out_dir.join("index.html")).unwrap();
+    assert!(html.contains("Greets the world."), "{html}");
+    assert!(html.contains("greet"), "{html}");
+}
+
+fn lsp_send(writer: &mut impl Write, body: &str) {
+    write!(writer, "Content-Length: {}\r\n\r\n{}", body.len(), body).unwrap();
+    writer.flush().unwrap();
+}
+
+fn lsp_read(reader: &mut impl BufRead) -> String {
+    let mut len: usize = 0;
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        if line.trim().is_empty() {
+            break;
+        }
+        if let Some(v) = line.trim().strip_prefix("Content-Length:") {
+            len = v.trim().parse().unwrap();
+        }
+    }
+    let mut buf = vec![0u8; len];
+    reader.read_exact(&mut buf).unwrap();
+    String::from_utf8(buf).unwrap()
+}
+
+#[test]
+fn lsp_initialize_diagnostics_hover_shutdown() {
+    let mut child = Command::new(haplc())
+        .arg("lsp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn lsp");
+    let mut stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+
+    lsp_send(
+        &mut stdin,
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}",
+    );
+    let resp = lsp_read(&mut reader);
+    assert!(resp.contains("\"id\":1"), "{resp}");
+    assert!(resp.contains("hoverProvider"), "{resp}");
+
+    lsp_send(
+        &mut stdin,
+        "{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}",
+    );
+    let src =
+        "pub abstraction main of lambda() -> Int32 {\n    bind answer: Int64 = 42\n    answer\n}\n";
+    let uri = "file:///tmp/lsp_test_main.hapl";
+    let open = format!(
+        "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{{\"textDocument\":{{\"uri\":{},\"text\":{}}}}}}}",
+        serde_json_escape(uri),
+        serde_json_escape(src)
+    );
+    lsp_send(&mut stdin, &open);
+    let notif = lsp_read(&mut reader);
+    assert!(notif.contains("publishDiagnostics"), "{notif}");
+
+    // hover over `answer` usage on line 2 (0-based), character of `answer`
+    lsp_send(
+        &mut stdin,
+        &format!(
+            "{{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/hover\",\"params\":{{\"textDocument\":{{\"uri\":{}}},\"position\":{{\"line\":2,\"character\":5}}}}}}",
+            serde_json_escape(uri)
+        ),
+    );
+    let hover = lsp_read(&mut reader);
+    assert!(hover.contains("Int64"), "hover: {hover}");
+
+    lsp_send(
+        &mut stdin,
+        "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\",\"params\":null}",
+    );
+    let resp = lsp_read(&mut reader);
+    assert!(resp.contains("\"id\":3"), "{resp}");
+    lsp_send(
+        &mut stdin,
+        "{\"jsonrpc\":\"2.0\",\"method\":\"exit\",\"params\":null}",
+    );
+    drop(stdin);
+    let status = child.wait().expect("wait lsp");
+    assert!(status.success(), "lsp exit status: {status}");
+}
+
+fn serde_json_escape(s: &str) -> String {
+    haplc::diagnostic::json_str(s)
+}

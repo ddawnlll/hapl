@@ -2,8 +2,8 @@
   "name": "hapl",
   "publisher": "dawn-ll",
   "displayName": "HAPL",
-  "description": "holy apl programming language support for vscode",
-  "version": "0.0.1",
+  "description": "HAPL (HOLY Abstractive Programming Language) support for VS Code: Syntax A grammar, formatting configuration, and haplc LSP client.",
+  "version": "0.2.0",
   "repository": {
     "type": "git",
     "url": "https://codeberg.org/dawn_ll/hapl-vscode"
@@ -34,6 +34,43 @@
         "scopeName": "source.hapl",
         "path": "./syntaxes/hapl.tmLanguage.json"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "HAPL",
+      "properties": {
+        "hapl.serverPath": {
+          "type": "string",
+          "default": "haplc",
+          "description": "Path to the haplc binary used to start the language server (`haplc lsp`)."
+        },
+        "hapl.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "LSP tracing verbosity."
+        }
+      }
+    }
+  },
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:hapl"
+  ],
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "vscode:prepublish": "npm run compile"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.107.0",
+    "typescript": "^5.9.0"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
   }
 }

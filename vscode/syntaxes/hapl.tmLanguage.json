@@ -10,6 +10,9 @@
 			"include": "#strings"
 		},
 		{
+			"include": "#chars"
+		},
+		{
 			"include": "#numbers"
 		},
 		{
@@ -35,62 +38,12 @@
 		"comments": {
 			"patterns": [
 				{
-					"name": "comment.block.documentation.hapl",
-					"begin": "#d#",
-					"end": "#d#"
-				},
-				{
-					"name": "comment.block.hapl",
-					"begin": "###",
-					"end": "###"
+					"name": "comment.line.documentation.hapl",
+					"match": "^##.*$"
 				},
 				{
 					"name": "comment.line.number-sign.hapl",
 					"match": "#.*$"
-				}
-			]
-		},
-		"keywords": {
-			"patterns": [
-				{
-					"name": "keyword.control.conditional.hapl",
-					"match": "\\b(if|then|else|match)\\b"
-				},
-				{
-					"name": "keyword.control.flow.hapl",
-					"match": "\\b(return|while)\\b"
-				},
-				{
-					"name": "keyword.other.abstraction.hapl",
-					"match": "\\b(abstraction|external|lambda|function|bind|var|static|const)\\b"
-				},
-				{
-					"name": "keyword.other.contract.hapl",
-					"match": "\\b(requires|ensures)\\b"
-				},
-				{
-					"name": "keyword.other.hapl",
-					"match": "\\b(of|from|as|in|with|which|type|abstracts)\\b"
-				}
-			]
-		},
-		"types": {
-			"patterns": [
-				{
-					"name": "entity.name.type.primitive.hapl",
-					"match": "\\b(Int|UInt|Float|Bool|String|Void|Char|Unit)\\b"
-				},
-				{
-					"name": "entity.name.type.collection.hapl",
-					"match": "\\b(Vector|List|Array)\\b"
-				},
-				{
-					"name": "entity.name.type.result.hapl",
-					"match": "@(Ok|Err|Some|None)\\b"
-				},
-				{
-					"name": "entity.name.type.custom.hapl",
-					"match": "\\b[A-Z][a-zA-Z0-9_]*\\b"
 				}
 			]
 		},
@@ -103,20 +56,31 @@
 					"patterns": [
 						{
 							"name": "constant.character.escape.hapl",
-							"match": "\\\\."
-						}
-					]
-				},
-				{
-					"name": "string.quoted.single.hapl",
-					"begin": "'",
-					"end": "'",
-					"patterns": [
+							"match": "\\\\(?:[nrt0\"\\\\]|u\\{[0-9a-fA-F]+\\})"
+						},
+						{
+							"name": "string.interpolation.hapl",
+							"begin": "\\{",
+							"end": "\\}",
+							"patterns": [
+								{
+									"include": "$self"
+								}
+							]
+						},
 						{
 							"name": "constant.character.escape.hapl",
-							"match": "\\\\."
+							"match": "\\{\\{|\\}\\}"
 						}
 					]
+				}
+			]
+		},
+		"chars": {
+			"patterns": [
+				{
+					"name": "constant.character.hapl",
+					"match": "'(?:\\\\(?:[nrt0'\\\\]|u\\{[0-9a-fA-F]+\\})|[^'\\\\\\n])'"
 				}
 			]
 		},
@@ -124,55 +88,91 @@
 			"patterns": [
 				{
 					"name": "constant.numeric.float.hapl",
-					"match": "\\b\\d+\\.\\d+\\b"
+					"match": "\\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|[0-9][0-9_]*\\.[0-9_]+(?:[eE][+-]?[0-9_]+)?|[0-9][0-9_]*[eE][+-]?[0-9_]+)\\b"
 				},
 				{
 					"name": "constant.numeric.integer.hapl",
-					"match": "\\b\\d+\\b"
+					"match": "\\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|[0-9][0-9_]*)\\b"
+				}
+			]
+		},
+		"keywords": {
+			"patterns": [
+				{
+					"name": "storage.type.hapl",
+					"match": "\\b(?:abstraction|opaque|struct|enum|interface)\\b"
+				},
+				{
+					"name": "storage.modifier.hapl",
+					"match": "\\b(?:pub|mut|inout|extern|unsafe|comptime)\\b"
+				},
+				{
+					"name": "keyword.control.hapl",
+					"match": "\\b(?:of|from|use|as|bind|match|if|else|while|for|in|return|break|continue|region)\\b"
+				},
+				{
+					"name": "keyword.contract.hapl",
+					"match": "\\b(?:requires|ensures|invariant)\\b"
+				},
+				{
+					"name": "storage.type.function.hapl",
+					"match": "\\b(?:lambda|static_assert)\\b"
+				},
+				{
+					"name": "keyword.operator.word.hapl",
+					"match": "\\b(?:which|with|operators)\\b"
+				}
+			]
+		},
+		"types": {
+			"patterns": [
+				{
+					"name": "entity.name.type.hapl",
+					"match": "\\b[A-Z][A-Za-z0-9_]*\\b"
 				}
 			]
 		},
 		"operators": {
 			"patterns": [
 				{
-					"name": "keyword.operator.pipe.hapl",
-					"match": "\\|>|<\\||\\|->|<-\\||\\|>>|<<\\||\\|=>|<=\\||\\|>=|=<\\|"
-				},
-				{
-					"name": "keyword.operator.bidirectional.hapl",
-					"match": "<->"
-				},
-				{
-					"name": "keyword.operator.arrow.hapl",
-					"match": "->"
-				},
-				{
 					"name": "keyword.operator.comparison.hapl",
-					"match": "==|!=|<=|>=|<|>"
-				},
-				{
-					"name": "keyword.operator.logical.hapl",
-					"match": "&&|\\|\\||!"
-				},
-				{
-					"name": "keyword.operator.arithmetic.hapl",
-					"match": "\\*\\*|\\+|-|\\*|/|%"
+					"match": "==|!=|<=|>="
 				},
 				{
 					"name": "keyword.operator.assignment.hapl",
-					"match": "="
+					"match": "\\+=|-=|\\*=|/=|%=|=(?![=>])"
+				},
+				{
+					"name": "keyword.operator.arrow.hapl",
+					"match": "->|=>|\\|>"
+				},
+				{
+					"name": "keyword.operator.logic.hapl",
+					"match": "&&|\\|\\|"
+				},
+				{
+					"name": "keyword.operator.range.hapl",
+					"match": "\\.\\.=?"
+				},
+				{
+					"name": "keyword.operator.arithmetic.hapl",
+					"match": "[+\\-*/%<>]"
+				},
+				{
+					"name": "keyword.operator.access.hapl",
+					"match": "\\."
 				}
 			]
 		},
 		"constants": {
 			"patterns": [
 				{
-					"name": "constant.language.boolean.hapl",
-					"match": "\\b(true|false)\\b"
+					"name": "constant.language.hapl",
+					"match": "\\b(?:true|false)\\b"
 				},
 				{
-					"name": "constant.language.null.hapl",
-					"match": "\\bNULL\\b"
+					"name": "variable.language.hapl",
+					"match": "\\b(?:self|result|old)\\b"
 				}
 			]
 		},
@@ -180,19 +180,27 @@
 			"patterns": [
 				{
 					"name": "entity.name.function.hapl",
-					"match": "(?<=abstraction\\s+)[a-z_][a-zA-Z0-9_]*"
+					"match": "\\b[a-z_][A-Za-z0-9_]*(?=\\s*\\()"
+				},
+				{
+					"name": "variable.other.constant.hapl",
+					"match": "\\b[A-Z_][A-Z0-9_]*\\b"
 				}
 			]
 		},
 		"punctuation": {
 			"patterns": [
 				{
-					"name": "punctuation.separator.statement.hapl",
-					"match": "^\\s*\\|(?!>|->|>>|=>|>=)"
+					"name": "punctuation.separator.hapl",
+					"match": "[,;:]"
 				},
 				{
-					"name": "punctuation.separator.pattern.hapl",
-					"match": "\\|(?=\\s+[A-Z@_])"
+					"name": "punctuation.brackets.hapl",
+					"match": "[()\\[\\]{}]"
+				},
+				{
+					"name": "keyword.operator.question.hapl",
+					"match": "\\?"
 				}
 			]
 		}

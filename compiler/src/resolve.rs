@@ -133,6 +133,67 @@ impl<'a> Resolver<'a> {
         self.is_builtin(sym).then_some(DefKind::Builtin)
     }
 
+    fn suggest_name(&self, word: &str) -> Option<String> {
+        let mut candidates: Vec<String> = Vec::new();
+        for scope in &self.scopes {
+            for s in scope.iter() {
+                candidates.push(self.name(*s));
+            }
+        }
+        for s in self.top_level.keys() {
+            candidates.push(self.name(*s));
+        }
+        for s in self.imports.keys() {
+            candidates.push(self.name(*s));
+        }
+        for s in &self.enum_variants {
+            candidates.push(self.name(*s));
+        }
+        for tp in &self.type_params_stack {
+            for s in tp.iter() {
+                candidates.push(self.name(*s));
+            }
+        }
+        candidates.extend(PRIMITIVE_TYPES.iter().map(|s| s.to_string()));
+        candidates.extend(PRELUDE.iter().map(|s| s.to_string()));
+        candidates.sort();
+        candidates.dedup();
+        let mut best: Option<(usize, String)> = None;
+        for cand in candidates {
+            if cand == word {
+                continue;
+            }
+            let d = edit_distance(word, &cand);
+            let threshold = if word.len() <= 4 { 1 } else { 2 };
+            if d <= threshold && best.as_ref().map(|(bd, _)| d < *bd).unwrap_or(true) {
+                best = Some((d, cand));
+            }
+        }
+        best.map(|(_, c)| c)
+    }
+
+    fn undefined_name_diag(&mut self, sym: Symbol, span: crate::span::Span, what: &str) {
+        let word = self.name(sym);
+        let mut d = Diagnostic::error(
+            if what == "type" {
+                "HAPL_RESOLVE_UNDEFINED_TYPE"
+            } else {
+                "HAPL_RESOLVE_UNDEFINED_NAME"
+            },
+            format!("undefined {what} '{word}'"),
+        )
+        .with_span(span);
+        if let Some(sug) = self.suggest_name(&word) {
+            d.fixes.push(crate::diagnostic::Fix {
+                span,
+                replacement: sug.clone(),
+                confidence: crate::diagnostic::FixConfidence::MaybeCorrect,
+            });
+            d.children.push(format!("help: did you mean '{sug}'?"));
+        }
+        self.diagnostics.push(d);
+    }
+
     pub fn resolve_program(&mut self, program: &Program) -> Vec<Diagnostic> {
         // Pass 1: collect top-level names, imports, enum variants.
         for item in &program.items {
@@ -408,11 +469,7 @@ impl<'a> Resolver<'a> {
                 args,
             } => {
                 if self.lookup_type(*name).is_none() {
-                    self.err(
-                        "HAPL_RESOLVE_UNDEFINED_TYPE",
-                        format!("undefined type '{}'", self.name(*name)),
-                        *name_span,
-                    );
+                    self.undefined_name_diag(*name, *name_span, "type");
                 }
                 for a in args {
                     self.resolve_type(a);
@@ -443,11 +500,7 @@ impl<'a> Resolver<'a> {
         match &expr.kind {
             ExprKind::Ident(sym) => {
                 if self.lookup_value(*sym).is_none() {
-                    self.err(
-                        "HAPL_RESOLVE_UNDEFINED_NAME",
-                        format!("undefined name '{}'", self.name(*sym)),
-                        expr.span,
-                    );
+                    self.undefined_name_diag(*sym, expr.span, "name");
                 }
             }
             ExprKind::Interp(parts) => {
@@ -597,4 +650,21 @@ pub fn resolve(program: &Program, interner: &mut Interner) -> Vec<Diagnostic> {
     let old_sym = interner.intern("old");
     let mut r = Resolver::new(interner, self_sym, result_sym, old_sym);
     r.resolve_program(program)
+}
+
+/// Levenshtein edit distance over chars (small inputs only).
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut cur: Vec<usize> = vec![0; b.len() + 1];
+    for i in 1..=a.len() {
+        cur[0] = i;
+        for j in 1..=b.len() {
+            let cost = if a[i - 1] == b[j - 1] { 0 } else { 1 };
+            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    prev[b.len()]
 }

@@ -1,56 +1,39 @@
-# HAPL (HOLY Abstractive Programming Language)
-VS Code language support for HAPL (HOLY Abstractive Programming Language) — an abstractive programming language focused on semantic correctness (abstractions, contracts, semantic types, and pipeline operators).
+# HAPL for VS Code
 
-This extension currently provides:
-
-- Syntax highlighting
-
-- Basic editor language configuration (comments, brackets, auto-closing pairs, indentation, folding)
+Syntax highlighting, editor configuration, and LSP integration for
+[HAPL](https://github.com/ddawnlll/hapl) (`.hapl` files, Syntax A).
 
 ## Features
-- Syntax highlighting for HAPL keywords (e.g., abstraction, bind, lambda, function, requires, ensures, match)
 
-- Highlighting for operators, including pipeline operators (|>, <|, |->, |>>, |=>, |>=, <->)
+- TextMate grammar for Syntax A: `abstraction … of … opaque/struct/enum`,
+  contracts (`requires`/`ensures`/`invariant`), `bind`/`mut`, `region`,
+  `unsafe`, `inout`, `comptime`, string interpolation, `##` doc comments.
+- Language server (diagnostics, hover types, go-to-definition,
+  references) via the `haplc lsp` binary built from the Rust compiler.
 
-### Comment support:
+## Setup
 
-- Line comments: # ...
+1. Build or install the compiler and put `haplc` on your `PATH`
+   (or set `hapl.serverPath` below).
+2. Build this extension:
 
-- Block comments: ### ... ###
+   ```bash
+   cd vscode
+   yarn install   # or: npm install
+   yarn compile   # or: npm run compile
+   ```
 
-- Doc comments: #d# ... #d#
+3. Open the folder in VS Code and press `F5` (extension host), or
+   package it with `npx @vscode/vsce package` and install the `.vsix`.
 
-- Bracket matching + auto-closing for {}, [], (), and ""
+## Settings
 
-## Example:
+- `hapl.serverPath` — path to the `haplc` binary (default `haplc`).
+- `hapl.trace.server` — LSP trace verbosity (`off`/`messages`/`verbose`).
 
-```hapl
-# Example HAPL
-abstraction temperature of Celsius = 25.0
+## Manual fallback (no extension build)
 
-abstraction square of lambda x of Int -> Int: x * x
-
-###
-Block comment
-###
-
-match option:
-    | Some(x) -> x
-    | None -> 0
-```
-## Requirements
-No requirements.
-
-## Extension Settings
-No settings yet.
-
-## Known Issues
-Indentation and folding rules are heuristic-based (regex) and may need tuning for some formatting styles.
-
-Syntax highlighting is TextMate-based; it may mis-highlight in complex nested cases until the grammar is expanded.
-
-## Release Notes
-### - 0.0.1
-
-Initial release: syntax highlighting + language configuration.
-
+Any generic LSP client can talk to the server over stdio:
+initialize → didOpen/didChange (full sync) → hover/definition/references,
+with `publishDiagnostics` notifications. The wire format is standard
+LSP 3.17 JSON-RPC with `Content-Length` framing.

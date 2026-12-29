@@ -1,9 +1,14 @@
-# Change Log
+# Changelog
 
-All notable changes to the "hapl" extension will be documented in this file.
+## 0.2.0
 
-Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
+- Syntax A grammar (unified `abstraction` declarations, opaque semantic
+  types, contracts, regions, `inout`, slice ranges, interpolation).
+  Legacy `###`/`#d#` comments and old pipe operators are no longer
+  highlighted as keywords.
+- LSP client for `haplc lsp` (diagnostics, hover, definition, references).
+- `hapl.serverPath` setting.
 
-## [Unreleased]
+## 0.0.1
 
-- Initial release
+- Initial TextMate grammar for the experimental OCaml-era syntax.

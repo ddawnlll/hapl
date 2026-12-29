@@ -71,15 +71,23 @@ fn resolve_import(importer: &Path, imp: &str, std_root: Option<&Path>) -> Result
     Ok(with_hapl_ext(&base.join(imp)))
 }
 
+pub struct LoadedProgram {
+    pub program: Program,
+    pub interner: Interner,
+    /// (file, comment) pairs across all loaded modules, in load order.
+    pub comments: Vec<(crate::span::FileId, crate::lexer::Comment)>,
+}
+
 /// Load `entry` and its transitive imports into one merged program.
 pub fn load_program(
     entry: &Path,
     sources: &mut SourceMap,
     std_root: Option<&Path>,
-) -> (Program, Interner, Vec<Diagnostic>) {
+) -> (LoadedProgram, Vec<Diagnostic>) {
     let mut interner = Interner::new();
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let mut items: Vec<Item> = Vec::new();
+    let mut all_comments: Vec<(crate::span::FileId, crate::lexer::Comment)> = Vec::new();
     let mut visited: HashSet<PathBuf> = HashSet::new();
     let mut queue: Vec<(PathBuf, Option<crate::span::Span>, bool)> =
         vec![(entry.to_path_buf(), None, true)];
@@ -121,6 +129,9 @@ pub fn load_program(
         id_offset = out.id_end;
         diagnostics.extend(lex_diags);
         diagnostics.extend(out.diagnostics.iter().cloned());
+        for c in &out.comments {
+            all_comments.push((file_id, c.clone()));
+        }
         for item in &out.program.items {
             if let Item::Import(imp) = item {
                 match resolve_import(&path, &imp.path, std_root) {
@@ -141,5 +152,12 @@ pub fn load_program(
         }
         items.extend(out.program.items);
     }
-    (Program { items }, interner, diagnostics)
+    (
+        LoadedProgram {
+            program: Program { items },
+            interner,
+            comments: all_comments,
+        },
+        diagnostics,
+    )
 }

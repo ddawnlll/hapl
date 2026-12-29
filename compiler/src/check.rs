@@ -78,6 +78,8 @@ pub struct CheckOutput {
     pub defs: Vec<NominalDef>,
     /// Top-level value signatures (for MLIR lowering).
     pub values: HashMap<Symbol, ValueSig>,
+    /// Rendered type name per expression (for `haplc query type`).
+    pub type_names: HashMap<ExprId, String>,
 }
 
 impl<'a> Checker<'a> {
@@ -2775,9 +2777,15 @@ pub fn typecheck(program: &Program, interner: &Interner, specials: &Specials) ->
             checker.expr_types.insert(id, pruned);
         }
     }
+    let type_names: HashMap<ExprId, String> = checker
+        .expr_types
+        .iter()
+        .map(|(id, ty)| (*id, checker.type_name(ty)))
+        .collect();
     CheckOutput {
         diagnostics: checker.diagnostics,
         expr_types: checker.expr_types,
+        type_names,
         defs: checker.defs.clone(),
         values: checker.values.clone(),
     }
