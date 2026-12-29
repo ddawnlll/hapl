@@ -6,14 +6,19 @@ Status: implemented with merged-namespace limitation (2026-12-29) — cross-modu
 
 - One module = one `.hapl` file. Module path is derived from the project tree
   (project manifest §7), not from the file's internal declarations.
-  **v1 limitation:** modules are loaded by `src/loader.rs` and merged
-  into one namespace for checking/codegen (one C translation unit per
-  compilation, not per module). Cross-module `pub`/`.raw` privacy is
-  therefore not yet enforced between files of one compilation; within
-  the merged program, duplicate top-level names are errors.
+  Modules are loaded by `src/loader.rs` (one interner, internal
+  per-file spans) and checked as one merged program, but cross-module
+  visibility is enforced: referencing another module's declaration
+  requires it to be `pub` **and** imported into the referencing file
+  (`HAPL_RESOLVE_MODULE_PRIVATE`), imports of non-pub or missing names
+  are errors, and `.raw` access is limited to the defining module.
+  C output is per-module `.h`/`.c` files under one common header.
+  Remaining limitation: top-level names still share one merged
+  namespace for registration, so two modules defining the same
+  top-level name collide (`HAPL_RESOLVE_DUPLICATE_DEFINITION`).
 - Imports: `from "<path>" use name1, name2 as alias` binds those names locally.
-  No glob imports, no transitive re-export unless the source module re-exports
-  with its own `pub use` (syntax: `pub from "…" use x` — to be confirmed in task 4).
+  No glob imports and no transitive re-export in v1: a name must be
+  imported from its defining module (re-export syntax is a future RFC).
 - Visibility: `pub` declarations are importable; non-`pub` are module-private,
   *including* the representations and `make` of opaque types and struct fields of
   non-`pub` types. There is no package-private or internal tier in v1.

@@ -1,7 +1,7 @@
 # 2. Lexical Structure & Syntax
 
 Syntax decision: **Syntax A ("Abstraction form")** from `candidate-evaluation.md`,
-pending ratification by corpus review. This grammar is the contract the Rust lexer/
+ratified via the candidate corpus (spec/candidate-evaluation.md). This grammar is the contract the Rust lexer/
 parser (task `rust-compiler-frontend`) is implemented against. Corpus: `corpus/a*.hapl`.
 
 ## 2.1 Lexical structure

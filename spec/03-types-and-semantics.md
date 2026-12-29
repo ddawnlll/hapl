@@ -68,14 +68,17 @@ are allowed; the compiler stores recursive payloads indirectly (region allocatio
 Variant construction is `Type.Variant(args)` or bare `Variant(args)` when expected
 type is known. Exhaustiveness is checked for every `match` (03 §3.6).
 
-Interfaces (`interface` RHS) declare method lambda-types. Conformance
-declarations (`conforms`) are **not yet implemented**: in the current
-compiler, bounded generic code can call interface methods on type
-parameters only through the checker's bound table, and the backend
-currently rejects instantiations needing a conformance implementation
-(no stdlib conformances exist yet). Generic code is monomorphised,
-so conformance will be a compile-time table, no trait objects/vtables
-in v1 (ADR-0004/0005 consequences).
+Interfaces (`interface` RHS) declare method lambda-types. A nominal type
+declares conformance with `conforms <Interface>[<args>]` and implements
+methods in a `methods { name: lambda... }` block on the same declaration
+(`compiler/std/core.hapl`'s `OrderedInt` conforming to `Comparable[T]` is
+the canonical example). The checker enforces bounds at generic call
+sites (`HAPL_TYPE_CONFORMANCE_MISSING`); the backend dispatches concrete
+method calls to the declared implementations and calls interface methods
+on generic receivers through the bound (builtin primitive `compare`
+included). Generic code is monomorphised, so conformance is a
+compile-time table — no trait objects/vtables in v1; methods on generic
+*types* are backend-unsupported diagnostics (ADR-0004/0005).
 
 ## 3.3 Functions, closures, inference
 

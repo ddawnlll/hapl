@@ -14,9 +14,9 @@ conformance tests exist (see `../PLAN.md` verification log).
 
 | § | Document | Status |
 |---|---|---|
-| 1 | [Identity & design principles](01-identity.md) | accepted (pending corpus ratification) |
+| 1 | [Identity & design principles](01-identity.md) | implemented (ratified) |
 | 2 | [Lexical structure & syntax](02-lexical-and-syntax.md) | implemented (grammar as amended: slice ranges, tuple projections) |
-| 3 | [Types, semantic types & evaluation](03-types-and-semantics.md) | implemented (conformance declarations pending, see §3.2) |
+| 3 | [Types, semantic types & evaluation](03-types-and-semantics.md) | implemented (see §3.2) |
 | 4 | [Contracts & verification tiers](04-contracts.md) | implemented for Tier 0–1 (+ Tier-2 runtime checks emitted by MLIR); Tier 3 (SMT) not implemented |
 | 5 | [Memory model](05-memory-model.md) | implemented for checks/decisions (drop glue deviation noted in §5) |
 | 6 | [Modules, generics & FFI](06-modules-generics-ffi.md) | implemented with merged-module limitation (§6.1) |
