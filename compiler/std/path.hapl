@@ -1,0 +1,91 @@
+# std/path — lexical path manipulation (no filesystem access).
+# Paths are '/'-separated; "." and empty segments are dropped by parse.
+
+from "std/io" use string_from_bytes
+
+pub abstraction Path of struct {
+    parts: Vec[String],
+}
+
+pub abstraction path_parse of lambda(s: String) -> Path {
+    bind bytes: [UInt8] = s.to_bytes()
+    bind mut parts: Vec[String] = vec_new()
+    bind mut start: UIntSize = 0
+    bind mut i: UIntSize = 0
+    while i <= bytes.length {
+        if i == bytes.length || bytes[i] == 47 {
+            if i > start {
+                bind seg: String = string_from_bytes(bytes[start..i])
+                if seg != "." {
+                    parts.push(seg)
+                }
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    Path which { parts: parts }
+}
+
+pub abstraction path_join of lambda(a: Path, b: String) -> Path {
+    bind mut parts: Vec[String] = a.parts
+    for seg in path_parse(b).parts {
+        parts.push(seg)
+    }
+    Path which { parts: parts }
+}
+
+pub abstraction path_to_string of lambda(p: Path) -> String {
+    bind mut out: String = ""
+    bind mut first: Bool = true
+    for seg in p.parts {
+        if first {
+            first = false
+        } else {
+            out = out + "/"
+        }
+        out = out + seg
+    }
+    out
+}
+
+pub abstraction path_basename of lambda(p: Path) -> String {
+    if p.parts.length == 0 {
+        ""
+    } else {
+        p.parts[p.parts.length - 1]
+    }
+}
+
+pub abstraction path_dirname of lambda(p: Path) -> Path {
+    bind mut parts: Vec[String] = vec_new()
+    bind mut i: UIntSize = 0
+    while i + 1 < p.parts.length {
+        parts.push(p.parts[i])
+        i += 1
+    }
+    Path which { parts: parts }
+}
+
+pub abstraction path_extension of lambda(p: Path) -> Optional[String] {
+    bind base: String = path_basename(p)
+    bind bytes: [UInt8] = base.to_bytes()
+    bind mut dot: UIntSize = bytes.length
+    bind mut i: UIntSize = 0
+    while i < bytes.length {
+        if bytes[i] == 46 {
+            dot = i
+        }
+        i += 1
+    }
+    if dot < bytes.length && dot + 1 < bytes.length {
+        Some(string_from_bytes(bytes[dot + 1..bytes.length]))
+    } else {
+        None
+    }
+}
+
+pub abstraction path_is_absolute of lambda(s: String) -> Bool {
+    bind bytes: [UInt8] = s.to_bytes()
+    bytes.length > 0 && bytes[0] == 47
+}

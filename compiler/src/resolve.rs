@@ -59,8 +59,11 @@ pub enum DefKind {
 
 pub struct Resolver<'a> {
     interner: &'a Interner,
-    top_level: HashMap<Symbol, Span>,
+    top_level: HashMap<Symbol, (Span, bool, crate::span::FileId)>,
     imports: HashMap<Symbol, Span>,
+    imports_by_file: HashMap<crate::span::FileId, HashMap<Symbol, crate::span::FileId>>,
+    decl_by_module: HashMap<(crate::span::FileId, Symbol), (Span, bool)>,
+    current_file: crate::span::FileId,
     enum_variants: HashSet<Symbol>,
     type_params_stack: Vec<HashSet<Symbol>>,
     scopes: Vec<HashSet<Symbol>>,
@@ -84,6 +87,9 @@ impl<'a> Resolver<'a> {
             old_sym,
             top_level: HashMap::new(),
             imports: HashMap::new(),
+            imports_by_file: HashMap::new(),
+            decl_by_module: HashMap::new(),
+            current_file: crate::span::FileId(0),
             enum_variants: HashSet::new(),
             type_params_stack: Vec::new(),
             scopes: Vec::new(),
@@ -105,7 +111,28 @@ impl<'a> Resolver<'a> {
         PRIMITIVE_TYPES.contains(&n) || PRELUDE.contains(&n)
     }
 
-    fn lookup_value(&self, sym: Symbol) -> Option<DefKind> {
+    fn check_module_access(&mut self, sym: Symbol, span: crate::span::Span) {
+        if let Some((_, is_pub, file)) = self.top_level.get(&sym).cloned() {
+            if file != self.current_file && !is_pub {
+                let imported = self
+                    .imports_by_file
+                    .get(&self.current_file)
+                    .map(|m| m.contains_key(&sym))
+                    .unwrap_or(false);
+                if !imported {
+                    self.diagnostics.push(
+                        crate::diagnostic::Diagnostic::error(
+                            "HAPL_RESOLVE_MODULE_PRIVATE",
+                            format!("'{}' is private to its defining module (add `pub` or import it explicitly)", self.name(sym)),
+                        )
+                        .with_span(span),
+                    );
+                }
+            }
+        }
+    }
+
+    fn lookup_value(&mut self, sym: Symbol) -> Option<DefKind> {
         for scope in self.scopes.iter().rev() {
             if scope.contains(&sym) {
                 return Some(DefKind::Local);
@@ -131,7 +158,7 @@ impl<'a> Resolver<'a> {
         None
     }
 
-    fn lookup_type(&self, sym: Symbol) -> Option<DefKind> {
+    fn lookup_type(&mut self, sym: Symbol) -> Option<DefKind> {
         for tp in self.type_params_stack.iter().rev() {
             if tp.contains(&sym) {
                 return Some(DefKind::TypeParam);
@@ -216,15 +243,22 @@ impl<'a> Resolver<'a> {
                     // and the defining declaration are the same entity, and
                     // repeated imports of one name are idempotent. Genuine
                     // conflicts (two definitions) are caught below.
-                    for (name, span) in &imp.names {
-                        self.imports.entry(*name).or_insert(*span);
+                    for (bound, _orig, span) in &imp.names {
+                        self.imports.entry(*bound).or_insert(*span);
+                        self.imports_by_file
+                            .entry(imp.span.file)
+                            .or_default()
+                            .entry(*bound)
+                            .or_insert(imp.resolved_file.unwrap_or(imp.span.file));
                     }
                 }
                 Item::Decl(d) => {
                     use std::collections::hash_map::Entry;
                     match self.top_level.entry(d.name) {
                         Entry::Vacant(e) => {
-                            e.insert(d.name_span);
+                            e.insert((d.name_span, d.is_pub, d.span.file));
+                            self.decl_by_module
+                                .insert((d.span.file, d.name), (d.name_span, d.is_pub));
                         }
                         Entry::Occupied(_) => {
                             self.err(
@@ -244,12 +278,60 @@ impl<'a> Resolver<'a> {
             }
         }
 
+        // Import validation: imported names must be pub declarations of the
+        // resolved module (builtins/intrinsics exempt).
+        for item in &program.items {
+            if let Item::Import(imp) = item {
+                if let Some(mfile) = imp.resolved_file {
+                    if mfile != imp.span.file {
+                        for (_bound, orig, span) in &imp.names {
+                            match self.decl_by_module.get(&(mfile, *orig)) {
+                                Some((_, false)) => {
+                                    self.err(
+                                        "HAPL_RESOLVE_MODULE_PRIVATE",
+                                        format!(
+                                            "'{}' is private to its defining module",
+                                            self.name(*orig)
+                                        ),
+                                        *span,
+                                    );
+                                }
+                                Some((_, true)) => {}
+                                None => {
+                                    if !self.is_builtin(*orig) {
+                                        self.err(
+                                            "HAPL_RESOLVE_IMPORT_NOT_FOUND",
+                                            format!(
+                                                "module has no declaration '{}' to import",
+                                                self.name(*orig)
+                                            ),
+                                            *span,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Pass 2: walk bodies.
         for item in &program.items {
             match item {
                 Item::Import(_) => {}
-                Item::StaticAssert { expr, .. } => self.resolve_expr(expr),
-                Item::Decl(d) => self.resolve_decl(d),
+                Item::StaticAssert { span, expr, .. } => {
+                    let prev = self.current_file;
+                    self.current_file = span.file;
+                    self.resolve_expr(expr);
+                    self.current_file = prev;
+                }
+                Item::Decl(d) => {
+                    let prev = self.current_file;
+                    self.current_file = d.span.file;
+                    self.resolve_decl(d);
+                    self.current_file = prev;
+                }
             }
         }
         std::mem::take(&mut self.diagnostics)
@@ -445,6 +527,9 @@ impl<'a> Resolver<'a> {
                 args,
             } => {
                 // variant constructors resolve against enum variants / builtins / top-level
+                if self.lookup_value(*name).is_some() {
+                    self.check_module_access(*name, *name_span);
+                }
                 if self.lookup_value(*name).is_none() {
                     self.err(
                         "HAPL_RESOLVE_UNDEFINED_VARIANT",
@@ -483,6 +568,8 @@ impl<'a> Resolver<'a> {
             } => {
                 if self.lookup_type(*name).is_none() {
                     self.undefined_name_diag(*name, *name_span, "type");
+                } else {
+                    self.check_module_access(*name, *name_span);
                 }
                 for a in args {
                     self.resolve_type(a);
@@ -514,6 +601,8 @@ impl<'a> Resolver<'a> {
             ExprKind::Ident(sym) => {
                 if self.lookup_value(*sym).is_none() {
                     self.undefined_name_diag(*sym, expr.span, "name");
+                } else {
+                    self.check_module_access(*sym, expr.span);
                 }
             }
             ExprKind::Interp(parts) => {
@@ -626,6 +715,9 @@ impl<'a> Resolver<'a> {
                 type_span,
                 fields,
             } => {
+                if self.lookup_type(*type_name).is_some() {
+                    self.check_module_access(*type_name, *type_span);
+                }
                 if self.lookup_type(*type_name).is_none() {
                     self.err(
                         "HAPL_RESOLVE_UNDEFINED_TYPE",

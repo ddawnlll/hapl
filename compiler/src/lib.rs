@@ -21,6 +21,7 @@ pub mod fmt;
 pub mod hlir;
 pub mod interner;
 pub mod lexer;
+pub mod lint;
 pub mod loader;
 pub mod lsp;
 pub mod memory;

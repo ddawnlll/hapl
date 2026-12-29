@@ -1,14 +1,7 @@
 # std/fs — file reading/writing/existence on top of the hosted runtime.
 # All fallible operations return Result[_, IoError]; nothing aborts in-library.
 
-from "std/core" use IoError
-
-pub abstraction RawBuffer of struct {
-    ptr: *const UInt8,
-    len: UIntSize,
-    err: Int32,
-}
-
+from "std/core" use IoError, RawBuffer
 pub abstraction c_read_file of extern "hapl_fs_read_file" lambda(path: CString) -> RawBuffer
 
 pub abstraction read_file of lambda(path: String) -> Result[String, IoError] {

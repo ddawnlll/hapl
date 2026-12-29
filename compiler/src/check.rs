@@ -71,6 +71,9 @@ pub struct Checker<'a> {
     validation_error_def: usize,
     cstring_def: usize,
     vec_def: usize,
+    method_impls: Vec<MethodInfo>,
+    current_self: Option<usize>,
+    current_module: Option<crate::span::FileId>,
 }
 
 pub struct CheckOutput {
@@ -82,6 +85,8 @@ pub struct CheckOutput {
     pub values: HashMap<Symbol, ValueSig>,
     /// Rendered type name per expression (for `haplc query type`).
     pub type_names: HashMap<ExprId, String>,
+    /// Method implementations registered from type declarations.
+    pub methods: Vec<MethodInfo>,
 }
 
 impl<'a> Checker<'a> {
@@ -109,6 +114,9 @@ impl<'a> Checker<'a> {
             validation_error_def: 0,
             cstring_def: 0,
             vec_def: 0,
+            method_impls: Vec::new(),
+            current_self: None,
+            current_module: None,
         }
     }
 
@@ -422,6 +430,8 @@ impl<'a> Checker<'a> {
             kind: NominalKind::Imported,
             span,
             defined_here: false,
+            conforms: Vec::new(),
+            module_file: None,
         });
         self.def_by_name.insert(name, id);
         id
@@ -448,6 +458,8 @@ impl<'a> Checker<'a> {
             },
             span: dummy_span,
             defined_here: false,
+            conforms: Vec::new(),
+            module_file: None,
         });
         self.def_by_name.insert(sp.result, self.result_def);
         // Optional[T]
@@ -463,6 +475,8 @@ impl<'a> Checker<'a> {
             },
             span: dummy_span,
             defined_here: false,
+            conforms: Vec::new(),
+            module_file: None,
         });
         self.def_by_name.insert(sp.optional, self.optional_def);
         // Ordering
@@ -479,6 +493,8 @@ impl<'a> Checker<'a> {
             },
             span: dummy_span,
             defined_here: false,
+            conforms: Vec::new(),
+            module_file: None,
         });
         self.def_by_name.insert(sp.ordering, ord_id);
         // ValidationError stub
@@ -489,6 +505,8 @@ impl<'a> Checker<'a> {
             kind: NominalKind::Imported,
             span: dummy_span,
             defined_here: false,
+            conforms: Vec::new(),
+            module_file: None,
         });
         self.def_by_name
             .insert(sp.validation_error, self.validation_error_def);
@@ -499,6 +517,8 @@ impl<'a> Checker<'a> {
             kind: NominalKind::Imported,
             span: dummy_span,
             defined_here: false,
+            conforms: Vec::new(),
+            module_file: None,
         });
         self.def_by_name.insert(sp.cstring, self.cstring_def);
         self.vec_def = self.find_or_create_imported(sp.vec, dummy_span);
@@ -525,6 +545,17 @@ impl<'a> Checker<'a> {
                     "Void" => return Type::Void,
                     "Nothing" => return Type::Nothing,
                     _ => {}
+                }
+                if n == "Self" {
+                    if let Some(self_id) = self.current_self {
+                        let params = self
+                            .defs
+                            .get(self_id)
+                            .map(|d| d.params.clone())
+                            .unwrap_or_default();
+                        let args: Vec<Type> = params.iter().map(|p| Type::Param(*p)).collect();
+                        return Type::Nominal(self_id, args);
+                    }
                 }
                 if self.current_type_params.contains(name) {
                     return Type::Param(*name);
@@ -588,6 +619,8 @@ impl<'a> Checker<'a> {
                     kind: NominalKind::Imported, // placeholder, filled in pass 2
                     span: d.name_span,
                     defined_here: true,
+                    conforms: Vec::new(),
+                    module_file: Some(d.span.file),
                 });
             }
         }
@@ -598,6 +631,8 @@ impl<'a> Checker<'a> {
                 &mut self.current_type_params,
                 d.type_params.iter().map(|p| p.name).collect(),
             );
+            let saved_self = self.current_self;
+            self.current_self = self.def_by_name.get(&d.name).copied();
             match &d.rhs {
                 DeclRhs::Opaque {
                     repr,
@@ -711,7 +746,70 @@ impl<'a> Checker<'a> {
                     );
                 }
             }
+            // Register conformances + method implementations for this type.
+            if let Some(&def_id) = self.def_by_name.get(&d.name) {
+                for ct in &d.conforms {
+                    let resolved = self.resolve_type_expr(ct);
+                    match &resolved {
+                        Type::Nominal(iface_id, _) => {
+                            // Accept Imported stubs here: the interface
+                            // declaration may be processed later in pass 2
+                            // (its placeholder kind is filled in then).
+                            let is_iface = matches!(
+                                self.defs.get(*iface_id).map(|x| &x.kind),
+                                Some(NominalKind::Interface { .. } | NominalKind::Imported)
+                            );
+                            if is_iface {
+                                if !self.defs[def_id].conforms.contains(iface_id) {
+                                    self.defs[def_id].conforms.push(*iface_id);
+                                }
+                            } else {
+                                self.err(
+                                    "HAPL_TYPE_CONFORMANCE_NOT_INTERFACE",
+                                    format!(
+                                        "'{}' is not an interface type",
+                                        self.type_name(&resolved)
+                                    ),
+                                    ct.span,
+                                );
+                            }
+                        }
+                        _ => {
+                            self.err(
+                                "HAPL_TYPE_CONFORMANCE_NOT_INTERFACE",
+                                "conformance target must be an interface type".to_string(),
+                                ct.span,
+                            );
+                        }
+                    }
+                }
+                for m in &d.methods {
+                    let mut ps: Vec<Type> = Vec::new();
+                    for prm in &m.params {
+                        let pt = match &prm.ty {
+                            Some(te) => self.resolve_type_expr(te),
+                            None => self.fresh_var(),
+                        };
+                        ps.push(if prm.inout {
+                            Type::Inout(Box::new(pt))
+                        } else {
+                            pt
+                        });
+                    }
+                    let ret_t = match &m.ret {
+                        Some(te) => self.resolve_type_expr(te),
+                        None => self.fresh_var(),
+                    };
+                    self.method_impls.push(MethodInfo {
+                        def_id,
+                        name: m.name,
+                        sig: Type::Fn(ps, Box::new(ret_t)),
+                        span: m.name_span,
+                    });
+                }
+            }
             self.current_type_params = saved_params;
+            self.current_self = saved_self;
         }
 
         // Pass 3: check bodies / initializers / operator impls.
@@ -757,6 +855,8 @@ impl<'a> Checker<'a> {
     }
 
     fn check_decl_body(&mut self, d: &Decl) {
+        let saved_module = self.current_module;
+        self.current_module = Some(d.span.file);
         let saved_params = std::mem::replace(
             &mut self.current_type_params,
             d.type_params.iter().map(|p| p.name).collect(),
@@ -821,8 +921,38 @@ impl<'a> Checker<'a> {
             | DeclRhs::Enum { .. }
             | DeclRhs::Interface { .. } => {}
         }
+        // Check method bodies declared on this type.
+        if let Some(&def_id) = self.def_by_name.get(&d.name) {
+            for m in d.methods.clone() {
+                let sig = self
+                    .method_impls
+                    .iter()
+                    .find(|mi| mi.def_id == def_id && mi.name == m.name)
+                    .map(|mi| mi.sig.clone());
+                if let Some(Type::Fn(param_tys, ret_ty)) = sig {
+                    self.scopes.push(HashMap::new());
+                    for (prm, pty) in m.params.iter().zip(param_tys.iter()) {
+                        self.bind_name(prm.name, strip_inout(pty.clone()));
+                    }
+                    self.fn_ret_stack.push((*ret_ty).clone());
+                    match &m.body {
+                        LambdaBody::Expr(be) => {
+                            let bt = self.check_expr(be, Some((*ret_ty).clone()));
+                            self.unify_ctx(&ret_ty, &bt, be.span, "method return type");
+                        }
+                        LambdaBody::Block(b) => {
+                            let bt = self.check_block(b, Some((*ret_ty).clone()));
+                            self.unify_ctx(&ret_ty, &bt, b.span, "method return type");
+                        }
+                    }
+                    self.fn_ret_stack.pop();
+                    self.scopes.pop();
+                }
+            }
+        }
         self.current_type_params = saved_params;
         self.current_bounds = saved_bounds;
+        self.current_module = saved_module;
     }
 
     // ---- scopes ----
@@ -1759,6 +1889,67 @@ impl<'a> Checker<'a> {
         }
     }
 
+    fn check_conformance(&mut self, concrete: Option<&Type>, iface_sym: Symbol, span: Span) {
+        let Some(concrete) = concrete else { return };
+        match concrete {
+            Type::Var(_) | Type::Error => {}
+            Type::Param(s) => {
+                if self.current_bounds.get(s) != Some(&iface_sym) {
+                    self.err(
+                        "HAPL_TYPE_CONFORMANCE_MISSING",
+                        format!(
+                            "type parameter '{}' does not guarantee conformance to '{}'",
+                            self.name(*s),
+                            self.name(iface_sym)
+                        ),
+                        span,
+                    );
+                }
+            }
+            Type::Nominal(id, _) => {
+                let iface_id = self.def_by_name.get(&iface_sym).copied();
+                let ok = iface_id
+                    .map(|iid| *id == iid || self.defs[*id].conforms.contains(&iid))
+                    .unwrap_or(false);
+                if !ok {
+                    self.err(
+                        "HAPL_TYPE_CONFORMANCE_MISSING",
+                        format!(
+                            "type '{}' does not conform to '{}'",
+                            self.type_name(concrete),
+                            self.name(iface_sym)
+                        ),
+                        span,
+                    );
+                }
+            }
+            Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char | Type::Str => {
+                if self.name(iface_sym) != "Comparable" {
+                    self.err(
+                        "HAPL_TYPE_CONFORMANCE_MISSING",
+                        format!(
+                            "type {} does not conform to '{}'",
+                            self.type_name(concrete),
+                            self.name(iface_sym)
+                        ),
+                        span,
+                    );
+                }
+            }
+            _ => {
+                self.err(
+                    "HAPL_TYPE_CONFORMANCE_MISSING",
+                    format!(
+                        "type {} cannot conform to '{}'",
+                        self.type_name(concrete),
+                        self.name(iface_sym)
+                    ),
+                    span,
+                );
+            }
+        }
+    }
+
     fn check_call(
         &mut self,
         expr: &Expr,
@@ -1915,6 +2106,47 @@ impl<'a> Checker<'a> {
                     self.check_expr(&a.expr, None);
                 }
                 return Type::Void;
+            }
+        }
+        // Generic function call: instantiate + enforce bounds.
+        if let ExprKind::Ident(fsym) = &callee.kind {
+            if let Some(sig_info) = self.values.get(fsym).cloned() {
+                if !sig_info.generic_params.is_empty() {
+                    // (vec_new / println intrinsics handled above)
+                    let mut subst_map: HashMap<Symbol, Type> = HashMap::new();
+                    for (p, _) in &sig_info.generic_params {
+                        let v = self.fresh_var();
+                        subst_map.insert(*p, v);
+                    }
+                    let fty = sig_info.ty.substitute_params(&subst_map);
+                    if let Type::Fn(params, ret) = &fty {
+                        if params.len() != args.len() {
+                            self.err(
+                                "HAPL_TYPE_ARG_COUNT",
+                                format!(
+                                    "expected {} argument(s), found {}",
+                                    params.len(),
+                                    args.len()
+                                ),
+                                expr.span,
+                            );
+                        }
+                        for (i, a) in args.iter().enumerate() {
+                            let exp = params.get(i).map(|p| strip_inout(p.clone()));
+                            let at = self.check_expr(&a.expr, exp.clone());
+                            if let Some(e) = exp {
+                                self.unify_ctx(&e, &at, a.expr.span, "argument type");
+                            }
+                        }
+                        for (p, bound) in &sig_info.generic_params {
+                            if let Some(iface_sym) = bound {
+                                let concrete = subst_map.get(p).map(|v| self.prune(v));
+                                self.check_conformance(concrete.as_ref(), *iface_sym, callee.span);
+                            }
+                        }
+                        return (**ret).clone();
+                    }
+                }
             }
         }
         // Method call dispatch (Member callee on a value)
@@ -2150,6 +2382,51 @@ impl<'a> Checker<'a> {
             return Some(Type::Error);
         }
         // Builtin methods by base category
+        // Concrete nominal method implementations (declared with the type).
+        if let Type::Nominal(def_id, def_args) = &base_pruned {
+            if let Some(mi) = self
+                .method_impls
+                .iter()
+                .find(|m| m.def_id == *def_id && m.name == name)
+                .cloned()
+            {
+                if let Type::Fn(params, ret) = &mi.sig {
+                    let subst = self.def_param_subst(*def_id, def_args);
+                    if params.is_empty() {
+                        self.err(
+                            "HAPL_TYPE_BAD_METHOD_SIG",
+                            format!("method '{}' has no receiver parameter", mname),
+                            name_span,
+                        );
+                        return Some(Type::Error);
+                    }
+                    let recv = params[0].substitute_params(&subst);
+                    self.unify_ctx(&recv, &base_pruned, name_span, "method receiver type");
+                    if params.len() - 1 != args.len() {
+                        self.err(
+                            "HAPL_TYPE_ARG_COUNT",
+                            format!(
+                                "method '{}' expects {} argument(s) besides the receiver, found {}",
+                                mname,
+                                params.len() - 1,
+                                args.len()
+                            ),
+                            expr.span,
+                        );
+                    }
+                    for (i, a) in args.iter().enumerate() {
+                        let exp = params
+                            .get(i + 1)
+                            .map(|t| strip_inout(t.substitute_params(&subst)));
+                        let at = self.check_expr(&a.expr, exp.clone());
+                        if let Some(e) = exp {
+                            self.unify_ctx(&e, &at, a.expr.span, "method argument type");
+                        }
+                    }
+                    return Some(ret.substitute_params(&subst));
+                }
+            }
+        }
         let is_str = matches!(base_pruned, Type::Str);
         let is_int = matches!(base_pruned, Type::Int(_));
         let is_float = matches!(base_pruned, Type::Float(_));
@@ -2208,6 +2485,30 @@ impl<'a> Checker<'a> {
                 }
                 None
             }
+            "compare" if is_int || is_float || is_bool || is_char || is_str => {
+                if args.len() != 1 {
+                    self.err(
+                        "HAPL_TYPE_ARG_COUNT",
+                        format!("'compare' expects 1 argument, found {}", args.len()),
+                        expr.span,
+                    );
+                }
+                for a in args {
+                    let t = self.check_expr(&a.expr, Some(base_pruned.clone()));
+                    let bt2 = base_pruned.clone();
+                    self.unify_ctx(&bt2, &t, a.expr.span, "compare argument type");
+                }
+                let ord_id = self.def_by_name.values().copied().find(|id| {
+                    self.defs
+                        .get(*id)
+                        .map(|d| self.name(d.name) == "Ordering")
+                        .unwrap_or(false)
+                });
+                match ord_id {
+                    Some(id) => Some(Type::Nominal(id, Vec::new())),
+                    None => Some(Type::Error),
+                }
+            }
             "get" => {
                 let elem = match &base_pruned {
                     Type::Slice(e) | Type::Array(e, _) => Some((**e).clone()),
@@ -2262,7 +2563,7 @@ impl<'a> Checker<'a> {
                     None => return Type::Error,
                 };
                 if self.name(name) == "raw"
-                    && !def.defined_here
+                    && def.module_file != self.current_module
                     && matches!(def.kind, NominalKind::Opaque { .. } | NominalKind::Imported)
                 {
                     self.err(
@@ -2296,7 +2597,7 @@ impl<'a> Checker<'a> {
                     }
                     NominalKind::Opaque { repr, .. } => {
                         if self.name(name) == "raw" {
-                            if !def.defined_here {
+                            if def.module_file != self.current_module {
                                 self.err(
                                     "HAPL_TYPE_RAW_PRIVATE",
                                     format!(
@@ -2934,5 +3235,6 @@ pub fn typecheck(program: &Program, interner: &Interner, specials: &Specials) ->
         type_names,
         defs: checker.defs.clone(),
         values: checker.values.clone(),
+        methods: checker.method_impls.clone(),
     }
 }

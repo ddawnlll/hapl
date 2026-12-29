@@ -89,8 +89,15 @@ fn pipeline_mir(entry: &Path) -> (MirProgram, Vec<Diagnostic>) {
             .map(|d| d.code)
             .collect::<Vec<_>>()
     );
-    let (mir, mlir_diags) =
-        lower_program(&typed, &interner, &checked.defs, &checked.values, &sites);
+    let (mir, mlir_diags) = lower_program(
+        &typed,
+        &interner,
+        &checked.defs,
+        &checked.values,
+        &sites,
+        &checked.methods,
+        &haplc::loader::module_stems(&sources),
+    );
     assert!(
         mlir_diags.iter().all(|d| !d.has_error()),
         "mlir {}: {:?}",

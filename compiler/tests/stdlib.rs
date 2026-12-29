@@ -86,8 +86,15 @@ fn pipeline_mir(entry: &Path) -> (MirProgram, Vec<Diagnostic>) {
             .map(|d| d.code)
             .collect::<Vec<_>>()
     );
-    let (mir, mlir_diags) =
-        lower_program(&typed, &interner, &checked.defs, &checked.values, &sites);
+    let (mir, mlir_diags) = lower_program(
+        &typed,
+        &interner,
+        &checked.defs,
+        &checked.values,
+        &sites,
+        &checked.methods,
+        &haplc::loader::module_stems(&sources),
+    );
     assert!(
         mlir_diags.iter().all(|d| !d.has_error()),
         "mlir: {:?}",
@@ -349,4 +356,62 @@ fn driver_build_finds_std_from_any_cwd() {
     );
     let run = Command::new(&exe).output().expect("run");
     assert_eq!(String::from_utf8_lossy(&run.stdout), "via std\n");
+}
+
+#[test]
+fn new_stdlib_modules_path_format_process_alloc_thread() {
+    let src = r#"
+from "std/io" use println
+from "std/path" use Path, path_parse, path_join, path_to_string, path_basename, path_dirname, path_extension, path_is_absolute
+from "std/format" use repeat_str, pad_left, pad_right, center, format_int_padded
+from "std/process" use run_capture, run_status
+from "std/alloc" use default_allocator, alloc_string, alloc_total_bytes
+from "std/thread" use spawn_int, join_int
+
+pub abstraction fib of lambda(n: Int64) -> Int64 {
+    bind mut a: Int64 = 0
+    bind mut b: Int64 = 1
+    bind mut i: Int64 = 0
+    while i < n {
+        bind t: Int64 = a + b
+        a = b
+        b = t
+        i += 1
+    }
+    a
+}
+
+pub abstraction main of lambda() -> Int32 {
+    bind p: Path = path_parse("/home/user/project/main.hapl")
+    println(path_basename(p))
+    println(path_to_string(path_dirname(p)))
+    match path_extension(p) {
+        Some(e) => println(e),
+        None => println("noext"),
+    }
+    println(path_is_absolute("/x"))
+    println(path_to_string(path_join(path_parse("/a/b"), "c/d.txt")))
+    println(repeat_str("ab", 3))
+    println(pad_left("42", 5, "0"))
+    println(pad_right("42", 5, "."))
+    println(center("x", 5))
+    println(format_int_padded(-42, 6))
+    println(run_status("true"))
+    bind r = run_capture("printf 'hi-from-process'")
+    println(r.status)
+    println(r.output)
+    bind h = spawn_int(lambda() -> Int64: fib(20))
+    println(join_int(h))
+    bind alloc: String = alloc_string(default_allocator(), "owned copy")
+    println(alloc)
+    println(alloc_total_bytes() > 0)
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(src, &[], &[]);
+    assert!(ok, "stderr: {err}");
+    assert_eq!(
+        out,
+        "main.hapl\nhome/user/project\nhapl\ntrue\na/b/c/d.txt\nababab\n00042\n42...\n  x  \n-000042\n0\n0\nhi-from-process\n6765\nowned copy\ntrue\n"
+    );
 }

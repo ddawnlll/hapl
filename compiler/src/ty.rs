@@ -213,6 +213,19 @@ pub struct NominalDef {
     /// True if defined by a declaration in the program being checked
     /// (same module ⇒ `.raw` access permitted; imported ⇒ private).
     pub defined_here: bool,
+    /// Interface definition ids this type declares conformance to.
+    pub conforms: Vec<usize>,
+    /// Defining source file (module), if declared in this compilation.
+    pub module_file: Option<crate::span::FileId>,
+}
+
+/// A method implementation registered from a type declaration.
+#[derive(Debug, Clone)]
+pub struct MethodInfo {
+    pub def_id: usize,
+    pub name: Symbol,
+    pub sig: Type,
+    pub span: Span,
 }
 
 impl NominalDef {

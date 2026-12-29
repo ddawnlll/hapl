@@ -1,0 +1,22 @@
+# std/process — run a shell command line, capture stdout+exit status (hosted).
+
+from "std/io" use str_from_bytes
+from "std/core" use IoError, RawBuffer
+pub abstraction c_run_capture of extern "hapl_run_capture" lambda(cmdline: CString) -> RawBuffer
+
+pub abstraction ProcessResult of struct {
+    status: Int32,
+    output: String,
+}
+
+pub abstraction run_capture of lambda(cmdline: String) -> ProcessResult {
+    bind raw: RawBuffer = c_run_capture(cmdline.to_cstring())
+    ProcessResult which {
+        status: raw.err,
+        output: if raw.err == 3 && raw.len == 0 { "" } else { str_from_bytes(raw.ptr, raw.len) },
+    }
+}
+
+pub abstraction run_status of lambda(cmdline: String) -> Int32 {
+    run_capture(cmdline).status
+}

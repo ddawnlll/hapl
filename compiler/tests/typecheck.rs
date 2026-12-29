@@ -448,3 +448,30 @@ fn generic_identity_preserves_nominal_type() {
             .collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn conformance_missing_is_error() {
+    let src = "
+pub abstraction Comparable[T] of interface {
+    compare: lambda(lhs: T, rhs: T) -> Ordering,
+}
+pub abstraction NotOrdered of struct { value: Int64, }
+pub abstraction min_of[T: Comparable[T]] of lambda(xs: [T]) -> Result[T, EmptyError]
+    requires xs.length > 0
+{
+    Ok(xs[0])
+}
+pub abstraction f of lambda() -> Result[NotOrdered, EmptyError] {
+    min_of([NotOrdered which { value: 1 }])
+}
+";
+    let s = run(src);
+    assert!(
+        error_codes(&s.types).contains(&"HAPL_TYPE_CONFORMANCE_MISSING"),
+        "{:?}",
+        s.types
+            .iter()
+            .map(|d| (d.code, d.message.clone()))
+            .collect::<Vec<_>>()
+    );
+}

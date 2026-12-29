@@ -84,8 +84,15 @@ pub fn run_pipeline_full(path: &str, sources: &mut SourceMap) -> PipelineFull {
         r.sites = sites;
         return r;
     }
-    let (mir, mlir_diags) =
-        crate::mlir::lower_program(&hlir, &interner, &checked.defs, &checked.values, &sites);
+    let (mir, mlir_diags) = crate::mlir::lower_program(
+        &hlir,
+        &interner,
+        &checked.defs,
+        &checked.values,
+        &sites,
+        &checked.methods,
+        &crate::loader::module_stems(sources),
+    );
     diags.extend(mlir_diags);
     PipelineFull {
         diags,

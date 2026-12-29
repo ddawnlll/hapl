@@ -95,6 +95,7 @@ typedef struct hapl_String {
 hapl_String hapl_str_from_cstr(const char *s);
 hapl_String hapl_str_concat(hapl_String a, hapl_String b);
 bool hapl_str_equal(hapl_String a, hapl_String b);
+int32_t hapl_str_cmp(hapl_String a, hapl_String b);
 hapl_String hapl_to_string_i64(int64_t v);
 hapl_String hapl_to_string_u64(uint64_t v);
 hapl_String hapl_to_string_f64(double v);
@@ -134,6 +135,11 @@ int64_t hapl_time_now_ns(void);
 /* ---------- parsing / numeric conversion (hosted) ---------- */
 typedef struct hapl_F64Result { bool found; double value; } hapl_F64Result;
 typedef struct hapl_I64Result { bool found; int64_t value; } hapl_I64Result;
+uint64_t hapl_alloc_total_bytes(void);
+void hapl_arena_reset(void);
+hapl_RawBuffer hapl_run_capture(const char *cmdline);
+int64_t hapl_thread_spawn(void *env, int64_t (*fn)(void *));
+int64_t hapl_thread_join(int64_t handle);
 hapl_F64Result hapl_parse_f64(hapl_String s);
 hapl_I64Result hapl_parse_i64(hapl_String s);
 int32_t hapl_i64_to_i32(int64_t v);

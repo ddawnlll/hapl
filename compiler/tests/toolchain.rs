@@ -269,3 +269,69 @@ fn lsp_initialize_diagnostics_hover_shutdown() {
 fn serde_json_escape(s: &str) -> String {
     haplc::diagnostic::json_str(s)
 }
+
+#[test]
+fn lint_reports_unused_and_shadowing() {
+    let dir = temp_dir("lint");
+    let src_path = dir.join("l.hapl");
+    std::fs::write(
+        &src_path,
+        "from \"std/io\" use println\npub abstraction main of lambda() -> Int32 {\n    bind unused_thing: Int64 = 42\n    bind x: Int64 = 1\n    bind x: Int64 = 2\n    println(x)\n    0\n}\n",
+    )
+    .unwrap();
+    let (ok, _out, err) = run_haplc(&["lint", &src_path.display().to_string()], &dir);
+    assert!(
+        ok,
+        "lint warnings must not fail without --deny-warnings: {err}"
+    );
+    assert!(err.contains("HAPL_LINT_UNUSED_BINDING"), "{err}");
+    assert!(err.contains("HAPL_LINT_SHADOWING"), "{err}");
+    let (ok2, _o, _e) = run_haplc(
+        &["lint", "--deny-warnings", &src_path.display().to_string()],
+        &dir,
+    );
+    assert!(!ok2, "deny-warnings must fail");
+}
+
+#[test]
+fn project_lockfile_generated_and_stable_then_warns_on_change() {
+    let dir = temp_dir("lock");
+    let (ok, _o, err) = run_haplc(&["new", "lockapp"], &dir);
+    assert!(ok, "{err}");
+    let proj = dir.join("lockapp");
+    let (ok, _o, err) = run_haplc(&["build"], &proj);
+    assert!(ok, "{err}");
+    let lock1 = std::fs::read_to_string(proj.join("hapl.lock")).expect("lockfile written");
+    assert!(lock1.contains("project = \"lockapp\""), "{lock1}");
+    assert!(lock1.contains("[files]"), "{lock1}");
+    let (ok, _o, err) = run_haplc(&["build"], &proj);
+    assert!(ok, "{err}");
+    let lock2 = std::fs::read_to_string(proj.join("hapl.lock")).unwrap();
+    assert_eq!(
+        lock1, lock2,
+        "unchanged rebuild must not warn/rewrite lockfile content"
+    );
+    // modify entry -> next build warns HAPL_LOCK_CHANGED and regenerates
+    let main = proj.join("src/main.hapl");
+    let mut content = std::fs::read_to_string(&main).unwrap();
+    content.push_str("\n# changed\n");
+    std::fs::write(&main, &content).unwrap();
+    let (ok, _o, err) = run_haplc(&["build"], &proj);
+    assert!(ok, "{err}");
+    assert!(err.contains("HAPL_LOCK_CHANGED"), "{err}");
+}
+
+#[test]
+fn clean_removes_target_directory() {
+    let dir = temp_dir("clean");
+    let (ok, _o, err) = run_haplc(&["new", "cleanapp"], &dir);
+    assert!(ok, "{err}");
+    let proj = dir.join("cleanapp");
+    let (ok, _o, err) = run_haplc(&["build"], &proj);
+    assert!(ok, "{err}");
+    assert!(proj.join("target").exists());
+    let (ok, out, err) = run_haplc(&["clean"], &proj);
+    assert!(ok, "{err}");
+    assert!(out.contains("removed"), "{out}");
+    assert!(!proj.join("target").exists());
+}

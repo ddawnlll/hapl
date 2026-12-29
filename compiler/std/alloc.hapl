@@ -1,0 +1,32 @@
+from "std/io" use str_from_bytes
+
+# std/alloc — allocator handles over the runtime arena.
+# The default allocator is the global region arena (see spec §5);
+# reset_default_arena invalidates all arena allocations and must only
+# be called when no arena values are live.
+
+pub abstraction Allocator of Int32 opaque
+
+pub abstraction c_alloc_total of extern "hapl_alloc_total_bytes" lambda() -> UInt64
+
+pub abstraction c_arena_reset of extern "hapl_arena_reset" lambda() -> Void
+
+pub abstraction default_allocator of lambda() -> Allocator {
+    Allocator.make(0)
+}
+
+pub abstraction alloc_total_bytes of lambda() -> UInt64 {
+    c_alloc_total()
+}
+
+pub abstraction reset_default_arena of lambda() -> Void {
+    c_arena_reset()
+}
+
+# Copy a string into the default arena domain (fresh owned copy).
+pub abstraction alloc_string of lambda(alloc: Allocator, s: String) -> String {
+    unsafe {
+        bind bytes: [UInt8] = s.to_bytes()
+        str_from_bytes(bytes.ptr, bytes.length)
+    }
+}

@@ -1,0 +1,13 @@
+# std/thread — spawn/join integer-returning threads (hosted, pthread-backed).
+# spawn_int is signature-adapted in MLIR: the closure's env/fn pair is
+# passed to hapl_thread_spawn as (env, fn).
+
+pub abstraction ThreadHandle of Int64 opaque
+
+pub abstraction spawn_int of extern "hapl_thread_spawn" lambda(f: () -> Int64) -> ThreadHandle
+
+pub abstraction c_join of extern "hapl_thread_join" lambda(h: ThreadHandle) -> Int64
+
+pub abstraction join_int of lambda(h: ThreadHandle) -> Int64 {
+    c_join(h)
+}

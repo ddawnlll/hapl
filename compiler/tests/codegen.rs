@@ -6,11 +6,11 @@ use haplc::check::{special_symbols, typecheck};
 use haplc::contracts::analyze_contracts_full;
 use haplc::diagnostic::Diagnostic;
 use haplc::hlir::lower_to_hlir;
+use haplc::loader::{load_program, module_stems};
 use haplc::memory::analyze_memory;
 use haplc::mlir::{lower_program, MirProgram};
-use haplc::parser::lex_and_parse;
 use haplc::resolve::resolve;
-use haplc::span::FileId;
+use haplc::span::SourceMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -28,18 +28,30 @@ fn cc_available() -> bool {
 }
 
 fn pipeline_mir(src: &str) -> (MirProgram, Vec<Diagnostic>) {
-    let (out, mut interner, lex_diags) = lex_and_parse(src, FileId(0));
-    let mut diags = lex_diags;
-    let mut out = out;
-    diags.append(&mut out.diagnostics);
-    diags.extend(resolve(&out.program, &mut interner));
+    // Loader-based (multi-module) so std/* imports resolve to real decls.
+    let entry_dir = temp_dir("src");
+    let entry = entry_dir.join("prog.hapl");
+    std::fs::write(&entry, src).unwrap();
+    let std_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("std");
+    let mut sources = SourceMap::new();
+    let (loaded, load_diags) = load_program(&entry, &mut sources, Some(&std_root));
+    let program = loaded.program;
+    let mut interner = loaded.interner;
+    let mut diags = load_diags;
+    let out = haplc::parser::ParseOutput {
+        program: program.clone(),
+        diagnostics: Vec::new(),
+        id_end: 0,
+        comments: Vec::new(),
+    };
+    diags.extend(resolve(&program, &mut interner));
     assert!(
         diags.iter().all(|d| !d.has_error()),
         "frontend: {:?}",
         diags.iter().map(|d| d.code).collect::<Vec<_>>()
     );
     let specials = special_symbols(&mut interner);
-    let checked = typecheck(&out.program, &interner, &specials);
+    let checked = typecheck(&program, &interner, &specials);
     assert!(
         checked.diagnostics.iter().all(|d| !d.has_error()),
         "types: {:?}",
@@ -49,13 +61,13 @@ fn pipeline_mir(src: &str) -> (MirProgram, Vec<Diagnostic>) {
             .map(|d| (d.code, d.message.clone()))
             .collect::<Vec<_>>()
     );
-    let (contract_diags, sites) = analyze_contracts_full(&out.program, &interner);
+    let (contract_diags, sites) = analyze_contracts_full(&program, &interner);
     assert!(
         contract_diags.iter().all(|d| !d.has_error()),
         "contracts: {:?}",
         contract_diags.iter().map(|d| d.code).collect::<Vec<_>>()
     );
-    let typed = lower_to_hlir(&out.program, checked.expr_types.clone());
+    let typed = lower_to_hlir(&program, checked.expr_types.clone());
     let memory = analyze_memory(&typed, &interner, &checked.defs);
     assert!(
         memory.diagnostics.iter().all(|d| !d.has_error()),
@@ -66,8 +78,15 @@ fn pipeline_mir(src: &str) -> (MirProgram, Vec<Diagnostic>) {
             .map(|d| d.code)
             .collect::<Vec<_>>()
     );
-    let (mir, mlir_diags) =
-        lower_program(&typed, &interner, &checked.defs, &checked.values, &sites);
+    let (mir, mlir_diags) = lower_program(
+        &typed,
+        &interner,
+        &checked.defs,
+        &checked.values,
+        &sites,
+        &checked.methods,
+        &module_stems(&sources),
+    );
     assert!(
         mlir_diags.iter().all(|d| !d.has_error()),
         "mlir: {:?}",
@@ -469,4 +488,46 @@ fn driver_build_end_to_end() {
     let run = Command::new(&exe).output().expect("run built exe");
     assert!(run.status.success());
     assert_eq!(String::from_utf8_lossy(&run.stdout), "Hello, HAPL!\n");
+}
+
+#[test]
+fn conformance_min_of_builtin_and_custom() {
+    if !cc_available() {
+        return;
+    }
+    let src = r#"
+from "std/io" use println
+from "std/core" use OrderedInt
+pub abstraction Comparable[T] of interface {
+    compare: lambda(lhs: T, rhs: T) -> Ordering,
+}
+pub abstraction min_of[T: Comparable[T]] of lambda(xs: [T]) -> Result[T, EmptyError]
+    requires xs.length > 0
+{
+    bind mut best: T = xs[0]
+    bind mut i: UIntSize = 1
+    while i < xs.length {
+        if xs[i].compare(best) == Ordering.Less {
+            best = xs[i]
+        }
+        i += 1
+    }
+    Ok(best)
+}
+pub abstraction main of lambda() -> Int32 {
+    match min_of([40, 2, 99]) {
+        Ok(v) => println(v),
+        Err(_) => println(0 - 1),
+    }
+    bind wrapped: [OrderedInt] = [OrderedInt which { value: 40 }, OrderedInt which { value: 2 }, OrderedInt which { value: 99 }]
+    match min_of(wrapped) {
+        Ok(v) => println(v.value),
+        Err(_) => println(0 - 2),
+    }
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(src, &[]);
+    assert!(ok, "stderr: {err}");
+    assert_eq!(out, "2\n2\n");
 }

@@ -1,9 +1,9 @@
-# pricing — tax computation in its own module.
+# pricing — tax computation in its own module, using model's operators.
 
 from "model" use MoneyUSD, TaxRate
 
 pub abstraction tax_amount of lambda(price: MoneyUSD, rate: TaxRate) -> MoneyUSD {
-    MoneyUSD.make(price.raw * rate.raw / 10000)
+    price * rate
 }
 
 pub abstraction invoice_total of lambda(price: MoneyUSD, rate: TaxRate) -> MoneyUSD {

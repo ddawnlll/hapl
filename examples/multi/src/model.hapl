@@ -1,9 +1,16 @@
 # model — money types for the multi-module demo project.
+# Operators live here (the defining module) so `.raw` stays private:
+# other modules use operators and named functions, never representations.
 
 pub abstraction MoneyUSD of Int64 opaque
     operators {
         + : (MoneyUSD, MoneyUSD) -> MoneyUSD,
         - : (MoneyUSD, MoneyUSD) -> MoneyUSD,
+        * : (MoneyUSD, TaxRate) -> MoneyUSD = lambda(price: MoneyUSD, rate: TaxRate) -> MoneyUSD: MoneyUSD.make(price.raw * rate.raw / 10000)
     }
 
 pub abstraction TaxRate of Int64 opaque
+
+pub abstraction cents of lambda(m: MoneyUSD) -> Int64 {
+    m.raw
+}

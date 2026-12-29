@@ -1,0 +1,58 @@
+# std/format — string padding/repetition helpers.
+
+from "std/io" use string_from_bytes
+
+pub abstraction repeat_str of lambda(s: String, n: UIntSize) -> String {
+    bind mut out: String = ""
+    bind mut i: UIntSize = 0
+    while i < n {
+        out = out + s
+        i += 1
+    }
+    out
+}
+
+pub abstraction pad_left of lambda(s: String, width: UIntSize, pad: String) -> String {
+    bind current: UIntSize = s.length
+    if current >= width {
+        s
+    } else {
+        repeat_str(pad, width - current) + s
+    }
+}
+
+pub abstraction pad_right of lambda(s: String, width: UIntSize, pad: String) -> String {
+    bind current: UIntSize = s.length
+    if current >= width {
+        s
+    } else {
+        s + repeat_str(pad, width - current)
+    }
+}
+
+pub abstraction center of lambda(s: String, width: UIntSize) -> String {
+    bind current: UIntSize = s.length
+    if current >= width {
+        s
+    } else {
+        bind total: UIntSize = width - current
+        bind left: UIntSize = total / 2
+        repeat_str(" ", left) + s + repeat_str(" ", total - left)
+    }
+}
+
+# Zero-padded integer formatting, e.g. format_int_padded(-42, 6) == "-00042".
+pub abstraction format_int_padded of lambda(v: Int64, width: UIntSize) -> String {
+    bind raw: String = v.to_string()
+    bind bytes: [UInt8] = raw.to_bytes()
+    bind negative: Bool = bytes.length > 0 && bytes[0] == 45
+    bind digits_len: UIntSize = if negative { bytes.length - 1 } else { bytes.length }
+    if digits_len >= width {
+        raw
+    } else if negative {
+        bind zeros: String = repeat_str("0", width - digits_len)
+        "-" + zeros + string_from_bytes(bytes[1..bytes.length])
+    } else {
+        repeat_str("0", width - digits_len) + raw
+    }
+}

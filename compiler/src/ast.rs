@@ -29,8 +29,10 @@ pub enum Item {
 pub struct ImportDecl {
     pub span: Span,
     pub path: String,
-    /// (bound name, original name span)
-    pub names: Vec<(Symbol, Span)>,
+    /// (bound name, original name, original name span)
+    pub names: Vec<(Symbol, Symbol, Span)>,
+    /// File id of the resolved target module (filled by the loader).
+    pub resolved_file: Option<crate::span::FileId>,
 }
 
 #[derive(Debug, Clone)]
@@ -41,6 +43,19 @@ pub struct Decl {
     pub name_span: Span,
     pub type_params: Vec<TypeParam>,
     pub rhs: DeclRhs,
+    /// Interface conformance declarations: `conforms Comparable[Foo]`.
+    pub conforms: Vec<TypeExpr>,
+    /// Method implementations declared with the type: `methods { name: lambda... }`.
+    pub methods: Vec<MethodImpl>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MethodImpl {
+    pub name: Symbol,
+    pub name_span: Span,
+    pub params: Vec<Param>,
+    pub ret: Option<Box<TypeExpr>>,
+    pub body: LambdaBody,
 }
 
 #[derive(Debug, Clone)]

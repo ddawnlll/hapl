@@ -1,27 +1,12 @@
-# httpd — tiny HTTP/1.1 server over the stdlib socket FFI helpers.
+# httpd — tiny HTTP/1.1 server over std/net.
 # Usage: httpd [port]     (default 8080; loopback only)
-# Routes: GET /hello -> greeting, GET /echo -> request line, else 404.
+# Routes: GET /hello -> greeting, GET /echo -> request line, else 404-ish text.
 
-from "std/io" use println, str_from_bytes, contains_str
+from "std/io" use println, contains_str, parse_i64
 from "std/env" use args
 from "std/math" use i64_to_i32
-from "std/io" use parse_i64
-
-pub abstraction RawBuffer of struct {
-    ptr: *const UInt8,
-    len: UIntSize,
-    err: Int32,
-}
-
-pub abstraction c_listen of extern "hapl_socket_listen" lambda(port: Int32) -> Int32
-
-pub abstraction c_accept of extern "hapl_socket_accept" lambda(listen_fd: Int32) -> Int32
-
-pub abstraction c_read of extern "hapl_conn_read" lambda(fd: Int32, cap: UIntSize) -> RawBuffer
-
-pub abstraction c_write of extern "hapl_conn_write" lambda(fd: Int32, data: *const UInt8, len: UIntSize) -> Int32
-
-pub abstraction c_close of extern "hapl_conn_close" lambda(fd: Int32) -> Void
+from "std/net" use TcpListener, TcpConn, listen, accept_conn, conn_read, conn_write_str, conn_close
+from "std/core" use IoError
 
 pub abstraction handle of lambda(request: String) -> String {
     bind body: String = if contains_str(request, "GET /hello") {
@@ -36,34 +21,35 @@ pub abstraction handle of lambda(request: String) -> String {
     "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: " + body.length.to_string() + "\r\nConnection: close\r\n\r\n" + body
 }
 
-pub abstraction respond of lambda(fd: Int32) -> Void {
-    bind raw: RawBuffer = c_read(fd, 8192)
-    if raw.err == 0 {
-        bind request: String = str_from_bytes(raw.ptr, raw.len)
-        bind response: String = handle(request)
-        unsafe {
-            bind bytes: [UInt8] = response.to_bytes()
-            c_write(fd, bytes.ptr, to_usize(bytes.length))
-            c_close(fd)
-        }
-    }
-}
-
 pub abstraction serve of lambda(port: Int32) -> Int32 {
-    bind listen_fd: Int32 = c_listen(port)
-    if listen_fd < 0 {
-        println("httpd: cannot listen on port " + port.to_string())
-        return 1
-    }
-    println("httpd: listening on 127.0.0.1:" + port.to_string())
-    bind mut running: Bool = true
-    while running {
-        bind fd: Int32 = c_accept(listen_fd)
-        if fd >= 0 {
-            respond(fd)
+    match listen(port) {
+        Err(_) => {
+            println("httpd: cannot listen on port " + port.to_string())
+            1
+        }
+        Ok(listener) => {
+            println("httpd: listening on 127.0.0.1:" + port.to_string())
+            bind mut running: Bool = true
+            while running {
+                match accept_conn(listener) {
+                    Ok(conn) => match conn_read(conn, 8192) {
+                        Ok(request) => {
+                            match conn_write_str(conn, handle(request)) {
+                                Ok(_) => {}
+                                Err(_) => {}
+                            }
+                            conn_close(conn)
+                        }
+                        Err(_) => conn_close(conn),
+                    },
+                    Err(_) => {
+                        running = false
+                    }
+                }
+            }
+            0
         }
     }
-    0
 }
 
 pub abstraction main of lambda() -> Int32 {

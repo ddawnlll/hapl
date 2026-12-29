@@ -88,6 +88,8 @@ fn real_main() -> ExitCode {
         Some("fix") => cmd_fix(&args[1..]),
         Some("doc") => cmd_doc(&args[1..]),
         Some("lsp") => haplc::lsp::run_stdio(),
+        Some("lint") => cmd_lint(&args[1..]),
+        Some("clean") => cmd_clean(&args[1..]),
         Some(other) => {
             eprintln!("error: unknown command '{other}'\n\n{HELP}");
             ExitCode::FAILURE
@@ -145,6 +147,24 @@ fn run_check(args: &[String]) -> ExitCode {
     }
 }
 
+/// Positional arguments skipping values consumed by --out/--cc/--out-dir.
+fn positional_args(args: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a == "--out" || a == "--cc" || a == "--out-dir" {
+            i += 2;
+            continue;
+        }
+        if !a.starts_with('-') {
+            out.push(a.clone());
+        }
+        i += 1;
+    }
+    out
+}
+
 fn flag_value(args: &[String], flag: &str) -> Option<String> {
     args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
 }
@@ -156,41 +176,46 @@ fn module_stem(path: &str) -> String {
         .unwrap_or_else(|| "main".into())
 }
 
-fn write_emit_out(mir: &MirProgram, stem: &str, out_dir: &Path) -> Result<PathBuf, String> {
+fn write_emit_out(mir: &MirProgram, stem: &str, out_dir: &Path) -> Result<Vec<PathBuf>, String> {
     std::fs::create_dir_all(out_dir)
         .map_err(|e| format!("cannot create {}: {e}", out_dir.display()))?;
-    let emitted = emit_program(mir, stem);
     let file_stem = haplc::mlir::sanitize(stem);
-    let header_path = out_dir.join(format!("{file_stem}.h"));
-    let source_path = out_dir.join(format!("{file_stem}.c"));
-    std::fs::write(&header_path, &emitted.header)
-        .map_err(|e| format!("cannot write {}: {e}", header_path.display()))?;
-    std::fs::write(&source_path, &emitted.source)
-        .map_err(|e| format!("cannot write {}: {e}", source_path.display()))?;
-    std::fs::write(out_dir.join("hapl_runtime.h"), RUNTIME_H)
+    let files = haplc::cgen::emit_program_modules(mir, &file_stem);
+    let mut sources: Vec<PathBuf> = Vec::new();
+    for (name, content) in &files {
+        let path = out_dir.join(name);
+        std::fs::write(&path, content)
+            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        if name.ends_with(".c") {
+            sources.push(path);
+        }
+    }
+    std::fs::write(out_dir.join("hapl_runtime.h"), haplc::cgen::RUNTIME_H)
         .map_err(|e| format!("cannot write runtime header: {e}"))?;
-    std::fs::write(out_dir.join("hapl_runtime.c"), RUNTIME_C)
+    std::fs::write(out_dir.join("hapl_runtime.c"), haplc::cgen::RUNTIME_C)
         .map_err(|e| format!("cannot write runtime source: {e}"))?;
-    Ok(source_path)
+    Ok(sources)
 }
 
 fn run_emit_c(args: &[String]) -> ExitCode {
-    let file = args.iter().find(|a| !a.starts_with('-'));
+    let file = positional_args(args).into_iter().next();
     let out_dir = flag_value(args, "--out").unwrap_or_else(|| "hapl_build".into());
     let mut sources = SourceMap::new();
     let Some(path) = file else {
         eprintln!("error[HAPL_CLI_USAGE]: emit-c requires a <file.hapl> argument");
         return ExitCode::FAILURE;
     };
-    let (diags, mir) = run_pipeline(path, &mut sources);
+    let (diags, mir) = run_pipeline(&path, &mut sources);
     print_diags(&diags, &sources, false);
     let Some(mir) = mir else {
         return ExitCode::FAILURE;
     };
-    let stem = module_stem(path);
+    let stem = module_stem(&path);
     match write_emit_out(&mir, &stem, Path::new(&out_dir)) {
-        Ok(src) => {
-            println!("{}", src.display());
+        Ok(paths) => {
+            for pth in &paths {
+                println!("{}", pth.display());
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -348,7 +373,11 @@ fn cmd_new(args: &[String]) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let dir = Path::new(name);
-    match scaffold(dir, name) {
+    let proj_name = dir
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| name.to_string());
+    match scaffold(dir, &proj_name) {
         Ok(()) => {
             println!("created {}", dir.display());
             ExitCode::SUCCESS
@@ -423,7 +452,7 @@ fn build_exe(
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "main".into());
-    let source_path = write_emit_out(&mir, &stem, out_dir)
+    let source_paths = write_emit_out(&mir, &stem, out_dir)
         .map_err(|e| vec![Diagnostic::error("HAPL_IO_WRITE_FAILED", e)])?;
     let runtime_c = out_dir.join("hapl_runtime.c");
     let is_cl = cc.contains("cl") && !cc.contains("clang");
@@ -440,7 +469,7 @@ fn build_exe(
             .arg("/WX")
             .arg(if opt == "-O0" { "/Od" } else { "/O2" });
         cmd.arg(format!("/Fe:{}", out_exe.display()));
-        cmd.arg(&source_path).arg(&runtime_c);
+        cmd.args(&source_paths).arg(&runtime_c);
     } else {
         cmd.arg("-std=c17")
             .arg(opt)
@@ -456,11 +485,17 @@ fn build_exe(
                 .arg("-fno-sanitize-recover=all");
         }
         cmd.arg("-o").arg(out_exe);
-        cmd.arg(&source_path).arg(&runtime_c);
+        cmd.args(&source_paths).arg(&runtime_c);
         cmd.arg("-lm");
+        if !freestanding {
+            cmd.arg("-pthread");
+        }
     }
     match cmd.status() {
-        Ok(s) if s.success() => Ok(out_exe.to_path_buf()),
+        Ok(s) if s.success() => {
+            update_lockfile(entry, sources);
+            Ok(out_exe.to_path_buf())
+        }
         Ok(s) => Err(vec![Diagnostic::error(
             "HAPL_C_BUILD_FAILED",
             format!("C compiler exited with {s}"),
@@ -499,8 +534,8 @@ fn profile_opt(manifest: &Option<Manifest>, release: bool, args: &[String]) -> S
 }
 
 fn cmd_build_project(args: &[String]) -> ExitCode {
-    let file = args.iter().find(|a| !a.starts_with('-'));
-    let target = match resolve_target(file.map(|s| s.as_str())) {
+    let file = positional_args(args).into_iter().next();
+    let target = match resolve_target(file.as_deref()) {
         Ok(t) => t,
         Err(d) => {
             eprintln!("{}", d.to_human(&SourceMap::new()));
@@ -555,8 +590,8 @@ fn cmd_run(args: &[String]) -> ExitCode {
             Some(i) => (args[..i].to_vec(), args[i + 1..].to_vec()),
             None => (args.to_vec(), Vec::new()),
         };
-    let file = file_args.iter().find(|a| !a.starts_with('-'));
-    let target = match resolve_target(file.map(|s| s.as_str())) {
+    let file = positional_args(&file_args).into_iter().next();
+    let target = match resolve_target(file.as_deref()) {
         Ok(t) => t,
         Err(d) => {
             eprintln!("{}", d.to_human(&SourceMap::new()));
@@ -1319,5 +1354,182 @@ fn cmd_doc(args: &[String]) -> ExitCode {
             );
             ExitCode::FAILURE
         }
+    }
+}
+
+// ---------- lint / clean / lockfile (rework) ----------
+
+fn cmd_lint(args: &[String]) -> ExitCode {
+    let json = args.iter().any(|a| a == "--json");
+    let deny = args.iter().any(|a| a == "--deny-warnings");
+    let mut files: Vec<PathBuf> = Vec::new();
+    let file_args: Vec<String> = args
+        .iter()
+        .filter(|a| !a.starts_with('-'))
+        .cloned()
+        .collect();
+    if !file_args.is_empty() {
+        for f in &file_args {
+            files.push(PathBuf::from(f));
+        }
+    } else {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        match find_project(&cwd) {
+            Some((root, m)) => {
+                collect_hapl_files(&root.join("src"), &|_| true, &mut files);
+                collect_hapl_files(&root.join("tests"), &|_| true, &mut files);
+                let entry = root.join(&m.entry);
+                if entry.is_file() && !files.contains(&entry) {
+                    files.push(entry);
+                }
+            }
+            None => {
+                eprintln!(
+                    "error[HAPL_CLI_USAGE]: lint requires file arguments or a hapl.toml project"
+                );
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    let mut all_diags: Vec<Diagnostic> = Vec::new();
+    let mut had_errors = false;
+    let mut sources = SourceMap::new();
+    for f in &files {
+        let text = match std::fs::read_to_string(f) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!(
+                    "error[HAPL_IO_READ_FAILED]: cannot read {}: {e}",
+                    f.display()
+                );
+                had_errors = true;
+                continue;
+            }
+        };
+        let fid = sources.add(haplc::span::SourceFile::new(
+            f.display().to_string(),
+            text.clone(),
+        ));
+        let mut intern2 = haplc::interner::Interner::new();
+        let (out2, lex2) = haplc::parser::lex_and_parse_with(&text, fid, &mut intern2, 0);
+        let mut diags = lex2;
+        diags.extend(out2.diagnostics.iter().cloned());
+        if diags.iter().any(Diagnostic::has_error) {
+            had_errors = true;
+            all_diags.extend(diags);
+            continue;
+        }
+        all_diags.extend(haplc::lint::lint_program(&out2.program, &intern2));
+    }
+    let has_warnings = !all_diags.is_empty();
+    print_diags(&all_diags, &sources, json);
+    if !json && !has_warnings && !had_errors {
+        println!("lint: no issues");
+    }
+    if had_errors || (deny && has_warnings) {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn cmd_clean(args: &[String]) -> ExitCode {
+    let _ = args;
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut targets: Vec<PathBuf> = Vec::new();
+    if let Some((root, _)) = find_project(&cwd) {
+        targets.push(root.join("target"));
+        targets.push(root.join("hapl_build"));
+    }
+    targets.push(cwd.join("hapl_build"));
+    targets.push(cwd.join("target"));
+    let mut seen = std::collections::HashSet::new();
+    let mut removed = 0;
+    for t in targets {
+        if !seen.insert(t.clone()) {
+            continue;
+        }
+        let name = t
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if name != "target" && name != "hapl_build" {
+            continue;
+        }
+        if t.exists() {
+            match std::fs::remove_dir_all(&t) {
+                Ok(()) => {
+                    println!("removed {}", t.display());
+                    removed += 1;
+                }
+                Err(e) => {
+                    eprintln!(
+                        "error[HAPL_IO_WRITE_FAILED]: cannot remove {}: {e}",
+                        t.display()
+                    );
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+    }
+    if removed == 0 {
+        println!("clean: nothing to remove");
+    }
+    ExitCode::SUCCESS
+}
+
+/// FNV-1a 64-bit hash (deterministic across processes/runs).
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+fn update_lockfile(entry: &Path, sources: &SourceMap) {
+    let Some((root, manifest)) = find_project(&entry.to_path_buf()) else {
+        return;
+    };
+    let lock_path = root.join("hapl.lock");
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for f in sources.files() {
+        let key = Path::new(&f.path)
+            .strip_prefix(&root)
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|_| f.path.clone());
+        entries.push((key, format!("{:016x}", fnv1a64(f.text.as_bytes()))));
+    }
+    entries.sort();
+    let mut content =
+        String::from("# HAPL lockfile v1 — generated by `haplc build`; do not edit manually.\n");
+    content.push_str(&format!(
+        "project = \"{}\"\nversion = \"{}\"\nentry = \"{}\"\n",
+        manifest.name, manifest.version, manifest.entry
+    ));
+    content.push_str("[files]\n");
+    for (k, h) in &entries {
+        content.push_str(&format!("\"{k}\" = \"{h}\"\n"));
+    }
+    let previous = std::fs::read_to_string(&lock_path).ok();
+    if previous.as_deref() == Some(content.as_str()) {
+        return;
+    }
+    if previous.is_some() {
+        let mut d = Diagnostic::error(
+            "HAPL_LOCK_CHANGED",
+            "hapl.lock was out of date and has been regenerated (inputs changed since the last build)",
+        );
+        d.severity = Severity::Warning;
+        eprintln!("{}", d.to_human(sources));
+    }
+    if std::fs::write(&lock_path, content).is_err() {
+        let mut d = Diagnostic::error(
+            "HAPL_IO_WRITE_FAILED",
+            format!("cannot write {}", lock_path.display()),
+        );
+        d.severity = Severity::Warning;
+        eprintln!("{}", d.to_human(sources));
     }
 }

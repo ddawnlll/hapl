@@ -23,3 +23,27 @@ pub abstraction IoError of enum {
     PermissionDenied(String),
     Other(String),
 }
+
+# Raw byte buffer returned across FFI boundaries (layout must match
+# hapl_RawBuffer in compiler/runtime/hapl_runtime.h).
+pub abstraction RawBuffer of struct {
+    ptr: *const UInt8,
+    len: UIntSize,
+    err: Int32,
+}
+
+# OrderedInt — a Comparable wrapper whose conformance is implemented
+# in-language via a `methods` block (see spec §3.2).
+pub abstraction OrderedInt of struct {
+    value: Int64,
+} conforms Comparable[OrderedInt] methods {
+    compare: lambda(a: OrderedInt, b: OrderedInt) -> Ordering {
+        if a.value < b.value {
+            Ordering.Less
+        } else if a.value > b.value {
+            Ordering.Greater
+        } else {
+            Ordering.Equal
+        }
+    }
+}

@@ -152,6 +152,36 @@ pub fn load_program(
         }
         items.extend(out.program.items);
     }
+    // Fill import resolved_file by canonical path matching.
+    {
+        let mut by_canon: std::collections::HashMap<PathBuf, crate::span::FileId> =
+            std::collections::HashMap::new();
+        for (i, f) in sources.files().iter().enumerate() {
+            let canon = std::fs::canonicalize(&f.path).unwrap_or_else(|_| PathBuf::from(&f.path));
+            by_canon.insert(canon, crate::span::FileId(i as u32));
+        }
+        let mut prog = Program { items };
+        for item in &mut prog.items {
+            if let Item::Import(imp) = item {
+                let importer = sources.get(imp.span.file).map(|f| PathBuf::from(&f.path));
+                if let Some(importer_path) = importer {
+                    if let Ok(resolved) = resolve_import(&importer_path, &imp.path, std_root) {
+                        let canon = std::fs::canonicalize(&resolved).unwrap_or(resolved);
+                        imp.resolved_file = by_canon.get(&canon).copied();
+                    }
+                }
+            }
+        }
+        return (
+            LoadedProgram {
+                program: prog,
+                interner,
+                comments: all_comments,
+            },
+            diagnostics,
+        );
+    }
+    #[allow(unreachable_code)]
     (
         LoadedProgram {
             program: Program { items },
@@ -160,4 +190,26 @@ pub fn load_program(
         },
         diagnostics,
     )
+}
+
+/// Map each loaded file to a sanitized C module stem (deduplicated).
+pub fn module_stems(sources: &SourceMap) -> std::collections::HashMap<crate::span::FileId, String> {
+    let mut map = std::collections::HashMap::new();
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for (i, f) in sources.files().iter().enumerate() {
+        let base = std::path::Path::new(&f.path)
+            .file_stem()
+            .map(|s| crate::mlir::sanitize(&s.to_string_lossy()))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("module{i}"));
+        let n = seen.entry(base.clone()).or_insert(0);
+        let stem = if *n == 0 {
+            base
+        } else {
+            format!("{base}__{i}")
+        };
+        *n += 1;
+        map.insert(crate::span::FileId(i as u32), stem);
+    }
+    map
 }

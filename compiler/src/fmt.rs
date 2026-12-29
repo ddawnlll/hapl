@@ -75,7 +75,17 @@ impl<'a> Printer<'a> {
                 self.out.push_str(&indent_str(ind));
                 self.out
                     .push_str(&format!("from {} use ", crate::cgen::c_string(&d.path)));
-                let names: Vec<String> = d.names.iter().map(|(n, _)| self.name(*n)).collect();
+                let names: Vec<String> = d
+                    .names
+                    .iter()
+                    .map(|(bound, orig, _)| {
+                        if bound == orig {
+                            self.name(*orig)
+                        } else {
+                            format!("{} as {}", self.name(*orig), self.name(*bound))
+                        }
+                    })
+                    .collect();
                 self.out.push_str(&names.join(", "));
             }
             Item::StaticAssert { expr, message, .. } => {

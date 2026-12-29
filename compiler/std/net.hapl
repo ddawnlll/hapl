@@ -1,0 +1,60 @@
+# std/net — loopback TCP listener/connection helpers over socket FFI (hosted).
+
+from "std/core" use IoError, RawBuffer
+from "std/io" use str_from_bytes
+pub abstraction TcpListener of Int32 opaque
+
+pub abstraction TcpConn of Int32 opaque
+
+pub abstraction c_listen of extern "hapl_socket_listen" lambda(port: Int32) -> Int32
+
+pub abstraction c_accept of extern "hapl_socket_accept" lambda(listen_fd: Int32) -> Int32
+
+pub abstraction c_read of extern "hapl_conn_read" lambda(fd: Int32, cap: UIntSize) -> RawBuffer
+
+pub abstraction c_write of extern "hapl_conn_write" lambda(fd: Int32, data: *const UInt8, len: UIntSize) -> Int32
+
+pub abstraction c_close of extern "hapl_conn_close" lambda(fd: Int32) -> Void
+
+pub abstraction listen of lambda(port: Int32) -> Result[TcpListener, IoError] {
+    bind fd: Int32 = c_listen(port)
+    if fd < 0 {
+        Err(IoError.Other("cannot listen"))
+    } else {
+        Ok(TcpListener.make(fd))
+    }
+}
+
+pub abstraction accept_conn of lambda(listener: TcpListener) -> Result[TcpConn, IoError] {
+    bind fd: Int32 = c_accept(listener.raw)
+    if fd < 0 {
+        Err(IoError.Other("accept failed"))
+    } else {
+        Ok(TcpConn.make(fd))
+    }
+}
+
+pub abstraction conn_read of lambda(conn: TcpConn, cap: UIntSize) -> Result[String, IoError] {
+    bind raw: RawBuffer = c_read(conn.raw, cap)
+    if raw.err == 0 {
+        Ok(str_from_bytes(raw.ptr, raw.len))
+    } else {
+        Err(IoError.Other("read failed"))
+    }
+}
+
+pub abstraction conn_write_str of lambda(conn: TcpConn, s: String) -> Result[Void, IoError] {
+    unsafe {
+        bind bytes: [UInt8] = s.to_bytes()
+        bind rc: Int32 = c_write(conn.raw, bytes.ptr, bytes.length)
+        if rc == 0 {
+            Ok(())
+        } else {
+            Err(IoError.Other("write failed"))
+        }
+    }
+}
+
+pub abstraction conn_close of lambda(conn: TcpConn) -> Void {
+    c_close(conn.raw)
+}

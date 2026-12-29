@@ -287,7 +287,7 @@ impl<'a> Parser<'a> {
             } else {
                 sym
             };
-            names.push((bound, span));
+            names.push((bound, sym, span));
             if !self.eat(&TokenKind::Comma) {
                 break;
             }
@@ -300,6 +300,7 @@ impl<'a> Parser<'a> {
             },
             path,
             names,
+            resolved_file: None,
         })
     }
 
@@ -333,6 +334,51 @@ impl<'a> Parser<'a> {
         }
         self.expect(&TokenKind::Of, "'of' after declaration name")?;
         let rhs = self.parse_decl_rhs()?;
+        // Optional conformance declarations and method implementations.
+        let mut conforms: Vec<TypeExpr> = Vec::new();
+        let mut methods: Vec<MethodImpl> = Vec::new();
+        loop {
+            if self.eat_contextual("conforms") {
+                conforms.push(self.parse_type()?);
+            } else if self.at_contextual("methods") {
+                self.bump();
+                self.expect(&TokenKind::LBrace, "'{' after 'methods'")?;
+                while !matches!(self.peek(), TokenKind::RBrace | TokenKind::Eof) {
+                    let before = self.pos;
+                    let (mname, mspan) = self.expect_ident("method name")?;
+                    self.expect(&TokenKind::Colon, "':' after method name")?;
+                    self.expect(&TokenKind::Lambda, "'lambda' in method implementation")?;
+                    let params = self.parse_params()?;
+                    let ret = if self.eat(&TokenKind::Arrow) {
+                        Some(Box::new(self.parse_type()?))
+                    } else {
+                        None
+                    };
+                    let body = if matches!(self.peek(), TokenKind::LBrace) {
+                        LambdaBody::Block(self.parse_block()?)
+                    } else if self.eat(&TokenKind::Colon) {
+                        LambdaBody::Expr(Box::new(self.parse_expr()?))
+                    } else {
+                        self.err_expected("block or ':' expression body for method");
+                        break;
+                    };
+                    methods.push(MethodImpl {
+                        name: mname,
+                        name_span: mspan,
+                        params,
+                        ret,
+                        body,
+                    });
+                    self.eat(&TokenKind::Comma);
+                    if self.pos == before {
+                        self.bump();
+                    }
+                }
+                self.expect(&TokenKind::RBrace, "'}' after methods block")?;
+            } else {
+                break;
+            }
+        }
         Some(Decl {
             span: Span {
                 file: start_tok.span.file,
@@ -344,6 +390,8 @@ impl<'a> Parser<'a> {
             name_span,
             type_params,
             rhs,
+            conforms,
+            methods,
         })
     }
 
@@ -817,6 +865,21 @@ impl<'a> Parser<'a> {
                 self.bump();
                 if matches!(self.peek(), TokenKind::RParen) {
                     let end = self.bump();
+                    if self.eat(&TokenKind::Arrow) {
+                        // unit function type: () -> R
+                        let ret = self.parse_type()?;
+                        return Some(TypeExpr {
+                            span: Span {
+                                file: tok.span.file,
+                                start: tok.span.start,
+                                end: ret.span.end,
+                            },
+                            kind: TypeKind::Fn {
+                                params: Vec::new(),
+                                ret: Box::new(ret),
+                            },
+                        });
+                    }
                     return Some(TypeExpr {
                         span: Span {
                             file: tok.span.file,

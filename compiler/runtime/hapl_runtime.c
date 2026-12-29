@@ -119,8 +119,11 @@ static unsigned char hapl_arena[HAPL_ARENA_SIZE];
 static size_t hapl_arena_used = 0;
 #endif
 
+static uint64_t hapl_alloc_total = 0;
+
 void *hapl_alloc(size_t size, size_t align) {
     uintptr_t cur;
+    hapl_alloc_total += (uint64_t)size;
     uintptr_t aligned;
     if (align == 0) {
         align = 1;
@@ -147,6 +150,23 @@ void *hapl_alloc(size_t size, size_t align) {
     memset((void *)aligned, 0, size);
     return (void *)aligned;
 #endif
+}
+
+uint64_t hapl_alloc_total_bytes(void) { return hapl_alloc_total; }
+void hapl_arena_reset(void) {
+#ifndef HAPL_FREESTANDING
+    hapl_Slab *s = hapl_slab_head;
+    while (s != NULL) {
+        hapl_Slab *next = s->next;
+        free(s->buf);
+        free(s);
+        s = next;
+    }
+    hapl_slab_head = NULL;
+#else
+    hapl_arena_used = 0;
+#endif
+    hapl_alloc_total = 0;
 }
 
 void *hapl_alloc_copy(const void *src, size_t size) {
@@ -363,6 +383,21 @@ bool hapl_str_equal(hapl_String a, hapl_String b) {
         return true;
     }
     return memcmp(a.ptr, b.ptr, a.len) == 0;
+}
+
+int32_t hapl_str_cmp(hapl_String a, hapl_String b) {
+    size_t n = a.len < b.len ? a.len : b.len;
+    int c = n == 0 ? 0 : memcmp(a.ptr, b.ptr, n);
+    if (c != 0) {
+        return c;
+    }
+    if (a.len < b.len) {
+        return -1;
+    }
+    if (a.len > b.len) {
+        return 1;
+    }
+    return 0;
 }
 
 hapl_String hapl_to_string_u64(uint64_t v) {
@@ -866,5 +901,146 @@ void hapl_conn_close(int32_t fd) {
     close(fd);
 #else
     (void)fd;
+#endif
+}
+
+
+/* ---------- process capture / threads (hosted) ---------- */
+
+hapl_RawBuffer hapl_run_capture(const char *cmdline) {
+    hapl_RawBuffer out;
+    out.ptr = NULL;
+    out.len = 0;
+    out.err = 3;
+#ifndef HAPL_FREESTANDING
+    {
+        FILE *f = popen(cmdline, "r");
+        unsigned char *buf = NULL;
+        size_t len = 0;
+        size_t cap = 0;
+        int status;
+        if (f == NULL) {
+            return out;
+        }
+        for (;;) {
+            unsigned char chunk[8192];
+            size_t n = fread(chunk, 1u, sizeof(chunk), f);
+            if (n == 0) {
+                break;
+            }
+            if (len + n > cap) {
+                size_t ncap = (len + n) * 2u + 8192u;
+                unsigned char *nbuf = (unsigned char *)hapl_alloc(ncap, 1u);
+                if (len > 0) {
+                    memcpy(nbuf, buf, len);
+                }
+                buf = nbuf;
+                cap = ncap;
+            }
+            memcpy(buf + len, chunk, n);
+            len += n;
+        }
+        status = pclose(f);
+        out.ptr = buf;
+        out.len = len;
+        /* err carries the child exit status (0 = success) */
+        out.err = status == -1 ? 3 : (status == 0 ? 0 : (WIFEXITED(status) ? WEXITSTATUS(status) : 3));
+        return out;
+    }
+#else
+    (void)cmdline;
+    hapl_fail("hapl_run_capture requires a hosted runtime");
+    return out;
+#endif
+}
+
+#ifndef HAPL_FREESTANDING
+#include <pthread.h>
+#include <sys/wait.h>
+typedef struct hapl_ThreadBox {
+    void *env;
+    int64_t (*fn)(void *);
+    int64_t result;
+} hapl_ThreadBox;
+static void *hapl_thread_trampoline(void *arg) {
+    hapl_ThreadBox *box = (hapl_ThreadBox *)arg;
+    box->result = box->fn(box->env);
+    return NULL;
+}
+#endif
+
+int64_t hapl_thread_spawn(void *env, int64_t (*fn)(void *)) {
+#ifndef HAPL_FREESTANDING
+    hapl_ThreadBox *box = (hapl_ThreadBox *)malloc(sizeof(hapl_ThreadBox));
+    pthread_t th;
+    if (box == NULL) {
+        hapl_fail("out of memory (thread box)");
+    }
+    box->env = env;
+    box->fn = fn;
+    box->result = 0;
+    if (pthread_create(&th, NULL, hapl_thread_trampoline, box) != 0) {
+        free(box);
+        hapl_fail("pthread_create failed");
+    }
+    /* stash box pointer in the high word via a side table is overkill:
+       encode (handle) by returning the pthread_t cast; join needs the
+       box — recover it by storing box pointer in a global map keyed by
+       pthread_t is not portable. Instead: leak-free approach below. */
+    {
+        /* We return the box pointer; join treats handle as box pointer
+           when spawned through this API. pthread_t itself is detached
+           via pthread_detach in join using the stored thread id. */
+        box->result = 0;
+        /* store pthread_t in a heap side field via result slot reuse:
+           we keep the thread id in the box's first bytes is unsafe;
+           use a static registry (small, fixed size). */
+        extern int64_t hapl_thread_registry_ids[64];
+        extern void *hapl_thread_registry_boxes[64];
+        extern uint64_t hapl_thread_registry_count;
+        uint64_t idx = hapl_thread_registry_count % 64u;
+        hapl_thread_registry_ids[idx] = (int64_t)(uintptr_t)th;
+        hapl_thread_registry_boxes[idx] = box;
+        hapl_thread_registry_count++;
+        return (int64_t)(uintptr_t)th;
+    }
+#else
+    (void)env;
+    (void)fn;
+    hapl_fail("threads require a hosted runtime");
+    return 0;
+#endif
+}
+
+#ifndef HAPL_FREESTANDING
+int64_t hapl_thread_registry_ids[64];
+void *hapl_thread_registry_boxes[64];
+uint64_t hapl_thread_registry_count = 0;
+#endif
+
+int64_t hapl_thread_join(int64_t handle) {
+#ifndef HAPL_FREESTANDING
+    {
+        uint64_t i;
+        for (i = 0; i < 64u; i++) {
+            if (hapl_thread_registry_ids[i] == handle && hapl_thread_registry_boxes[i] != NULL) {
+                hapl_ThreadBox *box = (hapl_ThreadBox *)hapl_thread_registry_boxes[i];
+                pthread_t th = (pthread_t)(uintptr_t)handle;
+                int64_t result;
+                (void)pthread_join(th, NULL);
+                result = box->result;
+                hapl_thread_registry_boxes[i] = NULL;
+                hapl_thread_registry_ids[i] = 0;
+                free(box);
+                return result;
+            }
+        }
+        hapl_fail("hapl_thread_join: unknown thread handle");
+        return 0;
+    }
+#else
+    (void)handle;
+    hapl_fail("threads require a hosted runtime");
+    return 0;
 #endif
 }
