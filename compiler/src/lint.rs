@@ -88,7 +88,6 @@ struct Binder {
     name: Symbol,
     span: Span,
     used: bool,
-    is_param: bool,
 }
 
 struct Linter<'a> {
@@ -111,7 +110,7 @@ impl<'a> Linter<'a> {
         self.diagnostics.push(d);
     }
 
-    fn bind(&mut self, name: Symbol, span: Span, is_param: bool) {
+    fn bind(&mut self, name: Symbol, span: Span, _is_param: bool) {
         // shadow check against any outer scope
         let shadowed = self.scopes.iter().rev().any(|s| s.contains_key(&name));
         if shadowed {
@@ -129,7 +128,6 @@ impl<'a> Linter<'a> {
                 name,
                 span,
                 used: false,
-                is_param,
             });
         }
     }
@@ -257,11 +255,10 @@ impl<'a> Linter<'a> {
                 self.expr(target);
                 self.expr(value);
             }
-            Stmt::Return { value, .. } => {
-                if let Some(v) = value {
-                    self.expr(v);
-                }
+            Stmt::Return { value: Some(v), .. } => {
+                self.expr(v);
             }
+            Stmt::Return { .. } => {}
             Stmt::Expr(e) => self.expr(e),
             _ => {}
         }
@@ -424,7 +421,7 @@ impl<'a> Linter<'a> {
 
 fn collect_used_names(program: &Program) -> HashSet<Symbol> {
     let mut used = HashSet::new();
-    fn walk_expr(e: &Expr, mut used: &mut HashSet<Symbol>) {
+    fn walk_expr(e: &Expr, used: &mut HashSet<Symbol>) {
         match &e.kind {
             ExprKind::Ident(s) => {
                 used.insert(*s);
@@ -432,71 +429,69 @@ fn collect_used_names(program: &Program) -> HashSet<Symbol> {
             ExprKind::Interp(parts) => {
                 for p in parts {
                     if let StrPartKind::Expr(inner) = &p.kind {
-                        walk_expr(inner, &mut used);
+                        walk_expr(inner, used);
                     }
                 }
             }
             ExprKind::Tuple(es) | ExprKind::Array(es) => {
                 for x in es {
-                    walk_expr(x, &mut used);
+                    walk_expr(x, used);
                 }
             }
             ExprKind::Lambda { body, .. } => match body {
-                LambdaBody::Expr(be) => walk_expr(be, &mut used),
-                LambdaBody::Block(b) => walk_block(b, &mut used),
+                LambdaBody::Expr(be) => walk_expr(be, used),
+                LambdaBody::Block(b) => walk_block(b, used),
             },
             ExprKind::If {
                 cond,
                 then_block,
                 else_expr,
             } => {
-                walk_expr(cond, &mut used);
-                walk_block(then_block, &mut used);
+                walk_expr(cond, used);
+                walk_block(then_block, used);
                 if let Some(el) = else_expr {
-                    walk_expr(el, &mut used);
+                    walk_expr(el, used);
                 }
             }
             ExprKind::Match { scrutinee, arms } => {
-                walk_expr(scrutinee, &mut used);
+                walk_expr(scrutinee, used);
                 for a in arms {
                     if let Some(g) = &a.guard {
-                        walk_expr(g, &mut used);
+                        walk_expr(g, used);
                     }
-                    walk_expr(&a.expr, &mut used);
+                    walk_expr(&a.expr, used);
                 }
             }
             ExprKind::While { cond, body } => {
-                walk_expr(cond, &mut used);
-                walk_block(body, &mut used);
+                walk_expr(cond, used);
+                walk_block(body, used);
             }
             ExprKind::For { iter, body, .. } => {
-                walk_expr(iter, &mut used);
-                walk_block(body, &mut used);
+                walk_expr(iter, used);
+                walk_block(body, used);
             }
-            ExprKind::Region(b) | ExprKind::Unsafe(b) | ExprKind::Block(b) => {
-                walk_block(b, &mut used)
-            }
-            ExprKind::Comptime(i) | ExprKind::Try(i) => walk_expr(i, &mut used),
+            ExprKind::Region(b) | ExprKind::Unsafe(b) | ExprKind::Block(b) => walk_block(b, used),
+            ExprKind::Comptime(i) | ExprKind::Try(i) => walk_expr(i, used),
             ExprKind::Call { callee, args } => {
-                walk_expr(callee, &mut used);
+                walk_expr(callee, used);
                 for a in args {
-                    walk_expr(&a.expr, &mut used);
+                    walk_expr(&a.expr, used);
                 }
             }
             ExprKind::Index { base, index } => {
-                walk_expr(base, &mut used);
-                walk_expr(index, &mut used);
+                walk_expr(base, used);
+                walk_expr(index, used);
             }
             ExprKind::SliceRange { base, lo, hi } => {
-                walk_expr(base, &mut used);
-                walk_expr(lo, &mut used);
-                walk_expr(hi, &mut used);
+                walk_expr(base, used);
+                walk_expr(lo, used);
+                walk_expr(hi, used);
             }
-            ExprKind::Member { base, .. } => walk_expr(base, &mut used),
+            ExprKind::Member { base, .. } => walk_expr(base, used),
             ExprKind::With { base, fields } => {
-                walk_expr(base, &mut used);
+                walk_expr(base, used);
                 for f in fields {
-                    walk_expr(&f.value, &mut used);
+                    walk_expr(&f.value, used);
                 }
             }
             ExprKind::Construct {
@@ -504,67 +499,64 @@ fn collect_used_names(program: &Program) -> HashSet<Symbol> {
             } => {
                 used.insert(*type_name);
                 for f in fields {
-                    walk_expr(&f.value, &mut used);
+                    walk_expr(&f.value, used);
                 }
             }
-            ExprKind::Unop { expr, .. } => walk_expr(expr, &mut used),
+            ExprKind::Unop { expr, .. } => walk_expr(expr, used),
             ExprKind::BinOp { left, right, .. } => {
-                walk_expr(left, &mut used);
-                walk_expr(right, &mut used);
+                walk_expr(left, used);
+                walk_expr(right, used);
             }
             ExprKind::Assign { target, value, .. } => {
-                walk_expr(target, &mut used);
-                walk_expr(value, &mut used);
+                walk_expr(target, used);
+                walk_expr(value, used);
             }
             _ => {}
         }
     }
-    fn walk_block(b: &Block, mut used: &mut HashSet<Symbol>) {
+    fn walk_block(b: &Block, used: &mut HashSet<Symbol>) {
         for s in &b.stmts {
             match s {
-                Stmt::Bind { value, .. } => walk_expr(value, &mut used),
+                Stmt::Bind { value, .. } => walk_expr(value, used),
                 Stmt::Assign { target, value, .. } => {
-                    walk_expr(target, &mut used);
-                    walk_expr(value, &mut used);
+                    walk_expr(target, used);
+                    walk_expr(value, used);
                 }
-                Stmt::Return { value, .. } => {
-                    if let Some(v) = value {
-                        walk_expr(v, &mut used);
-                    }
-                }
-                Stmt::Expr(e) => walk_expr(e, &mut used),
+                Stmt::Return { value: Some(v), .. } => walk_expr(v, used),
+                Stmt::Return { .. } => {}
+                Stmt::Expr(e) => walk_expr(e, used),
                 _ => {}
             }
         }
         if let Some(fe) = &b.final_expr {
-            walk_expr(fe, &mut used);
+            walk_expr(fe, used);
         }
     }
-    fn walk_type(t: &TypeExpr, mut used: &mut HashSet<Symbol>) {
+    fn walk_type(t: &TypeExpr, used: &mut HashSet<Symbol>) {
         match &t.kind {
             TypeKind::Named { name, args, .. } => {
                 used.insert(*name);
                 for a in args {
-                    walk_type(a, &mut used);
+                    walk_type(a, used);
                 }
             }
             TypeKind::Fn { params, ret } => {
                 for p in params {
-                    walk_type(&p.ty, &mut used);
+                    walk_type(&p.ty, used);
                 }
-                walk_type(ret, &mut used);
+                walk_type(ret, used);
             }
             TypeKind::Tuple(ts) => {
                 for x in ts {
-                    walk_type(x, &mut used);
+                    walk_type(x, used);
                 }
             }
-            TypeKind::Slice(i) | TypeKind::Inout(i) => walk_type(i, &mut used),
+            TypeKind::Slice(i) | TypeKind::Inout(i) => walk_type(i, used),
             TypeKind::Array { elem, len } => {
-                walk_type(elem, &mut used);
-                walk_expr(len, &mut used);
+                walk_type(elem, used);
+                walk_expr(len, used);
             }
-            TypeKind::Pointer { inner, .. } => walk_type(inner, &mut used),
+            TypeKind::Pointer { inner, .. } => walk_type(inner, used),
         }
     }
     for item in &program.items {

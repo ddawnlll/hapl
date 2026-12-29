@@ -38,12 +38,6 @@ fn pipeline_mir(src: &str) -> (MirProgram, Vec<Diagnostic>) {
     let program = loaded.program;
     let mut interner = loaded.interner;
     let mut diags = load_diags;
-    let out = haplc::parser::ParseOutput {
-        program: program.clone(),
-        diagnostics: Vec::new(),
-        id_end: 0,
-        comments: Vec::new(),
-    };
     diags.extend(resolve(&program, &mut interner));
     assert!(
         diags.iter().all(|d| !d.has_error()),
@@ -530,4 +524,52 @@ pub abstraction main of lambda() -> Int32 {
     let (ok, out, err) = compile_run(src, &[]);
     assert!(ok, "stderr: {err}");
     assert_eq!(out, "2\n2\n");
+}
+
+#[test]
+fn drop_glue_frees_fresh_locals_under_sanitizers() {
+    if !cc_available() {
+        return;
+    }
+    let src = r#"
+from "std/io" use println
+pub abstraction Box of struct { label: String, values: Vec[String], }
+pub abstraction make_box of lambda(tag: String, n: Int64) -> Box {
+    bind mut b: Box = Box which { label: tag + "-x", values: vec_new() }
+    bind mut i: Int64 = 0
+    while i < n {
+        b.values.push(tag + i.to_string())
+        i += 1
+    }
+    b
+}
+pub abstraction main of lambda() -> Int32 {
+    bind mut i: Int64 = 0
+    while i < 500 {
+        bind s: String = "iter-" + i.to_string()
+        bind mut v: Vec[String] = vec_new()
+        v.push(s)
+        v.push("second")
+        bind boxed: Box = make_box(s, 2)
+        if i == 499 {
+            println(boxed.values.length)
+            println(v.length)
+        }
+        i += 1
+    }
+    bind early: String = "early-local"
+    println(early)
+    0
+}
+"#;
+    let (ok, out, err) = compile_run(
+        src,
+        &["-fsanitize=address,undefined", "-fno-sanitize-recover=all"],
+    );
+    assert!(ok, "sanitized drop run failed: {err}");
+    assert_eq!(out, "2\n2\nearly-local\n");
+    assert!(
+        err.is_empty(),
+        "stderr must be clean under sanitizers: {err}"
+    );
 }

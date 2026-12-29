@@ -105,6 +105,9 @@ hapl_String hapl_to_string_char(uint32_t scalar);
 hapl_String hapl_str_to_upper(hapl_String s);
 hapl_String hapl_str_to_lower(hapl_String s);
 const char *hapl_str_to_cstring(const hapl_String *s); /* arena copy + NUL; fails on interior NUL */
+void hapl_drop_string(hapl_String *s);
+void hapl_drop_buffer(void *ptr);
+void *hapl_vec_grow(void *ptr, size_t len, size_t cap, size_t elem_size);
 
 /* Hosted printing; freestanding builds route to hapl_write_hook if set. */
 void hapl_print(hapl_String s);

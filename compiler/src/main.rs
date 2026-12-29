@@ -6,7 +6,6 @@
 //! executable). See ../spec/07-tooling-and-diagnostics.md and ../PLAN.md
 //! for the roadmap (project manifests, multi-module compilation, LSP...).
 
-use haplc::cgen::{emit_program, RUNTIME_C, RUNTIME_H};
 use haplc::diagnostic::{render_json_document, Diagnostic, Severity};
 use haplc::mlir::MirProgram;
 use haplc::pipeline::collect_exprs;
@@ -1489,7 +1488,7 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
 }
 
 fn update_lockfile(entry: &Path, sources: &SourceMap) {
-    let Some((root, manifest)) = find_project(&entry.to_path_buf()) else {
+    let Some((root, manifest)) = find_project(entry) else {
         return;
     };
     let lock_path = root.join("hapl.lock");

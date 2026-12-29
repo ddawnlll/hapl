@@ -272,8 +272,10 @@ fn emit_header(
     }
     let (eq_protos, _eq_defs) = emit_eq_helpers(prog, _typedefs);
     let (vec_protos, _vec_defs) = emit_vec_helpers(prog, _typedefs);
+    let (drop_protos, _drop_defs) = emit_drop_helpers(prog, _typedefs);
     s.push_str(&eq_protos);
     s.push_str(&vec_protos);
+    s.push_str(&drop_protos);
     s.push_str(&format!("#endif /* {guard} */\n"));
     s
 }
@@ -329,8 +331,10 @@ fn emit_source_filtered(
     if include_main {
         let (_eqp, eq_defs) = emit_eq_helpers(prog, typedefs);
         let (_vecp, vec_defs) = emit_vec_helpers(prog, typedefs);
+        let (_dropp, drop_defs) = emit_drop_helpers(prog, typedefs);
         s.push_str(&eq_defs);
         s.push_str(&vec_defs);
+        s.push_str(&drop_defs);
     }
     for f in &prog.functions {
         if f.is_extern {
@@ -478,6 +482,32 @@ impl<'a> Emitter<'a> {
                     ),
                     out,
                 );
+            }
+            MirStmt::Drop { target, ty } => {
+                let target_s = self.expr(target);
+                if ty == "hapl_String" {
+                    self.line(indent, &format!("hapl_drop_string(&({target_s}));"), out);
+                } else if ty == "hapl_VecStr"
+                    || matches!(self.typedefs.get(ty), Some(MirTypeKind::VecOf { .. }))
+                {
+                    self.line(indent, &format!("hapl_drop_buffer(({target_s}).ptr);"), out);
+                } else if matches!(
+                    self.typedefs.get(ty),
+                    Some(
+                        MirTypeKind::Struct { .. }
+                            | MirTypeKind::Enum { .. }
+                            | MirTypeKind::TupleDef { .. }
+                            | MirTypeKind::Opaque { .. }
+                    )
+                ) {
+                    self.line(
+                        indent,
+                        &format!("hapl_drop_{}(&({target_s}));", sanitize(ty)),
+                        out,
+                    );
+                } else {
+                    self.line(indent, &format!("/* drop noop for {ty} */"), out);
+                }
             }
             MirStmt::Match { arms, .. } => {
                 // Fallback rendering (MLIR lowering normally emits If chains).
@@ -967,7 +997,7 @@ fn emit_vec_helpers(
         if name.starts_with("hapl_vec_push_") {
             protos.push_str(&format!("void {name}({vec_c}* v, {elem_c} x);\n"));
             out.push_str(&format!(
-                "void {name}({vec_c}* v, {elem_c} x) {{\n    if (v->len == v->cap) {{\n        size_t ncap = v->cap == 0 ? 4u : v->cap * 2u;\n        {elem_c}* nbuf = ({elem_c}*)hapl_alloc(ncap * sizeof({elem_c}), _Alignof({elem_c}));\n        if (v->len > 0) {{ memcpy(nbuf, v->ptr, v->len * sizeof({elem_c})); }}\n        v->ptr = nbuf;\n        v->cap = ncap;\n    }}\n    v->ptr[v->len] = x;\n    v->len++;\n}}\n\n"
+                "void {name}({vec_c}* v, {elem_c} x) {{\n    if (v->len == v->cap) {{\n        size_t ncap = v->cap == 0 ? 4u : v->cap * 2u;\n        v->ptr = ({elem_c}*)hapl_vec_grow(v->ptr, v->len, v->cap, sizeof({elem_c}));\n        v->cap = ncap;\n    }}\n    v->ptr[v->len] = x;\n    v->len++;\n}}\n\n"
             ));
         } else {
             protos.push_str(&format!("{ret_ty} {name}({vec_c}* v);\n"));
@@ -1010,13 +1040,13 @@ fn emit_eq_helpers(prog: &MirProgram, typedefs: &HashMap<String, MirTypeKind>) -
             | MirExprKind::ToString { expr, .. }
             | MirExprKind::ToCString { expr }
             | MirExprKind::Cast { expr, .. }
-            | MirExprKind::AllocCopy { expr }
-            | MirExprKind::Ternary { cond: expr, .. } => visit_expr(expr, names),
+            | MirExprKind::AllocCopy { expr } => visit_expr(expr, names),
             MirExprKind::Ternary {
+                cond,
                 then_expr,
                 else_expr,
-                ..
             } => {
+                visit_expr(cond, names);
                 visit_expr(then_expr, names);
                 visit_expr(else_expr, names);
             }
@@ -1041,17 +1071,13 @@ fn emit_eq_helpers(prog: &MirProgram, typedefs: &HashMap<String, MirTypeKind>) -
                     visit_expr(el, names);
                 }
             }
-            MirExprKind::EnumInit { payload, .. } => {
-                if let Some(p) = payload {
-                    visit_expr(p, names);
-                }
-            }
+            MirExprKind::EnumInit {
+                payload: Some(p), ..
+            } => visit_expr(p, names),
+            MirExprKind::EnumInit { .. } => {}
             MirExprKind::OpaqueInit { value, .. } => visit_expr(value, names),
-            MirExprKind::ClosureInit { env, .. } => {
-                if let Some(ev) = env {
-                    visit_expr(ev, names);
-                }
-            }
+            MirExprKind::ClosureInit { env: Some(ev), .. } => visit_expr(ev, names),
+            MirExprKind::ClosureInit { .. } => {}
             MirExprKind::StringConcat { parts } => {
                 for p in parts {
                     visit_expr(p, names);
@@ -1325,11 +1351,178 @@ fn emit_eq_helpers(prog: &MirProgram, typedefs: &HashMap<String, MirTypeKind>) -
         return (String::new(), String::new());
     }
     let mut protos = String::new();
-    for (_h, sig) in &sigs {
+    for sig in sigs.values() {
         protos.push_str(&format!("{sig};\n"));
     }
     let mut defs = String::new();
-    for (_h, body) in &bodies {
+    for body in bodies.values() {
+        defs.push_str(body);
+        defs.push_str("\n\n");
+    }
+    (protos, defs)
+}
+
+/// Generate `hapl_drop_<Type>` helpers for nominal types whose values are
+/// dropped by MLIR drop statements. Returns (prototypes, definitions);
+/// definitions are emitted once (main module), prototypes in the common
+/// header. Field drops recurse into String/Vec/nominal fields.
+fn emit_drop_helpers(
+    prog: &MirProgram,
+    typedefs: &HashMap<String, MirTypeKind>,
+) -> (String, String) {
+    use std::collections::{BTreeMap, BTreeSet};
+    fn collect_drops(stmts: &[MirStmt], tys: &mut BTreeSet<String>) {
+        for st in stmts {
+            match st {
+                MirStmt::Drop { ty, .. } => {
+                    tys.insert(ty.clone());
+                }
+                MirStmt::If {
+                    then_body,
+                    else_body,
+                    ..
+                } => {
+                    collect_drops(then_body, tys);
+                    collect_drops(else_body, tys);
+                }
+                MirStmt::While { body, .. } => collect_drops(body, tys),
+                MirStmt::Block(body) => collect_drops(body, tys),
+                MirStmt::Match { arms, .. } => {
+                    for a in arms {
+                        collect_drops(&a.binds, tys);
+                        collect_drops(&a.body, tys);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut wanted: BTreeSet<String> = BTreeSet::new();
+    for f in &prog.functions {
+        collect_drops(&f.body, &mut wanted);
+    }
+    collect_drops(&prog.init_stmts, &mut wanted);
+    let mut jobs: BTreeSet<String> = BTreeSet::new();
+    for ty in &wanted {
+        if matches!(
+            typedefs.get(ty),
+            Some(
+                MirTypeKind::Struct { .. }
+                    | MirTypeKind::Enum { .. }
+                    | MirTypeKind::TupleDef { .. }
+                    | MirTypeKind::Opaque { .. }
+            )
+        ) {
+            jobs.insert(ty.clone());
+        }
+    }
+    if jobs.is_empty() {
+        return (String::new(), String::new());
+    }
+    fn drop_field_stmts(
+        ty: &str,
+        place: &str,
+        typedefs: &HashMap<String, MirTypeKind>,
+        jobs: &mut BTreeSet<String>,
+    ) -> Vec<String> {
+        if ty == "hapl_String" {
+            return vec![format!("hapl_drop_string(&({place}));")];
+        }
+        if ty == "hapl_VecStr" || matches!(typedefs.get(ty), Some(MirTypeKind::VecOf { .. })) {
+            return vec![format!("hapl_drop_buffer(({place}).ptr);")];
+        }
+        match typedefs.get(ty) {
+            Some(MirTypeKind::Struct { .. })
+            | Some(MirTypeKind::Enum { .. })
+            | Some(MirTypeKind::TupleDef { .. })
+            | Some(MirTypeKind::Opaque { .. }) => {
+                jobs.insert(ty.to_string());
+                vec![format!("hapl_drop_{}(&({place}));", sanitize(ty))]
+            }
+            Some(MirTypeKind::ArrayDef { elem, len }) => {
+                let inner_place = format!("{place}.elems[i_d_]");
+                let inner = drop_field_stmts(elem, &inner_place, typedefs, jobs);
+                if inner.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![format!(
+                        "for (size_t i_d_ = 0; i_d_ < {len}u; i_d_++) {{ {} }}",
+                        inner.join(" ")
+                    )]
+                }
+            }
+            _ => Vec::new(),
+        }
+    }
+    let mut sigs: BTreeMap<String, String> = BTreeMap::new();
+    let mut bodies: BTreeMap<String, String> = BTreeMap::new();
+    let mut done: BTreeSet<String> = BTreeSet::new();
+    while let Some(cname) = jobs.iter().next().cloned() {
+        jobs.remove(&cname);
+        if !done.insert(cname.clone()) {
+            continue;
+        }
+        let Some(td) = typedefs.get(&cname).cloned() else {
+            continue;
+        };
+        let helper = format!("hapl_drop_{}", sanitize(&cname));
+        let sig = format!("void {helper}({cname}* v)");
+        let body_stmts: Vec<String> = match &td {
+            MirTypeKind::Struct { fields } => fields
+                .iter()
+                .flat_map(|(n, ft)| drop_field_stmts(ft, &format!("v->{n}"), typedefs, &mut jobs))
+                .collect(),
+            MirTypeKind::TupleDef { elems } => elems
+                .iter()
+                .enumerate()
+                .flat_map(|(i, ft)| drop_field_stmts(ft, &format!("v->f{i}"), typedefs, &mut jobs))
+                .collect(),
+            MirTypeKind::Opaque { repr } => drop_field_stmts(repr, "v->v", typedefs, &mut jobs),
+            MirTypeKind::Enum { variants } => {
+                let mut cases = String::new();
+                for (i, (_, p)) in variants.iter().enumerate() {
+                    let inner: Vec<String> = match p {
+                        Some(pt) => {
+                            drop_field_stmts(pt, &format!("v->u.f{i}"), typedefs, &mut jobs)
+                        }
+                        None => Vec::new(),
+                    };
+                    cases.push_str(&format!(
+                        "        case {i}u: {{ {} break; }}\n",
+                        inner.join(" ")
+                    ));
+                }
+                vec![format!(
+                    "switch (v->tag) {{\n{cases}        default: break;\n    }}"
+                )]
+            }
+            _ => Vec::new(),
+        };
+        let body = if body_stmts.is_empty() {
+            format!("{sig} {{ (void)v; }}")
+        } else {
+            format!(
+                "{sig} {{
+    {}
+}}",
+                body_stmts.join(
+                    "
+    "
+                )
+            )
+        };
+        sigs.insert(helper.clone(), sig);
+        bodies.insert(helper, body);
+    }
+    if bodies.is_empty() {
+        return (String::new(), String::new());
+    }
+    let mut protos = String::new();
+    for sig in sigs.values() {
+        protos.push_str(&format!("{sig};\n"));
+    }
+    let mut defs = String::new();
+    for body in bodies.values() {
         defs.push_str(body);
         defs.push_str("\n\n");
     }

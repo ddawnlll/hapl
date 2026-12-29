@@ -231,6 +231,10 @@ pub enum MirStmt {
         cond: MirExpr,
         label: String,
     },
+    Drop {
+        target: MirExpr,
+        ty: String,
+    },
     Match {
         scrut_name: String,
         arms: Vec<MirArm>,
@@ -259,9 +263,18 @@ enum Place {
 }
 
 #[derive(Clone)]
+struct DropCand {
+    sym: Symbol,
+    cname: String,
+    ty: String,
+}
+
+#[derive(Clone)]
 struct ScopeVar {
     place: Place,
     ty: Type,
+    fresh_owned: bool,
+    transferred: bool,
 }
 
 struct FnCtx {
@@ -331,6 +344,8 @@ pub struct Lowerer<'a> {
     methods: Vec<MethodInfo>,
     module_stems: HashMap<crate::span::FileId, String>,
     current_module: String,
+    drop_scopes: Vec<Vec<DropCand>>,
+    loop_drop_depths: Vec<usize>,
     has_main: bool,
     main_name: String,
 }
@@ -371,6 +386,8 @@ pub fn lower_program(
         methods: methods.to_vec(),
         module_stems: module_stems.clone(),
         current_module: String::new(),
+        drop_scopes: Vec::new(),
+        loop_drop_depths: Vec::new(),
     };
     for item in &typed.program.items {
         if let Item::Decl(d) = item {
@@ -1027,6 +1044,7 @@ impl<'a> Lowerer<'a> {
             check_ensures: false,
         });
         self.scopes.push(HashMap::new());
+        self.push_drop_scope();
         let mut mir_params: Vec<(String, String)> = Vec::new();
         let mut param_cnames: Vec<String> = Vec::new();
         for (p, pty) in sig.params.iter().zip(param_tys_ast.iter()) {
@@ -1039,6 +1057,8 @@ impl<'a> Lowerer<'a> {
             self.bind_scope(
                 p.name,
                 ScopeVar {
+                    fresh_owned: false,
+                    transferred: false,
                     place,
                     ty: stored_ty,
                 },
@@ -1110,6 +1130,7 @@ impl<'a> Lowerer<'a> {
         } else {
             stmts.push(MirStmt::Return(None));
         }
+        self.pop_drop_scope(&mut stmts);
         self.scopes.pop();
         self.fn_ctx = None;
         self.functions.push(MirFn {
@@ -1168,13 +1189,22 @@ impl<'a> Lowerer<'a> {
             check_ensures: false,
         });
         self.scopes.push(HashMap::new());
+        self.push_drop_scope();
         let mut mir_params = Vec::new();
         for (prm, pty) in m_ast.params.iter().zip(param_tys.iter()) {
             let cname_p = format!("a_{}", sanitize(&self.name(prm.name)));
             let mut s2: HashMap<Symbol, Type> = HashMap::new();
             mir_params.push((cname_p.clone(), self.mt(pty, &mut s2)));
             let (place, stored) = place_for_param(&cname_p, pty, prm.inout);
-            self.bind_scope(prm.name, ScopeVar { place, ty: stored });
+            self.bind_scope(
+                prm.name,
+                ScopeVar {
+                    fresh_owned: false,
+                    transferred: false,
+                    place,
+                    ty: stored,
+                },
+            );
         }
         let mut stmts = Vec::new();
         match &m_ast.body {
@@ -1188,6 +1218,7 @@ impl<'a> Lowerer<'a> {
                 }
             }
         }
+        self.pop_drop_scope(&mut stmts);
         self.scopes.pop();
         self.fn_ctx = None;
         self.functions.push(MirFn {
@@ -1382,12 +1413,21 @@ impl<'a> Lowerer<'a> {
             check_ensures: false,
         });
         self.scopes.push(HashMap::new());
+        self.push_drop_scope();
         let mut mir_params = Vec::new();
         for (p, pty_ast) in params.iter().zip(sig.params.iter()) {
             let cname_p = format!("a_{}", sanitize(&self.name(p.name)));
             mir_params.push((cname_p.clone(), self.mt(pty_ast, &mut subst.clone())));
             let (place, stored) = place_for_param(&cname_p, pty_ast, p.inout);
-            self.bind_scope(p.name, ScopeVar { place, ty: stored });
+            self.bind_scope(
+                p.name,
+                ScopeVar {
+                    fresh_owned: false,
+                    transferred: false,
+                    place,
+                    ty: stored,
+                },
+            );
         }
         let mut stmts = Vec::new();
         match body {
@@ -1403,6 +1443,7 @@ impl<'a> Lowerer<'a> {
                 }
             }
         }
+        self.pop_drop_scope(&mut stmts);
         self.scopes.pop();
         self.fn_ctx = None;
         self.functions.push(MirFn {
@@ -1480,6 +1521,7 @@ impl<'a> Lowerer<'a> {
             check_ensures: false,
         });
         self.scopes.push(HashMap::new());
+        self.push_drop_scope();
         let mut mir_params: Vec<(String, String)> = Vec::new();
         mir_params.push((
             "__env".into(),
@@ -1495,6 +1537,8 @@ impl<'a> Lowerer<'a> {
             self.bind_scope(
                 *sym,
                 ScopeVar {
+                    fresh_owned: false,
+                    transferred: false,
                     place: Place::EnvField {
                         env_var: "__env".into(),
                         field,
@@ -1509,7 +1553,15 @@ impl<'a> Lowerer<'a> {
             let mut s2 = subst.clone();
             mir_params.push((cname_p.clone(), self.mt(pty, &mut s2)));
             let (place, stored) = place_for_param(&cname_p, pty, p.inout);
-            self.bind_scope(p.name, ScopeVar { place, ty: stored });
+            self.bind_scope(
+                p.name,
+                ScopeVar {
+                    fresh_owned: false,
+                    transferred: false,
+                    place,
+                    ty: stored,
+                },
+            );
         }
         let mut stmts = Vec::new();
         match &body {
@@ -1523,6 +1575,7 @@ impl<'a> Lowerer<'a> {
                 }
             }
         }
+        self.pop_drop_scope(&mut stmts);
         self.scopes.pop();
         self.fn_ctx = None;
         // register signature for closure typedef consistency
@@ -1556,6 +1609,162 @@ impl<'a> Lowerer<'a> {
     }
 
     // ---------- scopes ----------
+
+    fn mark_transferred(&mut self, sym: Symbol) {
+        for scope in self.scopes.iter_mut().rev() {
+            if let Some(sv) = scope.get_mut(&sym) {
+                sv.transferred = true;
+                return;
+            }
+        }
+    }
+
+    fn mark_fresh(&mut self, sym: Symbol) {
+        for scope in self.scopes.iter_mut().rev() {
+            if let Some(sv) = scope.get_mut(&sym) {
+                sv.fresh_owned = true;
+                return;
+            }
+        }
+    }
+
+    fn scope_flags(&self, sym: Symbol) -> (bool, bool) {
+        for scope in self.scopes.iter().rev() {
+            if let Some(sv) = scope.get(&sym) {
+                return (sv.fresh_owned, sv.transferred);
+            }
+        }
+        (false, true)
+    }
+
+    fn push_drop_scope(&mut self) {
+        self.drop_scopes.push(Vec::new());
+    }
+
+    fn pop_drop_scope(&mut self, out: &mut Vec<MirStmt>) {
+        let Some(cands) = self.drop_scopes.pop() else {
+            return;
+        };
+        for cand in cands.iter().rev() {
+            let (fresh, transferred) = self.scope_flags(cand.sym);
+            if fresh && !transferred {
+                out.push(MirStmt::Drop {
+                    target: MirExpr {
+                        ty: cand.ty.clone(),
+                        kind: MirExprKind::Var(cand.cname.clone()),
+                    },
+                    ty: cand.ty.clone(),
+                });
+            }
+        }
+    }
+
+    fn emit_return_drops(&mut self) -> Vec<MirStmt> {
+        let mut out = Vec::new();
+        for scope in self.drop_scopes.iter().rev() {
+            for cand in scope.iter().rev() {
+                let (fresh, transferred) = self.scope_flags(cand.sym);
+                if fresh && !transferred {
+                    out.push(MirStmt::Drop {
+                        target: MirExpr {
+                            ty: cand.ty.clone(),
+                            kind: MirExprKind::Var(cand.cname.clone()),
+                        },
+                        ty: cand.ty.clone(),
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    fn emit_break_drops(&mut self) -> Vec<MirStmt> {
+        let depth = self.loop_drop_depths.last().copied().unwrap_or(0);
+        let mut out = Vec::new();
+        for scope in self.drop_scopes.iter().skip(depth).rev() {
+            for cand in scope.iter().rev() {
+                let (fresh, transferred) = self.scope_flags(cand.sym);
+                if fresh && !transferred {
+                    out.push(MirStmt::Drop {
+                        target: MirExpr {
+                            ty: cand.ty.clone(),
+                            kind: MirExprKind::Var(cand.cname.clone()),
+                        },
+                        ty: cand.ty.clone(),
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    fn ty_is_owning(&self, cname: &str) -> bool {
+        self.ty_is_owning_seen(cname, &mut std::collections::HashSet::new())
+    }
+
+    fn ty_is_owning_seen(&self, cname: &str, seen: &mut std::collections::HashSet<String>) -> bool {
+        if cname == "hapl_String" || cname == "hapl_VecStr" {
+            return true;
+        }
+        if !seen.insert(cname.to_string()) {
+            return false;
+        }
+        match self.typedefs.get(cname) {
+            Some(MirTypeKind::Struct { fields }) => {
+                fields.iter().any(|(_, t)| self.ty_is_owning_seen(t, seen))
+            }
+            Some(MirTypeKind::TupleDef { elems }) => {
+                elems.iter().any(|t| self.ty_is_owning_seen(t, seen))
+            }
+            Some(MirTypeKind::Enum { variants }) => variants.iter().any(|(_, p)| {
+                p.as_ref()
+                    .map(|pt| self.ty_is_owning_seen(pt, seen))
+                    .unwrap_or(false)
+            }),
+            Some(MirTypeKind::Opaque { repr }) => self.ty_is_owning_seen(repr, seen),
+            Some(MirTypeKind::VecOf { .. }) => true,
+            Some(MirTypeKind::ArrayDef { elem, .. }) => self.ty_is_owning_seen(elem, seen),
+            _ => false,
+        }
+    }
+
+    fn mir_fresh(&self, e: &MirExpr) -> bool {
+        match &e.kind {
+            MirExprKind::StringConcat { .. } | MirExprKind::ToString { .. } => true,
+            MirExprKind::CallFn { .. } => self.ty_is_owning(&e.ty),
+            MirExprKind::StructInit { fields, .. } => {
+                self.ty_is_owning(&e.ty)
+                    && fields
+                        .iter()
+                        .all(|(_, f)| self.mir_fresh(f) || !self.ty_is_owning(&f.ty))
+            }
+            MirExprKind::EnumInit { payload, .. } => {
+                self.ty_is_owning(&e.ty)
+                    && match payload {
+                        None => true,
+                        Some(p) => self.mir_fresh(p) || !self.ty_is_owning(&p.ty),
+                    }
+            }
+            MirExprKind::OpaqueInit { value, .. } => {
+                self.ty_is_owning(&e.ty) && (self.mir_fresh(value) || !self.ty_is_owning(&value.ty))
+            }
+            MirExprKind::ArrayInit { elems, .. } => {
+                self.ty_is_owning(&e.ty)
+                    && elems
+                        .iter()
+                        .all(|el| self.mir_fresh(el) || !self.ty_is_owning(&el.ty))
+            }
+            MirExprKind::AllocCopy { expr } => self.mir_fresh(expr),
+            MirExprKind::Cast { expr, .. } => self.mir_fresh(expr),
+            MirExprKind::Ternary {
+                then_expr,
+                else_expr,
+                ..
+            } => self.mir_fresh(then_expr) && self.mir_fresh(else_expr),
+            MirExprKind::CheckExpr { value, .. } => self.mir_fresh(value),
+            _ => false,
+        }
+    }
 
     fn bind_scope(&mut self, sym: Symbol, v: ScopeVar) {
         if let Some(scope) = self.scopes.last_mut() {
@@ -1658,10 +1867,22 @@ impl<'a> Lowerer<'a> {
             } => self.lower_assign(target, *op, value),
             Stmt::Return { value, .. } => match value {
                 Some(v) => self.lower_tail(v, TailMode::Return),
-                None => vec![MirStmt::Return(None)],
+                None => {
+                    let mut out = self.emit_return_drops();
+                    out.push(MirStmt::Return(None));
+                    out
+                }
             },
-            Stmt::Break { .. } => vec![MirStmt::Break],
-            Stmt::Continue { .. } => vec![MirStmt::Continue],
+            Stmt::Break { .. } => {
+                let mut out = self.emit_break_drops();
+                out.push(MirStmt::Break);
+                out
+            }
+            Stmt::Continue { .. } => {
+                let mut out = self.emit_break_drops();
+                out.push(MirStmt::Continue);
+                out
+            }
             Stmt::Expr(e) => self.lower_tail(e, TailMode::Discard),
         }
     }
@@ -1713,6 +1934,9 @@ impl<'a> Lowerer<'a> {
                 stmts
             }
             _ => {
+                if let ExprKind::Ident(s) = &value.kind {
+                    self.mark_transferred(*s);
+                }
                 let init = self.lower_value_expr(value);
                 self.bind_pattern_from_expr(pattern, init, val_ty)
             }
@@ -1736,6 +1960,7 @@ impl<'a> Lowerer<'a> {
         ty: Type,
     ) -> Vec<MirStmt> {
         // temp-ize the value so member paths are stable
+        let fresh_owned = self.mir_fresh(&value) && self.ty_is_owning(&value.ty);
         let temp = self.fresh("t_bind_");
         let value_ty_str = value.ty.clone();
         let scrut_ty_c = value_ty_str.clone();
@@ -1745,10 +1970,28 @@ impl<'a> Lowerer<'a> {
             init: Some(value),
         }];
         let scrut = MirExpr {
-            ty: scrut_ty_c,
+            ty: scrut_ty_c.clone(),
             kind: MirExprKind::Var(temp),
         };
         self.pattern_bind_stmts(&scrut, pattern, &ty, &mut stmts);
+        // Register drop candidate for a single-binder pattern over a fresh
+        // owning value (destructuring binds are shallow aliases: no drop).
+        if fresh_owned {
+            if let PatternKind::Binder(binder_sym) = &pattern.kind {
+                self.mark_fresh(*binder_sym);
+                let cname = match self.lookup_scope(*binder_sym).map(|sv| sv.place) {
+                    Some(Place::Local(n)) => Some(n),
+                    _ => None,
+                };
+                if let (Some(cname), Some(top)) = (cname, self.drop_scopes.last_mut()) {
+                    top.push(DropCand {
+                        sym: *binder_sym,
+                        cname,
+                        ty: scrut_ty_c.clone(),
+                    });
+                }
+            }
+        }
         stmts
     }
 
@@ -1772,6 +2015,8 @@ impl<'a> Lowerer<'a> {
                 self.bind_scope(
                     *sym,
                     ScopeVar {
+                        fresh_owned: false,
+                        transferred: false,
                         place: Place::Local(cname),
                         ty: scrut_ty.clone(),
                     },
@@ -1969,6 +2214,9 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_assign(&mut self, target: &Expr, op: AssignOp, value: &Expr) -> Vec<MirStmt> {
+        if let ExprKind::Ident(s) = &target.kind {
+            self.mark_transferred(*s);
+        }
         let target_access = self.lower_place(target);
         match op {
             AssignOp::Eq => {
@@ -2060,6 +2308,11 @@ impl<'a> Lowerer<'a> {
     // ---------- tail-position lowering ----------
 
     fn lower_tail(&mut self, e: &Expr, mode: TailMode) -> Vec<MirStmt> {
+        if matches!(mode, TailMode::Return | TailMode::AssignTo(_)) {
+            if let ExprKind::Ident(s) = &e.kind {
+                self.mark_transferred(*s);
+            }
+        }
         match &e.kind {
             ExprKind::Match { scrutinee, arms } => self.lower_match_tail(e, scrutinee, arms, mode),
             ExprKind::Try(inner) => self.lower_try_tail(e, inner, mode),
@@ -2087,25 +2340,31 @@ impl<'a> Lowerer<'a> {
             }
             ExprKind::Block(b) => {
                 self.scopes.push(HashMap::new());
+                self.push_drop_scope();
                 let mut out = self.lower_block_stmts(b);
                 if let Some(fe) = &b.final_expr {
                     out.extend(self.lower_tail(fe, mode.clone()));
                 }
+                self.pop_drop_scope(&mut out);
                 self.scopes.pop();
                 out
             }
             ExprKind::Region(b) | ExprKind::Unsafe(b) => {
                 self.scopes.push(HashMap::new());
+                self.push_drop_scope();
                 let mut out = self.lower_block_stmts(b);
                 if let Some(fe) = &b.final_expr {
                     out.extend(self.lower_tail(fe, mode.clone()));
                 }
+                self.pop_drop_scope(&mut out);
                 self.scopes.pop();
                 out
             }
             ExprKind::While { cond, body } => {
                 let cond_m = self.lower_value_expr(cond);
+                self.loop_drop_depths.push(self.drop_scopes.len());
                 let body_stmts = self.lower_block_tail(body, TailMode::Discard);
+                self.loop_drop_depths.pop();
                 let mut out = vec![MirStmt::While {
                     cond: cond_m,
                     body: body_stmts,
@@ -2211,6 +2470,7 @@ impl<'a> Lowerer<'a> {
                         });
                         out.extend(self.ensures_checks_for_result(&temp));
                     }
+                    out.extend(self.emit_return_drops());
                     out.push(MirStmt::Return(None));
                     return out;
                 }
@@ -2223,13 +2483,28 @@ impl<'a> Lowerer<'a> {
                         init: Some(v),
                     }];
                     out.extend(self.ensures_checks_for_result(&temp));
+                    out.extend(self.emit_return_drops());
                     out.push(MirStmt::Return(Some(MirExpr {
                         ty,
                         kind: MirExprKind::Var(temp),
                     })));
                     out
                 } else {
-                    vec![MirStmt::Return(Some(v))]
+                    // Temp-ize first: drops must not run before the return
+                    // expression has been evaluated (it may read locals).
+                    let temp = self.fresh("t_result_");
+                    let ty = v.ty.clone();
+                    let mut out = vec![MirStmt::Let {
+                        name: temp.clone(),
+                        ty: ty.clone(),
+                        init: Some(v),
+                    }];
+                    out.extend(self.emit_return_drops());
+                    out.push(MirStmt::Return(Some(MirExpr {
+                        ty,
+                        kind: MirExprKind::Var(temp),
+                    })));
+                    out
                 }
             }
         }
@@ -2237,10 +2512,12 @@ impl<'a> Lowerer<'a> {
 
     fn lower_block_tail(&mut self, block: &Block, mode: TailMode) -> Vec<MirStmt> {
         self.scopes.push(HashMap::new());
+        self.push_drop_scope();
         let mut out = self.lower_block_stmts(block);
         if let Some(fe) = &block.final_expr {
             out.extend(self.lower_tail(fe, mode));
         }
+        self.pop_drop_scope(&mut out);
         self.scopes.pop();
         out
     }
@@ -2310,7 +2587,9 @@ impl<'a> Lowerer<'a> {
             Type::Str => Type::Char,
             _ => Type::Error,
         };
+        self.loop_drop_depths.push(self.drop_scopes.len());
         self.scopes.push(HashMap::new());
+        self.push_drop_scope();
         // element access: string indexing goes through the runtime helper in
         // value lowering, but here the temp is already materialised; use a
         // direct IndexChecked for slices/arrays/vecs and the helper call for strings.
@@ -2375,8 +2654,10 @@ impl<'a> Lowerer<'a> {
         if let Some(fe) = &body.final_expr {
             body_stmts.extend(self.lower_tail(fe, TailMode::Discard));
         }
+        self.pop_drop_scope(&mut body_stmts);
         self.scopes.pop();
-        body_stmts.push(MirStmt::Assign {
+        self.loop_drop_depths.pop();
+        let inc_stmt = MirStmt::Assign {
             target: MirExpr {
                 ty: "uint64_t".into(),
                 kind: MirExprKind::Var(idx_name.clone()),
@@ -2396,7 +2677,9 @@ impl<'a> Lowerer<'a> {
                     }),
                 },
             },
-        });
+        };
+        body_stmts = rewrite_for_continues(body_stmts, inc_stmt.clone());
+        body_stmts.push(inc_stmt);
         out.push(MirStmt::While {
             cond,
             body: body_stmts,
@@ -2449,6 +2732,7 @@ impl<'a> Lowerer<'a> {
         }];
         for arm in arms.iter().rev() {
             self.scopes.push(HashMap::new());
+            self.push_drop_scope();
             let mut binds: Vec<MirStmt> = Vec::new();
             self.pattern_bind_stmts(&scrut_access, &arm.pattern, &scrut_ty, &mut binds);
             let conds = self.pattern_conds(&scrut_access, &arm.pattern, &scrut_ty);
@@ -2467,6 +2751,7 @@ impl<'a> Lowerer<'a> {
             let mut body: Vec<MirStmt> = Vec::new();
             body.extend(binds);
             body.extend(self.lower_tail(&arm.expr, mode.clone()));
+            self.pop_drop_scope(&mut body);
             self.scopes.pop();
             else_stmts = vec![MirStmt::If {
                 cond: cond_m,
@@ -3018,7 +3303,12 @@ impl<'a> Lowerer<'a> {
                 let fields = elems
                     .iter()
                     .enumerate()
-                    .map(|(i, el)| (format!("f{i}"), self.lower_value_expr(el)))
+                    .map(|(i, el)| {
+                        if let ExprKind::Ident(s) = &el.kind {
+                            self.mark_transferred(*s);
+                        }
+                        (format!("f{i}"), self.lower_value_expr(el))
+                    })
                     .collect();
                 MirExpr {
                     ty: ty_c.clone(),
@@ -3029,7 +3319,15 @@ impl<'a> Lowerer<'a> {
                 }
             }
             ExprKind::Array(elems) => {
-                let vals: Vec<MirExpr> = elems.iter().map(|el| self.lower_value_expr(el)).collect();
+                let vals: Vec<MirExpr> = elems
+                    .iter()
+                    .map(|el| {
+                        if let ExprKind::Ident(s) = &el.kind {
+                            self.mark_transferred(*s);
+                        }
+                        self.lower_value_expr(el)
+                    })
+                    .collect();
                 MirExpr {
                     ty: ty_c.clone(),
                     kind: MirExprKind::ArrayInit {
@@ -3207,6 +3505,9 @@ impl<'a> Lowerer<'a> {
                     .unwrap_or(Type::Error);
                 let mut subst = self.subst_now();
                 let ty_c2 = self.mt(&bt, &mut subst);
+                if let ExprKind::Ident(s) = &base.kind {
+                    self.mark_transferred(*s);
+                }
                 let base_m = self.lower_value_expr(base);
                 let def_fields = self.struct_fields_of(&bt);
                 let mut inits = Vec::new();
@@ -3214,7 +3515,12 @@ impl<'a> Lowerer<'a> {
                     let fname_s = self.name(*fname);
                     let found = fields.iter().find(|f| f.name == *fname);
                     let v = match found {
-                        Some(f) => self.lower_value_expr(&f.value),
+                        Some(f) => {
+                            if let ExprKind::Ident(s) = &f.value.kind {
+                                self.mark_transferred(*s);
+                            }
+                            self.lower_value_expr(&f.value)
+                        }
                         None => {
                             let mut s2 = self.subst_now();
                             let fc = self.mt(fty, &mut s2);
@@ -3249,7 +3555,12 @@ impl<'a> Lowerer<'a> {
                     let fname_s = self.name(*fname);
                     let found = fields.iter().find(|f| f.name == *fname);
                     let v = match found {
-                        Some(f) => self.lower_value_expr(&f.value),
+                        Some(f) => {
+                            if let ExprKind::Ident(s) = &f.value.kind {
+                                self.mark_transferred(*s);
+                            }
+                            self.lower_value_expr(&f.value)
+                        }
                         None => MirExpr {
                             ty: "int64_t".into(),
                             kind: MirExprKind::ZeroInit,
@@ -3372,7 +3683,6 @@ impl<'a> Lowerer<'a> {
             }
             ExprKind::Try(_)
             | ExprKind::Match { .. }
-            | ExprKind::If { .. }
             | ExprKind::Block(_)
             | ExprKind::Region(_)
             | ExprKind::Unsafe(_)
@@ -4247,6 +4557,11 @@ impl<'a> Lowerer<'a> {
                         .first()
                         .and_then(|a| self.expr_types.get(&a.expr.id).cloned())
                         .unwrap_or(Type::Str);
+                    if let Some(a0arg) = args.first() {
+                        if let ExprKind::Ident(s) = &a0arg.expr.kind {
+                            self.mark_transferred(*s);
+                        }
+                    }
                     let a0 = args
                         .first()
                         .map(|a| self.lower_value_expr(&a.expr))
@@ -4503,6 +4818,11 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_call_arg(&mut self, a: &CallArg) -> MirCallArg {
+        if !a.inout {
+            if let ExprKind::Ident(s) = &a.expr.kind {
+                self.mark_transferred(*s);
+            }
+        }
         if a.inout {
             MirCallArg {
                 inout: true,
@@ -4535,6 +4855,11 @@ impl<'a> Lowerer<'a> {
         variant: Symbol,
         args: &[CallArg],
     ) -> MirExpr {
+        for a in args {
+            if let ExprKind::Ident(s) = &a.expr.kind {
+                self.mark_transferred(*s);
+            }
+        }
         let ty_t = self.expr_types.get(&e.id).cloned().unwrap_or(Type::Error);
         let mut subst = self.subst_now();
         let ty_c = self.mt(&ty_t, &mut subst);
@@ -4634,6 +4959,11 @@ impl<'a> Lowerer<'a> {
         name: Symbol,
         args: &[CallArg],
     ) -> Option<MirExpr> {
+        for a in args {
+            if let ExprKind::Ident(s) = &a.expr.kind {
+                self.mark_transferred(*s);
+            }
+        }
         let mname = self.name(name);
         let bt = self
             .expr_types
@@ -5075,6 +5405,7 @@ impl<'a> Lowerer<'a> {
         collect_free_names(e, &mut bound.clone(), &mut free, self.interner);
         let mut captures: Vec<(Symbol, Type, Place)> = Vec::new();
         for sym in &free {
+            self.mark_transferred(*sym);
             if let Some(sv) = self.lookup_scope(*sym) {
                 let ty = sv.ty.clone();
                 let place = sv.place.clone();
@@ -5167,6 +5498,8 @@ impl<'a> Lowerer<'a> {
 
     fn access_from_place(&mut self, place: Place, ty: &Type) -> MirExpr {
         self.access_expr(ScopeVar {
+            fresh_owned: false,
+            transferred: false,
             place,
             ty: ty.clone(),
         })
@@ -5254,6 +5587,8 @@ impl<'a> Lowerer<'a> {
                 self.bind_scope(
                     ss,
                     ScopeVar {
+                        fresh_owned: false,
+                        transferred: false,
                         place: Place::Template(Box::new(raw_access)),
                         ty: Type::Error,
                     },
@@ -5475,6 +5810,43 @@ fn collect_free_in_block(
     if let Some(fe) = &b.final_expr {
         collect_free_names(fe, &mut inner, free, interner);
     }
+}
+
+fn rewrite_for_continues(stmts: Vec<MirStmt>, inc: MirStmt) -> Vec<MirStmt> {
+    let mut out: Vec<MirStmt> = Vec::new();
+    for st in stmts {
+        match st {
+            MirStmt::Continue => {
+                out.push(inc.clone());
+                out.push(MirStmt::Continue);
+            }
+            MirStmt::If {
+                cond,
+                then_body,
+                else_body,
+            } => out.push(MirStmt::If {
+                cond,
+                then_body: rewrite_for_continues(then_body, inc.clone()),
+                else_body: rewrite_for_continues(else_body, inc.clone()),
+            }),
+            MirStmt::Block(body) => {
+                out.push(MirStmt::Block(rewrite_for_continues(body, inc.clone())))
+            }
+            MirStmt::Match { scrut_name, arms } => out.push(MirStmt::Match {
+                scrut_name,
+                arms: arms
+                    .into_iter()
+                    .map(|a| MirArm {
+                        conds: a.conds,
+                        binds: rewrite_for_continues(a.binds, inc.clone()),
+                        body: rewrite_for_continues(a.body, inc.clone()),
+                    })
+                    .collect(),
+            }),
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 fn flatten_conds(conds: Vec<MirExpr>) -> MirExpr {

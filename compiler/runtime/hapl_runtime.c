@@ -330,6 +330,61 @@ uint8_t hapl_mod_u8(uint8_t a, uint8_t b) { return hapl_check_range_u8(hapl_mod_
 
 /* ---------- strings ---------- */
 
+/* Owned string buffer: malloc on hosted builds (freeable by drop glue),
+ * arena bump allocation when freestanding (drop is then a no-op). */
+static char *hapl_str_buf(size_t n) {
+#ifndef HAPL_FREESTANDING
+    char *p = (char *)malloc(n);
+    if (p == NULL && n > 0) {
+        hapl_fail("out of memory (string)");
+    }
+    hapl_alloc_total += (uint64_t)n;
+    return p;
+#else
+    return (char *)hapl_alloc(n, 1u);
+#endif
+}
+
+void hapl_drop_string(hapl_String *s) {
+#ifndef HAPL_FREESTANDING
+    if (s->cap > 0 && s->ptr != NULL) {
+        free(s->ptr);
+    }
+#else
+    (void)s;
+#endif
+    s->ptr = NULL;
+    s->len = 0;
+    s->cap = 0;
+}
+
+void hapl_drop_buffer(void *ptr) {
+#ifndef HAPL_FREESTANDING
+    free(ptr);
+#else
+    (void)ptr;
+#endif
+}
+
+void *hapl_vec_grow(void *ptr, size_t len, size_t cap, size_t elem_size) {
+    size_t ncap = cap == 0 ? 4u : cap * 2u;
+#ifndef HAPL_FREESTANDING
+    (void)len;
+    void *nb = realloc(ptr, ncap * elem_size);
+    if (nb == NULL && ncap * elem_size > 0) {
+        hapl_fail("out of memory (vec grow)");
+    }
+    hapl_alloc_total += (uint64_t)((ncap - cap) * elem_size);
+    return nb;
+#else
+    void *nb = hapl_alloc(ncap * elem_size, 8u);
+    if (ptr != NULL && len > 0) {
+        memcpy(nb, ptr, len * elem_size);
+    }
+    return nb;
+#endif
+}
+
 static hapl_String hapl_str_borrow(const char *ptr, size_t len) {
     hapl_String s;
     s.ptr = (char *)ptr;
@@ -340,7 +395,7 @@ static hapl_String hapl_str_borrow(const char *ptr, size_t len) {
 
 static hapl_String hapl_str_copy_n(const char *src, size_t len) {
     hapl_String s;
-    char *buf = (char *)hapl_alloc(len + 1u, 1u);
+    char *buf = hapl_str_buf(len + 1u);
     if (len > 0) {
         memcpy(buf, src, len);
     }
@@ -361,7 +416,7 @@ hapl_String hapl_str_from_cstr(const char *s) {
 
 hapl_String hapl_str_concat(hapl_String a, hapl_String b) {
     hapl_String s;
-    char *buf = (char *)hapl_alloc(a.len + b.len + 1u, 1u);
+    char *buf = hapl_str_buf(a.len + b.len + 1u);
     if (a.len > 0) {
         memcpy(buf, a.ptr, a.len);
     }
@@ -419,7 +474,7 @@ hapl_String hapl_to_string_u64(uint64_t v) {
             tmp[n++] = rev[rn - 1u - i];
         }
     }
-    buf = (char *)hapl_alloc(n + 1u, 1u);
+    buf = hapl_str_buf(n + 1u);
     memcpy(buf, tmp, n);
     buf[n] = '\0';
     s.ptr = buf;
@@ -484,7 +539,7 @@ hapl_String hapl_to_string_char(uint32_t scalar) {
         buf[n++] = (char)(0x80u | ((scalar >> 6) & 0x3Fu));
         buf[n++] = (char)(0x80u | (scalar & 0x3Fu));
     }
-    out = (char *)hapl_alloc(n + 1u, 1u);
+    out = hapl_str_buf(n + 1u);
     memcpy(out, buf, n);
     out[n] = '\0';
     s.ptr = out;
@@ -495,7 +550,7 @@ hapl_String hapl_to_string_char(uint32_t scalar) {
 
 static hapl_String hapl_str_case(hapl_String s, bool upper) {
     hapl_String out;
-    char *buf = (char *)hapl_alloc(s.len + 1u, 1u);
+    char *buf = hapl_str_buf(s.len + 1u);
     size_t i;
     for (i = 0; i < s.len; i++) {
         char c = s.ptr[i];
@@ -717,7 +772,7 @@ hapl_EnvResult hapl_getenv2(const char *name) {
 hapl_String hapl_str_from_bytes(const uint8_t *ptr, uint64_t len_) {
     size_t len = (size_t)len_;
     hapl_String s;
-    char *buf = (char *)hapl_alloc(len + 1u, 1u);
+    char *buf = hapl_str_buf(len + 1u);
     if (len > 0) {
         memcpy(buf, ptr, len);
     }
