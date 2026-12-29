@@ -1,6 +1,6 @@
 # 5. Memory Model
 
-Status: proposed (ADR-0004). Evidence: `research/memory-model.md`.
+Status: implemented with documented v1 deviations (see §5.2/§5.5 notes, 2026-12-29) — ADR-0004 ratified; conformance: compiler/tests/memory.rs.
 This is the normative statement tasks 5 (analysis) and 6 (C backend) implement.
 
 ## 5.1 Values and ownership
@@ -30,9 +30,16 @@ This is the normative statement tasks 5 (analysis) and 6 (C backend) implement.
 - Documents the accepted failure mode: a function-lived region accumulates until
   return if a loop allocates into it. Mitigation is inner `region` blocks; a lint
   (`HAPL_REGION_LOOP_GROWTH`) warns on allocation inside loops into an outer region.
-- Drop glue: leaving any scope (normal, `return`, `break`, match exit) runs emitted
-  per-type `drop` functions in reverse declaration order before region free.
-  `drop` closes owned resources (files, handles) — it does not free region memory.
+- Drop glue (implemented conservative subset): leaving a scope (normal,
+  `return`, `break`/`continue`, match-arm exit) runs emitted per-type
+  `hapl_drop_<Type>` functions, in reverse declaration order, **only for
+  fresh-owned locals that were never transferred** (never returned,
+  passed by value, captured, or assigned over). String/Vec buffers of
+  such locals are freed (hosted malloc/realloc) or no-ops (freestanding
+  arena). Transferred/copied values are leak-safe by design and relied
+  on region teardown at process exit — they are NOT freed, which is the
+  documented v1 deviation from full RAII. `drop` closes owned resources
+  (files, handles) via the same generated functions when typed so.
 
 ## 5.3 Mutable projections (`inout`)
 
@@ -58,9 +65,13 @@ environment and the region/allocator handle it lives in — visibly, in their ty
 ## 5.5 Allocation failure
 
 Allocating operations return `Result[T, AllocError]` (or propagate it with `?`).
-Library code never aborts on allocation failure; cleanup (drop glue + region unwind)
-runs on the failure path. Freestanding embedders may install a panicking allocator
-inside `unsafe` — the only sanctioned abort path.
+**Implemented deviation:** the runtime allocator itself traps via
+`hapl_fail` on out-of-memory (hosted malloc failure / freestanding arena
+exhaustion) rather than returning `AllocError`; `Result`-level allocation
+errors surface at API boundaries that can fail (e.g. file I/O). Library
+code still never aborts on *recoverable* failures (I/O, parse, generation
+allocation handled by callers via `?`). Freestanding embedders may install
+a panicking allocator inside `unsafe` — the only sanctioned abort path.
 
 ## 5.6 Strings, slices, arrays
 

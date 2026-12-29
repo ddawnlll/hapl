@@ -1,6 +1,6 @@
 # 4. Contracts & Verification
 
-Status: proposed (ADR-0003). Evidence: `research/contracts-verification.md`.
+Status: implemented for Tier 0–1 + Tier-2 runtime checks (2026-12-29); Tier 3 SMT is experimental opt-in (`--verify-smt`). Conformance: compiler/tests/typecheck.rs.
 
 ## 4.1 Syntax & scope
 

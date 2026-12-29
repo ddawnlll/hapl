@@ -1,6 +1,6 @@
 # 7. Toolchain, Formatting & Diagnostics
 
-Status: diagnostic record **implemented** (Rust skeleton); CLI/LSP/formatter proposed.
+Status: implemented (2026-12-29) — CLI, formatter (idempotent), JSON diagnostics, query/explain/fix/doc, and LSP (UTF-16 positions) ship in the Rust driver; conformance: compiler/tests/toolchain.rs.
 
 ## 7.1 CLI surface (target)
 

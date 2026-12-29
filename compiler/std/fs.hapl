@@ -1,3 +1,4 @@
+from "std/io" use str_from_bytes
 # std/fs — file reading/writing/existence on top of the hosted runtime.
 # All fallible operations return Result[_, IoError]; nothing aborts in-library.
 

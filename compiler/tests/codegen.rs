@@ -491,10 +491,7 @@ fn conformance_min_of_builtin_and_custom() {
     }
     let src = r#"
 from "std/io" use println
-from "std/core" use OrderedInt
-pub abstraction Comparable[T] of interface {
-    compare: lambda(lhs: T, rhs: T) -> Ordering,
-}
+from "std/core" use OrderedInt, Comparable, EmptyError
 pub abstraction min_of[T: Comparable[T]] of lambda(xs: [T]) -> Result[T, EmptyError]
     requires xs.length > 0
 {

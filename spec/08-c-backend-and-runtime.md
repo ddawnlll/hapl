@@ -1,6 +1,6 @@
 # 8. C Backend, Runtime & ABI
 
-Status: proposed (ADR-0005). Evidence: `research/c-backend.md`.
+Status: implemented (2026-12-29) — ADR-0005 ratified; one C translation unit per module under a common header (see §8.1).
 
 ## 8.1 Output contract
 

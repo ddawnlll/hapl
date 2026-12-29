@@ -1,6 +1,6 @@
 # 6. Modules, Generics & Foreign Function Interface
 
-Status: proposed.
+Status: implemented with merged-namespace limitation (2026-12-29) — cross-module pub/import privacy enforced; per-module C files under a common header.
 
 ## 6.1 Modules
 

@@ -1,6 +1,6 @@
 # 3. Types, Semantic Types & Evaluation Semantics
 
-Status: proposed (ADR-0002). Evidence: `research/semantic-types.md`.
+Status: implemented (2026-12-29) — ADR-0002 ratified; conformance: compiler/tests/typecheck.rs. `conforms` declarations are implemented (`conforms` + `methods`); see §3.2 note.
 
 ## 3.1 The type universe
 
