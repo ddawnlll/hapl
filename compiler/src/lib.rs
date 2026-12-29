@@ -13,6 +13,7 @@
 //! record (ADR-0006) with its JSON renderer. No language semantics yet.
 
 pub mod ast;
+pub mod cgen;
 pub mod check;
 pub mod contracts;
 pub mod diagnostic;
@@ -20,6 +21,7 @@ pub mod hlir;
 pub mod interner;
 pub mod lexer;
 pub mod memory;
+pub mod mlir;
 pub mod parser;
 pub mod resolve;
 pub mod span;

@@ -49,3 +49,6 @@ test/zigtest/_haplbuild/
 
 # Rust (new compiler, ADR-0007)
 /target/
+
+# Generated C output (haplc build/emit-c)
+/hapl_build/

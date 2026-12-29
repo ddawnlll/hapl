@@ -1,0 +1,4581 @@
+//! Mid-level IR (MLIR) lowering: typed AST (HLIR) → C-ready IR (spec §8).
+//!
+//! MLIR is deliberately close to C but language-neutral enough to target a
+//! second backend later: explicit temps for match/if values, checked
+//! arithmetic ops (never bare signed ops on unproven values), contract
+//! checks as statements, tagged-union enums, fat closures.
+//!
+//! Honest v1 limitations (each surfaces as `HAPL_BACKEND_UNSUPPORTED`
+//! diagnostics rather than wrong code):
+//! - Lambdas only in bind/return/call-arg positions that lower through
+//!   statement contexts; deeply nested lambda values in arbitrary
+//!   expression positions are rejected.
+//! - Interface-bound method calls (e.g. `Comparable.compare` on a generic
+//!   receiver) have no v1 conformance implementations to call.
+//! - `Vec[T]` methods, slice `get`, and imported-stub functions beyond the
+//!   intrinsic table (`println`, `print`, `args`) are unsupported.
+//! - `with` on a complex base expression duplicates its evaluation.
+//! - Drop glue is not emitted (arena allocation; no per-value frees).
+
+use crate::ast::*;
+use crate::check::ValueSig;
+use crate::contracts::ClauseSite;
+use crate::diagnostic::ContractState;
+use crate::diagnostic::Diagnostic;
+use crate::hlir::TypedProgram;
+use crate::interner::{Interner, Symbol};
+use crate::span::Span;
+use crate::ty::*;
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+#[derive(Debug, Clone)]
+pub struct MirTypedef {
+    pub c_name: String,
+    pub kind: MirTypeKind,
+}
+
+#[derive(Debug, Clone)]
+pub enum MirTypeKind {
+    Struct {
+        fields: Vec<(String, String)>,
+    },
+    Enum {
+        variants: Vec<(String, Option<String>)>,
+    },
+    Opaque {
+        repr: String,
+    },
+    Closure {
+        params: Vec<String>,
+        ret: String,
+    },
+    Slice {
+        elem: String,
+    },
+    ArrayDef {
+        elem: String,
+        len: u64,
+    },
+    TupleDef {
+        elems: Vec<String>,
+    },
+    VecOf {
+        elem: String,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct MirFn {
+    pub c_name: String,
+    pub params: Vec<(String, String)>,
+    pub ret: String,
+    pub body: Vec<MirStmt>,
+    pub is_extern: bool,
+    pub extern_symbol: Option<String>,
+    pub comment: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct MirGlobal {
+    pub c_name: String,
+    pub ty: String,
+    pub init: Option<MirExpr>,
+}
+
+#[derive(Debug, Default)]
+pub struct MirProgram {
+    pub typedefs: Vec<MirTypedef>,
+    pub functions: Vec<MirFn>,
+    pub globals: Vec<MirGlobal>,
+    pub init_stmts: Vec<MirStmt>,
+    pub has_main: bool,
+    pub main_name: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct MirExpr {
+    pub ty: String,
+    pub kind: MirExprKind,
+}
+
+#[derive(Debug, Clone)]
+pub enum MirExprKind {
+    IntLit(String),
+    FloatLit(String),
+    BoolLit(bool),
+    StrLit(String),
+    CharLit(u32),
+    Var(String),
+    ZeroInit,
+    CheckedBinOp {
+        op: String,
+        helper: String,
+        left: Box<MirExpr>,
+        right: Box<MirExpr>,
+    },
+    RawBinOp {
+        op: String,
+        left: Box<MirExpr>,
+        right: Box<MirExpr>,
+    },
+    UnaryOp {
+        op: String,
+        expr: Box<MirExpr>,
+    },
+    CallFn {
+        name: String,
+        args: Vec<MirCallArg>,
+    },
+    CallValue {
+        callee: Box<MirExpr>,
+        args: Vec<MirCallArg>,
+    },
+    Member {
+        base: Box<MirExpr>,
+        field: String,
+    },
+    IndexChecked {
+        base: Box<MirExpr>,
+        index: Box<MirExpr>,
+    },
+    StructInit {
+        c_name: String,
+        fields: Vec<(String, MirExpr)>,
+    },
+    ArrayInit {
+        c_name: String,
+        elems: Vec<MirExpr>,
+    },
+    EnumInit {
+        c_name: String,
+        tag: u32,
+        payload: Option<Box<MirExpr>>,
+    },
+    OpaqueInit {
+        c_name: String,
+        value: Box<MirExpr>,
+    },
+    ClosureInit {
+        fn_name: String,
+        closure_ty: String,
+        env: Option<Box<MirExpr>>,
+    },
+    StringConcat {
+        parts: Vec<MirExpr>,
+    },
+    ToString {
+        helper: String,
+        expr: Box<MirExpr>,
+    },
+    ToCString {
+        expr: Box<MirExpr>,
+    },
+    Cast {
+        expr: Box<MirExpr>,
+        to: String,
+    },
+    Deref {
+        expr: Box<MirExpr>,
+    },
+    CheckExpr {
+        cond: Box<MirExpr>,
+        value: Box<MirExpr>,
+        label: String,
+    },
+    AllocCopy {
+        expr: Box<MirExpr>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct MirCallArg {
+    pub inout: bool,
+    pub expr: MirExpr,
+}
+
+#[derive(Debug, Clone)]
+pub enum MirStmt {
+    Let {
+        name: String,
+        ty: String,
+        init: Option<MirExpr>,
+    },
+    Assign {
+        target: MirExpr,
+        value: MirExpr,
+    },
+    Return(Option<MirExpr>),
+    If {
+        cond: MirExpr,
+        then_body: Vec<MirStmt>,
+        else_body: Vec<MirStmt>,
+    },
+    While {
+        cond: MirExpr,
+        body: Vec<MirStmt>,
+    },
+    Break,
+    Continue,
+    Expr(MirExpr),
+    Block(Vec<MirStmt>),
+    Check {
+        cond: MirExpr,
+        label: String,
+    },
+    Match {
+        scrut_name: String,
+        arms: Vec<MirArm>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct MirArm {
+    pub conds: Vec<MirExpr>,
+    pub binds: Vec<MirStmt>,
+    pub body: Vec<MirStmt>,
+}
+
+// ---------------- lowering ----------------
+
+#[derive(Clone)]
+enum Place {
+    Local(String),
+    InoutParam(String),
+    EnvField {
+        env_var: String,
+        field: String,
+        env_ty: String,
+    },
+    Template(Box<MirExpr>),
+}
+
+#[derive(Clone)]
+struct ScopeVar {
+    place: Place,
+    ty: Type,
+}
+
+struct FnCtx {
+    fn_name: String,
+    ret_c: String,
+    ret_ty: Type,
+    bounds: HashMap<Symbol, Symbol>,
+    subst: HashMap<Symbol, Type>,
+    result_var: Option<String>,
+    old_map: HashMap<String, String>, // param name -> snapshot cname
+    check_ensures: bool,
+}
+
+#[derive(Clone)]
+enum WorkItem {
+    FnDecl {
+        name: Symbol,
+        subst: HashMap<Symbol, Type>,
+        c_name: String,
+    },
+    OpImpl {
+        def_id: usize,
+        op: &'static str,
+    },
+    Lambda {
+        fn_name: String,
+        expr: Box<Expr>,
+        captures: Vec<(Symbol, Type, Place)>,
+        subst: HashMap<Symbol, Type>,
+        bounds: HashMap<Symbol, Symbol>,
+    },
+}
+
+type GenericFnInfo = (Vec<(Symbol, Option<Symbol>)>, Type);
+
+pub struct Lowerer<'a> {
+    interner: &'a Interner,
+    defs: &'a [NominalDef],
+    values: HashMap<Symbol, ValueSig>,
+    expr_types: &'a HashMap<ExprId, Type>,
+    decls_by_name: HashMap<Symbol, &'a Decl>,
+    typedefs: BTreeMap<String, MirTypeKind>,
+    functions: Vec<MirFn>,
+    globals: Vec<MirGlobal>,
+    init_stmts: Vec<MirStmt>,
+    diagnostics: Vec<Diagnostic>,
+    counter: usize,
+    fn_sigs: HashMap<String, (Vec<String>, String)>, // cname -> (params, ret)
+    generic_fns: HashMap<Symbol, GenericFnInfo>,
+    pending_inst: HashSet<String>,
+    queue: Vec<WorkItem>,
+    scopes: Vec<HashMap<Symbol, ScopeVar>>,
+    fn_ctx: Option<FnCtx>,
+    site_requires: HashMap<String, Vec<ClauseSite>>, // fn name -> sites
+    site_ensures: HashMap<String, Vec<ClauseSite>>,
+    site_type_clauses: HashMap<String, Vec<ClauseSite>>, // type name -> sites
+    op_impl_fns: HashMap<(usize, &'static str), String>,
+    has_main: bool,
+    main_name: String,
+}
+
+pub fn lower_program(
+    typed: &TypedProgram,
+    interner: &Interner,
+    defs: &[NominalDef],
+    values: &HashMap<Symbol, ValueSig>,
+    sites: &[ClauseSite],
+) -> (Option<MirProgram>, Vec<Diagnostic>) {
+    let mut lw = Lowerer {
+        interner,
+        defs,
+        values: values.clone(),
+        expr_types: &typed.expr_types,
+        decls_by_name: HashMap::new(),
+        typedefs: BTreeMap::new(),
+        functions: Vec::new(),
+        globals: Vec::new(),
+        init_stmts: Vec::new(),
+        diagnostics: Vec::new(),
+        counter: 0,
+        fn_sigs: HashMap::new(),
+        generic_fns: HashMap::new(),
+        pending_inst: HashSet::new(),
+        queue: Vec::new(),
+        scopes: Vec::new(),
+        fn_ctx: None,
+        site_requires: HashMap::new(),
+        site_ensures: HashMap::new(),
+        site_type_clauses: HashMap::new(),
+        op_impl_fns: HashMap::new(),
+        has_main: false,
+        main_name: String::new(),
+    };
+    for item in &typed.program.items {
+        if let Item::Decl(d) = item {
+            lw.decls_by_name.insert(d.name, d);
+        }
+    }
+    for s in sites {
+        if !s.fn_name.is_empty() {
+            if s.kind == "requires" {
+                lw.site_requires
+                    .entry(s.fn_name.clone())
+                    .or_default()
+                    .push(s.clone());
+            } else if s.kind == "ensures" {
+                lw.site_ensures
+                    .entry(s.fn_name.clone())
+                    .or_default()
+                    .push(s.clone());
+            }
+        }
+        if !s.type_name.is_empty() {
+            lw.site_type_clauses
+                .entry(s.type_name.clone())
+                .or_default()
+                .push(s.clone());
+        }
+    }
+    lw.run(&typed.program);
+    let diags = lw.diagnostics;
+    if diags.iter().any(|d| d.has_error()) {
+        return (None, diags);
+    }
+    let prog = MirProgram {
+        typedefs: lw
+            .typedefs
+            .into_iter()
+            .map(|(c_name, kind)| MirTypedef { c_name, kind })
+            .collect(),
+        functions: lw.functions,
+        globals: lw.globals,
+        init_stmts: lw.init_stmts,
+        has_main: lw.has_main,
+        main_name: lw.main_name,
+    };
+    (Some(prog), diags)
+}
+
+impl<'a> Lowerer<'a> {
+    fn name(&self, s: Symbol) -> String {
+        self.interner.resolve(s).unwrap_or("<name>").to_string()
+    }
+
+    fn err(&mut self, code: &'static str, msg: String, span: Span) {
+        self.diagnostics
+            .push(Diagnostic::error(code, msg).with_span(span));
+    }
+
+    fn unsupported(&mut self, msg: impl Into<String>, span: Span) {
+        self.err("HAPL_BACKEND_UNSUPPORTED", msg.into(), span);
+    }
+
+    fn fresh(&mut self, prefix: &str) -> String {
+        let n = self.counter;
+        self.counter += 1;
+        format!("{prefix}{n}")
+    }
+
+    fn run(&mut self, program: &Program) {
+        // Register function signatures (non-generic first; generics on demand).
+        for item in &program.items {
+            let Item::Decl(d) = item else { continue };
+            match &d.rhs {
+                DeclRhs::Function { sig, .. } => {
+                    let name = self.name(d.name);
+                    let sig_ty = self.values.get(&d.name).map(|v| v.ty.clone());
+                    let generic_params = d.type_params.iter().map(|p| p.name).collect::<Vec<_>>();
+                    if generic_params.is_empty() {
+                        if let Some(Type::Fn(ps, r)) = &sig_ty {
+                            let cname = format!("hapl__{}", sanitize(&name));
+                            let mut subst = HashMap::new();
+                            let param_tys: Vec<String> =
+                                ps.iter().map(|p| self.mt(p, &mut subst)).collect();
+                            let ret_c = self.mt(r, &mut subst);
+                            self.fn_sigs
+                                .insert(cname.clone(), (param_tys, ret_c.clone()));
+                            if name == "main" {
+                                self.has_main = true;
+                                self.main_name = cname.clone();
+                            }
+                            self.queue.push(WorkItem::FnDecl {
+                                name: d.name,
+                                subst: HashMap::new(),
+                                c_name: cname,
+                            });
+                        }
+                    } else if let Some(fty) = &sig_ty {
+                        let gps: Vec<(Symbol, Option<Symbol>)> = d
+                            .type_params
+                            .iter()
+                            .map(|p| {
+                                let bound = p.bound.as_ref().and_then(|b| {
+                                    if let TypeKind::Named { name, .. } = &b.kind {
+                                        Some(*name)
+                                    } else {
+                                        None
+                                    }
+                                });
+                                (p.name, bound)
+                            })
+                            .collect();
+                        self.generic_fns.insert(d.name, (gps, fty.clone()));
+                    }
+                    let _ = sig;
+                }
+                DeclRhs::Extern { symbol, sig } => {
+                    let _ = sig;
+                    let cname = symbol.clone();
+                    if !cname.chars().all(|c| c.is_alphanumeric() || c == '_') || cname.is_empty() {
+                        self.err(
+                            "HAPL_BACKEND_BAD_EXTERN_SYMBOL",
+                            format!("extern symbol '{symbol}' is not a valid C identifier"),
+                            d.span,
+                        );
+                        continue;
+                    }
+                    if let Some(Type::Fn(ps, r)) = self.values.get(&d.name).map(|v| v.ty.clone()) {
+                        let mut subst = HashMap::new();
+                        let param_tys: Vec<String> =
+                            ps.iter().map(|p| self.mt(p, &mut subst)).collect();
+                        let ret_c = self.mt(&r, &mut subst);
+                        self.fn_sigs.insert(cname.clone(), (param_tys, ret_c));
+                    }
+                    self.functions.push(MirFn {
+                        c_name: cname.clone(),
+                        params: Vec::new(),
+                        ret: String::new(),
+                        body: Vec::new(),
+                        is_extern: true,
+                        extern_symbol: Some(cname.clone()),
+                        comment: format!("extern {}", self.name(d.name)),
+                    });
+                    // store sig params for emitter via fn_sigs (params filled there)
+                    if let Some((ps, ret)) = self.fn_sigs.get(&cname).cloned() {
+                        if let Some(f) = self
+                            .functions
+                            .iter_mut()
+                            .find(|f| f.c_name == cname && f.is_extern)
+                        {
+                            f.params = ps
+                                .iter()
+                                .enumerate()
+                                .map(|(i, t)| (format!("a{i}"), t.clone()))
+                                .collect();
+                            f.ret = ret;
+                        }
+                    }
+                }
+                DeclRhs::Value { ty, value } => {
+                    let declared = self
+                        .values
+                        .get(&d.name)
+                        .map(|v| v.ty.clone())
+                        .unwrap_or(Type::Error);
+                    let mut subst = HashMap::new();
+                    let ty_c = self.mt(&declared, &mut subst);
+                    let _ = ty;
+                    let cname = format!("hapl__{}", sanitize(&self.name(d.name)));
+                    self.scopes.push(HashMap::new());
+                    // value decls may reference earlier globals only (checker-gated order not guaranteed; const-ish inits handled in init fn)
+                    let init_expr = self.lower_value_expr(value);
+                    self.scopes.pop();
+                    let constish = self.is_const_expr(&init_expr);
+                    self.globals.push(MirGlobal {
+                        c_name: cname.clone(),
+                        ty: ty_c.clone(),
+                        init: if constish {
+                            Some(init_expr.clone())
+                        } else {
+                            None
+                        },
+                    });
+                    if !constish {
+                        {
+                            let ie = init_expr.clone();
+                            self.init_stmts.push(MirStmt::Assign {
+                                target: MirExpr {
+                                    ty: ty_c.clone(),
+                                    kind: MirExprKind::Var(cname.clone()),
+                                },
+                                value: ie,
+                            });
+                        }
+                    }
+                    self.register_global_name(d.name, cname, declared);
+                }
+                DeclRhs::Opaque { operators, .. } => {
+                    let def_id = self.defs.iter().position(|x| x.name == d.name);
+                    if let Some(def_id) = def_id {
+                        for op in operators.iter().filter(|o| o.implementation.is_some()) {
+                            self.queue.push(WorkItem::OpImpl { def_id, op: op.op });
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Process worklist (instantiations and lambdas append).
+        let mut idx = 0;
+        while idx < self.queue.len() {
+            let item = self.queue[idx].clone();
+            idx += 1;
+            match item {
+                WorkItem::FnDecl {
+                    name,
+                    subst,
+                    c_name,
+                } => {
+                    self.lower_fn_decl(name, &subst, &c_name);
+                }
+                WorkItem::OpImpl { def_id, op } => self.lower_op_impl(def_id, op),
+                WorkItem::Lambda {
+                    fn_name,
+                    expr,
+                    captures,
+                    subst,
+                    bounds,
+                } => {
+                    self.lower_lambda_fn(&fn_name, *expr, &captures, &subst, &bounds);
+                }
+            }
+        }
+    }
+
+    fn register_global_name(&mut self, _sym: Symbol, _cname: String, _ty: Type) {
+        // Globals are resolved by name in lower_value_expr via `values` +
+        // decls_by_name; no extra table needed.
+    }
+
+    fn is_const_expr(&self, e: &MirExpr) -> bool {
+        match &e.kind {
+            MirExprKind::IntLit(_)
+            | MirExprKind::FloatLit(_)
+            | MirExprKind::BoolLit(_)
+            | MirExprKind::StrLit(_)
+            | MirExprKind::CharLit(_) => true,
+            MirExprKind::StructInit { fields, .. } => {
+                fields.iter().all(|(_, f)| self.is_const_expr(f))
+            }
+            MirExprKind::EnumInit { payload, .. } => payload
+                .as_ref()
+                .map(|p| self.is_const_expr(p))
+                .unwrap_or(true),
+            MirExprKind::OpaqueInit { value, .. } => self.is_const_expr(value),
+            MirExprKind::ArrayInit { elems, .. } => elems.iter().all(|e| self.is_const_expr(e)),
+            MirExprKind::Cast { expr, .. } => self.is_const_expr(expr),
+            MirExprKind::UnaryOp { expr, .. } => self.is_const_expr(expr),
+            _ => false,
+        }
+    }
+
+    // ---------- type conversion ----------
+
+    fn mt(&mut self, ty: &Type, subst: &mut HashMap<Symbol, Type>) -> String {
+        match ty {
+            Type::Void | Type::Nothing => "void".into(),
+            Type::Bool => "bool".into(),
+            Type::Char => "uint32_t".into(),
+            Type::Str => "hapl_String".into(),
+            Type::Int(k) => int_c_name(*k).into(),
+            Type::Float(FloatKind::F32) => "float".into(),
+            Type::Float(FloatKind::F64) => "double".into(),
+            Type::Param(sym) => {
+                if let Some(actual) = subst.get(sym).cloned() {
+                    // avoid Param->Param loops: if actual is the same param, fall through
+                    if !matches!(&actual, Type::Param(s2) if s2 == sym) {
+                        return self.mt(&actual, subst);
+                    }
+                }
+                self.unsupported(
+                    format!("unresolved type parameter '{}' in backend", self.name(*sym)),
+                    Span {
+                        file: crate::span::FileId(0),
+                        start: 0,
+                        end: 0,
+                    },
+                );
+                "int64_t".into()
+            }
+            Type::Var(_) => {
+                self.unsupported(
+                    "inference variable reached backend (ambiguous type)",
+                    Span {
+                        file: crate::span::FileId(0),
+                        start: 0,
+                        end: 0,
+                    },
+                );
+                "int64_t".into()
+            }
+            Type::Error => "int64_t".into(),
+            Type::Fn(params, ret) => {
+                let mut ps: Vec<String> = vec!["void*".to_string()];
+                for p in params {
+                    ps.push(self.mt(p, subst));
+                }
+                let r = self.mt(ret, subst);
+                let key = format!("fn({})->{}", ps.join(","), r);
+                let cname = format!("hapl__fn_{}", stable_hash(&key));
+                if !self.typedefs.contains_key(&cname) {
+                    self.typedefs
+                        .insert(cname.clone(), MirTypeKind::Closure { params: ps, ret: r });
+                }
+                cname
+            }
+            Type::Tuple(elems) => {
+                if elems.is_empty() {
+                    return "void".into();
+                }
+                let ets: Vec<String> = elems.iter().map(|t| self.mt(t, subst)).collect();
+                let cname = format!(
+                    "hapl__tuple_{}",
+                    ets.iter()
+                        .map(|t| sanitize(t))
+                        .collect::<Vec<_>>()
+                        .join("_")
+                );
+                if !self.typedefs.contains_key(&cname) {
+                    let fields: Vec<(String, String)> = ets
+                        .iter()
+                        .enumerate()
+                        .map(|(i, t)| (format!("f{i}"), t.clone()))
+                        .collect();
+                    self.typedefs
+                        .insert(cname.clone(), MirTypeKind::TupleDef { elems: ets });
+                    let _ = fields;
+                }
+                cname
+            }
+            Type::Slice(elem) => {
+                let et = self.mt(elem, subst);
+                let cname = format!("hapl__slice_{}", sanitize(&et));
+                if !self.typedefs.contains_key(&cname) {
+                    self.typedefs
+                        .insert(cname.clone(), MirTypeKind::Slice { elem: et });
+                }
+                cname
+            }
+            Type::Array(elem, len) => {
+                let et = self.mt(elem, subst);
+                match len {
+                    Some(n) => {
+                        let cname = format!("hapl__array_{}_{}", sanitize(&et), n);
+                        if !self.typedefs.contains_key(&cname) {
+                            self.typedefs
+                                .insert(cname.clone(), MirTypeKind::ArrayDef { elem: et, len: *n });
+                        }
+                        cname
+                    }
+                    None => {
+                        self.unsupported(
+                            "array type with non-constant length",
+                            Span {
+                                file: crate::span::FileId(0),
+                                start: 0,
+                                end: 0,
+                            },
+                        );
+                        format!("{}*", et)
+                    }
+                }
+            }
+            Type::Inout(inner) => format!("{}*", self.mt(inner, subst)),
+            Type::Ptr { mutable, inner } => {
+                let it = self.mt(inner, subst);
+                if *mutable {
+                    format!("{}*", it)
+                } else {
+                    format!("const {}*", it)
+                }
+            }
+            Type::Nominal(id, args) => self.mt_nominal(*id, args, subst),
+        }
+    }
+
+    fn mt_nominal(
+        &mut self,
+        id: usize,
+        args: &[Type],
+        subst: &mut HashMap<Symbol, Type>,
+    ) -> String {
+        let Some(def) = self.defs.get(id).cloned() else {
+            return "int64_t".into();
+        };
+        let def_name = self.name(def.name);
+        // special imported names
+        if !def.defined_here && def_name == "CString" {
+            return "const char*".into();
+        }
+        if !def.defined_here && def_name == "Vec" {
+            let elem_ty = args.first().cloned().unwrap_or(Type::Error);
+            let et = self.mt(&elem_ty, subst);
+            let cname = format!("hapl_Vec_{}", sanitize(&et));
+            if !self.typedefs.contains_key(&cname) {
+                self.typedefs
+                    .insert(cname.clone(), MirTypeKind::VecOf { elem: et });
+            }
+            return cname;
+        }
+        if !def.defined_here && matches!(def.kind, NominalKind::Imported) {
+            // Unknown imported nominal: placeholder struct typedef (backend
+            // diagnostics will already fire at use sites needing layout).
+            let cname = format!("hapl__{}", sanitize(&def_name));
+            if !self.typedefs.contains_key(&cname) {
+                self.typedefs
+                    .insert(cname.clone(), MirTypeKind::Struct { fields: Vec::new() });
+            }
+            return cname;
+        }
+        // concrete arg types
+        let arg_tys: Vec<Type> = args.iter().map(|a| a.substitute_params(subst)).collect();
+        let mut local_subst: HashMap<Symbol, Type> = HashMap::new();
+        for (p, a) in def.params.iter().zip(arg_tys.iter()) {
+            local_subst.insert(*p, a.clone());
+        }
+        let suffix = arg_tys
+            .iter()
+            .map(|a| sanitize(&self.mt(a, subst)))
+            .collect::<Vec<_>>()
+            .join("__");
+        let cname = if suffix.is_empty() {
+            format!("hapl__{}", sanitize(&def_name))
+        } else {
+            format!("hapl__{}__{}", sanitize(&def_name), suffix)
+        };
+        if self.typedefs.contains_key(&cname) {
+            return cname;
+        }
+        // insert placeholder first to break recursive types
+        self.typedefs
+            .insert(cname.clone(), MirTypeKind::Struct { fields: Vec::new() });
+        let kind = match &def.kind {
+            NominalKind::Opaque { repr, .. } => {
+                let r = self.mt(repr, &mut local_subst);
+                MirTypeKind::Opaque { repr: r }
+            }
+            NominalKind::Struct { fields } => {
+                let fs: Vec<(String, String)> = fields
+                    .iter()
+                    .map(|(n, t)| {
+                        let substituted = t.substitute_params(&local_subst);
+                        let base = self.mt(&substituted, &mut local_subst);
+                        let cty = if contains_nominal(&substituted, id) {
+                            format!("{base}*")
+                        } else {
+                            base
+                        };
+                        (field_name(&self.name(*n)), cty)
+                    })
+                    .collect();
+                MirTypeKind::Struct { fields: fs }
+            }
+            NominalKind::Enum { variants } | NominalKind::BuiltinEnum { variants } => {
+                let mut vs = Vec::new();
+                for (vname, payload) in variants {
+                    let vn = self.name(*vname);
+                    let payload_ty = match payload {
+                        Payload::Unit => None,
+                        Payload::Tuple(tys) if tys.len() == 1 => {
+                            let substituted = tys[0].substitute_params(&local_subst);
+                            let base = self.mt(&substituted, &mut local_subst);
+                            Some(if contains_nominal(&substituted, id) {
+                                format!("{base}*")
+                            } else {
+                                base
+                            })
+                        }
+                        Payload::Tuple(tys) => {
+                            let ets: Vec<String> = tys
+                                .iter()
+                                .map(|t| {
+                                    let substituted = t.substitute_params(&local_subst);
+                                    let base = self.mt(&substituted, &mut local_subst);
+                                    if contains_nominal(&substituted, id) {
+                                        format!("{base}*")
+                                    } else {
+                                        base
+                                    }
+                                })
+                                .collect();
+                            let pcname = format!("{}__{}", cname, sanitize(&vn));
+                            if !self.typedefs.contains_key(&pcname) {
+                                self.typedefs.insert(
+                                    pcname.clone(),
+                                    MirTypeKind::TupleDef { elems: ets.clone() },
+                                );
+                            }
+                            Some(pcname)
+                        }
+                        Payload::Struct(fields) => {
+                            let pcname = format!("{}__{}", cname, sanitize(&vn));
+                            if !self.typedefs.contains_key(&pcname) {
+                                let fs: Vec<(String, String)> = fields
+                                    .iter()
+                                    .map(|(n, t)| {
+                                        let substituted = t.substitute_params(&local_subst);
+                                        let base = self.mt(&substituted, &mut local_subst);
+                                        let cty = if contains_nominal(&substituted, id) {
+                                            format!("{base}*")
+                                        } else {
+                                            base
+                                        };
+                                        (field_name(&self.name(*n)), cty)
+                                    })
+                                    .collect();
+                                self.typedefs
+                                    .insert(pcname.clone(), MirTypeKind::Struct { fields: fs });
+                            }
+                            Some(pcname)
+                        }
+                    };
+                    vs.push((vn, payload_ty));
+                }
+                MirTypeKind::Enum { variants: vs }
+            }
+            NominalKind::Interface { .. } => MirTypeKind::Struct { fields: Vec::new() },
+            NominalKind::Imported => MirTypeKind::Struct { fields: Vec::new() },
+        };
+        self.typedefs.insert(cname.clone(), kind);
+        cname
+    }
+
+    // ---------- function lowering ----------
+
+    fn bounds_of(&self, d: &Decl) -> HashMap<Symbol, Symbol> {
+        d.type_params
+            .iter()
+            .filter_map(|p| {
+                p.bound.as_ref().and_then(|b| {
+                    if let TypeKind::Named { name, .. } = &b.kind {
+                        Some((p.name, *name))
+                    } else {
+                        None
+                    }
+                })
+            })
+            .collect()
+    }
+
+    fn lower_fn_decl(&mut self, name: Symbol, subst: &HashMap<Symbol, Type>, c_name: &str) {
+        let Some(decl) = self.decls_by_name.get(&name).cloned() else {
+            return;
+        };
+        let DeclRhs::Function { sig, body, .. } = &decl.rhs else {
+            return;
+        };
+        let fname = self.name(name);
+        let sig_ty = self
+            .values
+            .get(&name)
+            .map(|v| v.ty.clone())
+            .unwrap_or(Type::Error);
+        let (param_tys_ast, ret_ty_ast) = match &sig_ty {
+            Type::Fn(ps, r) => (ps.clone(), (**r).clone()),
+            _ => (Vec::new(), Type::Error),
+        };
+        let mut subst_c = subst.clone();
+        let ret_c = self.mt(&ret_ty_ast, &mut subst_c);
+        self.fn_ctx = Some(FnCtx {
+            fn_name: fname.clone(),
+            ret_c: ret_c.clone(),
+            ret_ty: ret_ty_ast.clone(),
+            bounds: self.bounds_of(decl),
+            subst: subst.clone(),
+            result_var: None,
+            old_map: HashMap::new(),
+            check_ensures: false,
+        });
+        self.scopes.push(HashMap::new());
+        let mut mir_params: Vec<(String, String)> = Vec::new();
+        let mut param_cnames: Vec<String> = Vec::new();
+        for (p, pty) in sig.params.iter().zip(param_tys_ast.iter()) {
+            let cname_p = format!("a_{}", sanitize(&self.name(p.name)));
+            let mut s2 = subst.clone();
+            let pty_c = self.mt(pty, &mut s2);
+            mir_params.push((cname_p.clone(), pty_c));
+            param_cnames.push(cname_p.clone());
+            let (place, stored_ty) = place_for_param(&cname_p, pty, p.inout);
+            self.bind_scope(
+                p.name,
+                ScopeVar {
+                    place,
+                    ty: stored_ty,
+                },
+            );
+        }
+        let mut stmts: Vec<MirStmt> = Vec::new();
+        // requires checks + old snapshots
+        let requires = self.site_requires.get(&fname).cloned().unwrap_or_default();
+        let ensures_sites = self.site_ensures.get(&fname).cloned().unwrap_or_default();
+        let check_ensures = ensures_sites
+            .iter()
+            .any(|s| s.state != ContractState::Proven);
+        if let Some(ctx) = &mut self.fn_ctx {
+            ctx.check_ensures = check_ensures;
+        }
+        // old snapshots for params referenced via old.<name> in ensures to emit
+        let mut old_needed: Vec<Symbol> = Vec::new();
+        if check_ensures {
+            for site in &ensures_sites {
+                collect_old_fields(&site.expr, &mut old_needed);
+            }
+        }
+        old_needed.dedup();
+        for (param, cname_p) in sig.params.iter().zip(param_cnames.iter()) {
+            if old_needed.contains(&param.name) {
+                let snap = format!("{cname_p}_old");
+                let ty_c = mir_params
+                    .iter()
+                    .find(|(n, _)| n == cname_p)
+                    .map(|(_, t)| strip_ptr(t))
+                    .unwrap_or_else(|| "int64_t".into());
+                let pname_s = self.name(param.name);
+                stmts.push(MirStmt::Let {
+                    name: snap.clone(),
+                    ty: ty_c,
+                    init: Some(self.var_expr(&param.name)),
+                });
+                if let Some(ctx) = &mut self.fn_ctx {
+                    ctx.old_map.insert(pname_s, snap);
+                }
+            }
+        }
+        let mut seen_clause_spans: HashSet<u32> = HashSet::new();
+        for site in &requires {
+            if site.state == ContractState::Proven {
+                continue;
+            }
+            if !seen_clause_spans.insert(site.clause_span.start) {
+                continue;
+            }
+            if let Some(cond) = self.lower_clause(&site.expr) {
+                stmts.push(MirStmt::Check {
+                    cond,
+                    label: format!("requires {} (span {})", fname, site.clause_span.start),
+                });
+            }
+        }
+        // body
+        let body_stmts = self.lower_block_stmts(body);
+        stmts.extend(body_stmts);
+        if let Some(fe) = &body.final_expr {
+            let tail = self.lower_tail(fe, TailMode::Return);
+            stmts.extend(tail);
+        } else if ret_c != "void" {
+            stmts.push(MirStmt::Return(Some(MirExpr {
+                ty: ret_c.clone(),
+                kind: MirExprKind::ZeroInit,
+            })));
+        } else {
+            stmts.push(MirStmt::Return(None));
+        }
+        self.scopes.pop();
+        self.fn_ctx = None;
+        self.functions.push(MirFn {
+            c_name: c_name.to_string(),
+            params: mir_params,
+            ret: ret_c,
+            body: stmts,
+            is_extern: false,
+            extern_symbol: None,
+            comment: format!("{}.{}", "hapl", fname),
+        });
+    }
+
+    fn lower_op_impl(&mut self, def_id: usize, op: &'static str) {
+        let def = self.defs[def_id].clone();
+        let type_name = self.name(def.name);
+        let cname = format!("hapl__{}__op_{}", sanitize(&type_name), sanitize(op));
+        if self.op_impl_fns.contains_key(&(def_id, op)) {
+            return;
+        }
+        self.op_impl_fns.insert((def_id, op), cname.clone());
+        let Some(ops) = (match &def.kind {
+            NominalKind::Opaque { operators, .. } => Some(operators.clone()),
+            _ => None,
+        }) else {
+            return;
+        };
+        let Some(sig) = ops.iter().find(|o| o.op == op) else {
+            return;
+        };
+        let Some(decl) = self.decls_by_name.get(&def.name).cloned() else {
+            return;
+        };
+        let DeclRhs::Opaque { operators, .. } = &decl.rhs else {
+            return;
+        };
+        let Some(entry) = operators.iter().find(|o| o.op == op) else {
+            return;
+        };
+        let Some(impl_e) = &entry.implementation else {
+            return;
+        };
+        let ExprKind::Lambda { params, body, .. } = &impl_e.kind else {
+            self.unsupported(
+                format!("operator '{op}' implementation for '{type_name}' is not a lambda"),
+                entry.span,
+            );
+            return;
+        };
+        let mut subst: HashMap<Symbol, Type> = HashMap::new();
+        let ret_c = self.mt(&sig.ret, &mut subst);
+        self.fn_ctx = Some(FnCtx {
+            fn_name: type_name.clone(),
+            ret_c: ret_c.clone(),
+            ret_ty: sig.ret.clone(),
+            bounds: HashMap::new(),
+            subst: HashMap::new(),
+            result_var: None,
+            old_map: HashMap::new(),
+            check_ensures: false,
+        });
+        self.scopes.push(HashMap::new());
+        let mut mir_params = Vec::new();
+        for (p, pty_ast) in params.iter().zip(sig.params.iter()) {
+            let cname_p = format!("a_{}", sanitize(&self.name(p.name)));
+            mir_params.push((cname_p.clone(), self.mt(pty_ast, &mut subst.clone())));
+            let (place, stored) = place_for_param(&cname_p, pty_ast, p.inout);
+            self.bind_scope(p.name, ScopeVar { place, ty: stored });
+        }
+        let mut stmts = Vec::new();
+        match body {
+            LambdaBody::Expr(be) => {
+                stmts.extend(self.lower_tail(be, TailMode::Return));
+            }
+            LambdaBody::Block(b) => {
+                stmts.extend(self.lower_block_stmts(b));
+                if let Some(fe) = &b.final_expr {
+                    stmts.extend(self.lower_tail(fe, TailMode::Return));
+                } else {
+                    stmts.push(MirStmt::Return(None));
+                }
+            }
+        }
+        self.scopes.pop();
+        self.fn_ctx = None;
+        self.functions.push(MirFn {
+            c_name: cname.clone(),
+            params: mir_params,
+            ret: ret_c,
+            body: stmts,
+            is_extern: false,
+            extern_symbol: None,
+            comment: format!("operator {op} for {type_name}"),
+        });
+    }
+
+    fn lower_lambda_fn(
+        &mut self,
+        fn_name: &str,
+        expr: Expr,
+        captures: &[(Symbol, Type, Place)],
+        subst: &HashMap<Symbol, Type>,
+        bounds: &HashMap<Symbol, Symbol>,
+    ) {
+        let ExprKind::Lambda {
+            params,
+            ret: _,
+            body,
+        } = expr.kind.clone()
+        else {
+            return;
+        };
+        let lambda_ty = self
+            .expr_types
+            .get(&expr.id)
+            .cloned()
+            .unwrap_or(Type::Error);
+        let (param_tys, ret_ty) = match &lambda_ty {
+            Type::Fn(ps, r) => (ps.clone(), (**r).clone()),
+            _ => (Vec::new(), Type::Void),
+        };
+        let fn_name = fn_name.to_string();
+        let mut subst_c = subst.clone();
+        let ret_c = self.mt(&ret_ty, &mut subst_c);
+        // env struct
+        let (env_cname, env_fields): (String, Vec<(String, String)>) = if captures.is_empty() {
+            (String::new(), Vec::new())
+        } else {
+            let env_name = format!("hapl__env_{}", stable_hash(&format!("{:?}", expr.id.0)));
+            let mut fields = Vec::new();
+            for (sym, ty, _) in captures {
+                let mut s2 = subst.clone();
+                fields.push((
+                    format!("f_{}", sanitize(&self.name(*sym))),
+                    self.mt(ty, &mut s2),
+                ));
+            }
+            if !self.typedefs.contains_key(&env_name) {
+                self.typedefs.insert(
+                    env_name.clone(),
+                    MirTypeKind::Struct {
+                        fields: fields.clone(),
+                    },
+                );
+            }
+            (env_name, fields)
+        };
+        self.fn_ctx = Some(FnCtx {
+            fn_name: String::new(),
+            ret_c: ret_c.clone(),
+            ret_ty: ret_ty.clone(),
+            bounds: bounds.clone(),
+            subst: subst.clone(),
+            result_var: None,
+            old_map: HashMap::new(),
+            check_ensures: false,
+        });
+        self.scopes.push(HashMap::new());
+        let mut mir_params: Vec<(String, String)> = Vec::new();
+        mir_params.push((
+            "__env".into(),
+            if env_cname.is_empty() {
+                "void*".into()
+            } else {
+                format!("{env_cname}*")
+            },
+        ));
+        // captures as env fields
+        for (sym, ty, _) in captures {
+            let field = format!("f_{}", sanitize(&self.name(*sym)));
+            self.bind_scope(
+                *sym,
+                ScopeVar {
+                    place: Place::EnvField {
+                        env_var: "__env".into(),
+                        field,
+                        env_ty: env_cname.clone(),
+                    },
+                    ty: ty.clone(),
+                },
+            );
+        }
+        for (p, pty) in params.iter().zip(param_tys.iter()) {
+            let cname_p = format!("a_{}", sanitize(&self.name(p.name)));
+            let mut s2 = subst.clone();
+            mir_params.push((cname_p.clone(), self.mt(pty, &mut s2)));
+            let (place, stored) = place_for_param(&cname_p, pty, p.inout);
+            self.bind_scope(p.name, ScopeVar { place, ty: stored });
+        }
+        let mut stmts = Vec::new();
+        match &body {
+            LambdaBody::Expr(be) => stmts.extend(self.lower_tail(be, TailMode::Return)),
+            LambdaBody::Block(b) => {
+                stmts.extend(self.lower_block_stmts(b));
+                if let Some(fe) = &b.final_expr {
+                    stmts.extend(self.lower_tail(fe, TailMode::Return));
+                } else {
+                    stmts.push(MirStmt::Return(None));
+                }
+            }
+        }
+        self.scopes.pop();
+        self.fn_ctx = None;
+        // register signature for closure typedef consistency
+        let mut ps_c: Vec<String> = vec!["void*".into()];
+        for pty in &param_tys {
+            let mut s2 = subst.clone();
+            ps_c.push(self.mt(pty, &mut s2));
+        }
+        let _ = env_fields;
+        let closure_key = format!("fn({})->{}", ps_c.join(","), ret_c);
+        let closure_cname = format!("hapl__fn_{}", stable_hash(&closure_key));
+        if !self.typedefs.contains_key(&closure_cname) {
+            self.typedefs.insert(
+                closure_cname.clone(),
+                MirTypeKind::Closure {
+                    params: ps_c,
+                    ret: ret_c.clone(),
+                },
+            );
+        }
+        self.functions.push(MirFn {
+            c_name: fn_name.clone(),
+            params: mir_params,
+            ret: ret_c,
+            body: stmts,
+            is_extern: false,
+            extern_symbol: None,
+            comment: "lambda".into(),
+        });
+    }
+
+    // ---------- scopes ----------
+
+    fn bind_scope(&mut self, sym: Symbol, v: ScopeVar) {
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.insert(sym, v);
+        }
+    }
+
+    fn lookup_scope(&self, sym: Symbol) -> Option<ScopeVar> {
+        for scope in self.scopes.iter().rev() {
+            if let Some(v) = scope.get(&sym) {
+                return Some(v.clone());
+            }
+        }
+        None
+    }
+
+    fn subst_now(&self) -> HashMap<Symbol, Type> {
+        self.fn_ctx
+            .as_ref()
+            .map(|c| c.subst.clone())
+            .unwrap_or_default()
+    }
+
+    fn expr_ty_c(&mut self, e: &Expr) -> String {
+        let t = self.expr_types.get(&e.id).cloned().unwrap_or(Type::Error);
+        let mut subst = self.subst_now();
+        self.mt(&t, &mut subst)
+    }
+
+    fn var_expr(&mut self, sym: &Symbol) -> MirExpr {
+        // used only for old-snapshot param copies where sym is a param name:
+        // resolve through scope if present, else a_ prefixed guess is avoided
+        // by caller passing via scope_var_expr with the Expr; here we look up.
+        if let Some(sv) = self.lookup_scope(*sym) {
+            return self.access_expr(sv);
+        }
+        MirExpr {
+            ty: "int64_t".into(),
+            kind: MirExprKind::Var(format!("a_{}", sanitize(&self.name(*sym)))),
+        }
+    }
+
+    fn access_expr(&mut self, sv: ScopeVar) -> MirExpr {
+        let mut subst = self.subst_now();
+        let ty_c = self.mt(&sv.ty, &mut subst);
+        match sv.place {
+            Place::Local(name) => MirExpr {
+                ty: ty_c,
+                kind: MirExprKind::Var(name),
+            },
+            Place::InoutParam(name) => MirExpr {
+                ty: ty_c.clone(),
+                kind: MirExprKind::Deref {
+                    expr: Box::new(MirExpr {
+                        ty: format!("{ty_c}*"),
+                        kind: MirExprKind::Var(name),
+                    }),
+                },
+            },
+            Place::EnvField {
+                env_var,
+                field,
+                env_ty,
+            } => MirExpr {
+                ty: ty_c.clone(),
+                kind: MirExprKind::Member {
+                    base: Box::new(MirExpr {
+                        ty: env_ty.clone(),
+                        kind: MirExprKind::Deref {
+                            expr: Box::new(MirExpr {
+                                ty: format!("{env_ty}*"),
+                                kind: MirExprKind::Var(env_var),
+                            }),
+                        },
+                    }),
+                    field,
+                },
+            },
+            Place::Template(e) => *e,
+        }
+    }
+
+    // ---------- blocks / statements ----------
+
+    fn lower_block_stmts(&mut self, block: &Block) -> Vec<MirStmt> {
+        let mut out = Vec::new();
+        for stmt in &block.stmts {
+            out.extend(self.lower_stmt(stmt));
+        }
+        out
+    }
+
+    fn lower_stmt(&mut self, stmt: &Stmt) -> Vec<MirStmt> {
+        match stmt {
+            Stmt::Bind {
+                pattern, ty, value, ..
+            } => self.lower_bind(pattern, ty.as_deref(), value),
+            Stmt::Assign {
+                target, op, value, ..
+            } => self.lower_assign(target, *op, value),
+            Stmt::Return { value, .. } => match value {
+                Some(v) => self.lower_tail(v, TailMode::Return),
+                None => vec![MirStmt::Return(None)],
+            },
+            Stmt::Break { .. } => vec![MirStmt::Break],
+            Stmt::Continue { .. } => vec![MirStmt::Continue],
+            Stmt::Expr(e) => self.lower_tail(e, TailMode::Discard),
+        }
+    }
+
+    fn lower_bind(
+        &mut self,
+        pattern: &Pattern,
+        ann: Option<&TypeExpr>,
+        value: &Expr,
+    ) -> Vec<MirStmt> {
+        let mut subst = self.subst_now();
+        let ann_ty = ann.map(|t| {
+            // resolve annotation TypeExpr through checker types when possible:
+            // values not available here; fall back to expr_types of value
+            let _ = t;
+            None::<Type>
+        });
+        let val_ty = self
+            .expr_types
+            .get(&value.id)
+            .cloned()
+            .unwrap_or(Type::Error);
+        let _ = ann_ty;
+        let _ = &mut subst;
+        // Special routes producing statements:
+        match &value.kind {
+            ExprKind::Lambda { .. } => {
+                let temp = self.fresh("v_closure_");
+                let mut stmts = self.lower_closure_to_var(value, &temp);
+                // bind pattern (single binder expected; destructure via temp)
+                stmts.extend(self.bind_pattern_from_var(pattern, &temp, val_ty.clone()));
+                stmts
+            }
+            ExprKind::Match { .. }
+            | ExprKind::Try(_)
+            | ExprKind::If { .. }
+            | ExprKind::Block(_)
+            | ExprKind::Region(_)
+            | ExprKind::Unsafe(_) => {
+                let temp = self.fresh("t_val_");
+                let ty_c = self.mt(&val_ty, &mut subst);
+                let mut stmts = vec![MirStmt::Let {
+                    name: temp.clone(),
+                    ty: ty_c,
+                    init: None,
+                }];
+                stmts.extend(self.lower_tail(value, TailMode::AssignTo(temp.clone())));
+                stmts.extend(self.bind_pattern_from_var(pattern, &temp, val_ty));
+                stmts
+            }
+            _ => {
+                let init = self.lower_value_expr(value);
+                self.bind_pattern_from_expr(pattern, init, val_ty)
+            }
+        }
+    }
+
+    fn bind_pattern_from_var(&mut self, pattern: &Pattern, var: &str, ty: Type) -> Vec<MirStmt> {
+        let mut subst = self.subst_now();
+        let ty_c = self.mt(&ty, &mut subst);
+        let access = MirExpr {
+            ty: ty_c,
+            kind: MirExprKind::Var(var.to_string()),
+        };
+        self.bind_pattern_from_expr(pattern, access, ty)
+    }
+
+    fn bind_pattern_from_expr(
+        &mut self,
+        pattern: &Pattern,
+        value: MirExpr,
+        ty: Type,
+    ) -> Vec<MirStmt> {
+        // temp-ize the value so member paths are stable
+        let temp = self.fresh("t_bind_");
+        let value_ty_str = value.ty.clone();
+        let scrut_ty_c = value_ty_str.clone();
+        let mut stmts = vec![MirStmt::Let {
+            name: temp.clone(),
+            ty: value_ty_str,
+            init: Some(value),
+        }];
+        let scrut = MirExpr {
+            ty: scrut_ty_c,
+            kind: MirExprKind::Var(temp),
+        };
+        self.pattern_bind_stmts(&scrut, pattern, &ty, &mut stmts);
+        stmts
+    }
+
+    fn pattern_bind_stmts(
+        &mut self,
+        scrut: &MirExpr,
+        pat: &Pattern,
+        scrut_ty: &Type,
+        out: &mut Vec<MirStmt>,
+    ) {
+        match &pat.kind {
+            PatternKind::Binder(sym) => {
+                let cname = self.fresh_var_name(sym);
+                let mut subst = self.subst_now();
+                let ty_c = self.mt(scrut_ty, &mut subst);
+                out.push(MirStmt::Let {
+                    name: cname.clone(),
+                    ty: ty_c,
+                    init: Some(scrut.clone()),
+                });
+                self.bind_scope(
+                    *sym,
+                    ScopeVar {
+                        place: Place::Local(cname),
+                        ty: scrut_ty.clone(),
+                    },
+                );
+            }
+            PatternKind::Variant { args, .. } => {
+                let payloads = self.payload_accesses(scrut, scrut_ty, pat);
+                for (i, a) in args.iter().enumerate() {
+                    if let Some((acc, aty)) = payloads.get(i) {
+                        self.pattern_bind_stmts(acc, a, aty, out);
+                    }
+                }
+            }
+            PatternKind::StructVariant { name, fields, .. } => {
+                let (def_id, def_args) = match scrut_ty {
+                    Type::Nominal(id, a) => (*id, a.clone()),
+                    _ => (usize::MAX, Vec::new()),
+                };
+                let subst_map = self.def_subst_map(def_id, &def_args);
+                for (fname, _, fpat) in fields {
+                    let (ftype, access) =
+                        self.struct_variant_field_access(scrut, *fname, def_id, &subst_map, *name);
+                    self.pattern_bind_stmts(&access, fpat, &ftype, out);
+                }
+            }
+            PatternKind::Tuple(ps) => {
+                let elems = match scrut_ty {
+                    Type::Tuple(ts) => ts.clone(),
+                    _ => vec![Type::Error; ps.len()],
+                };
+                for (i, p) in ps.iter().enumerate() {
+                    let et = elems.get(i).cloned().unwrap_or(Type::Error);
+                    let mut subst = self.subst_now();
+                    let et_c = self.mt(&et, &mut subst);
+                    let acc = MirExpr {
+                        ty: et_c,
+                        kind: MirExprKind::Member {
+                            base: Box::new(scrut.clone()),
+                            field: format!("f{i}"),
+                        },
+                    };
+                    self.pattern_bind_stmts(&acc, p, &et, out);
+                }
+            }
+            PatternKind::Array(ps) => {
+                let elem = match scrut_ty {
+                    Type::Slice(e) | Type::Array(e, _) => (**e).clone(),
+                    _ => Type::Error,
+                };
+                for (i, p) in ps.iter().enumerate() {
+                    let mut subst = self.subst_now();
+                    let et_c = self.mt(&elem, &mut subst);
+                    let acc = MirExpr {
+                        ty: et_c,
+                        kind: MirExprKind::IndexChecked {
+                            base: Box::new(scrut.clone()),
+                            index: Box::new(MirExpr {
+                                ty: "uint64_t".into(),
+                                kind: MirExprKind::IntLit(i.to_string()),
+                            }),
+                        },
+                    };
+                    self.pattern_bind_stmts(&acc, p, &elem, out);
+                }
+            }
+            PatternKind::Or(alts) => {
+                if let Some(first) = alts.first() {
+                    self.pattern_bind_stmts(scrut, first, scrut_ty, out);
+                }
+            }
+            PatternKind::Range { .. }
+            | PatternKind::Wildcard
+            | PatternKind::IntLit(_)
+            | PatternKind::FloatLit(_)
+            | PatternKind::StrLit(_)
+            | PatternKind::CharLit(_)
+            | PatternKind::BoolLit(_) => {}
+        }
+    }
+
+    fn fresh_var_name(&mut self, sym: &Symbol) -> String {
+        let n = self.counter;
+        self.counter += 1;
+        format!("v_{}_{n}", sanitize(&self.name(*sym)))
+    }
+
+    fn def_subst_map(&self, def_id: usize, args: &[Type]) -> HashMap<Symbol, Type> {
+        let mut m = HashMap::new();
+        if let Some(def) = self.defs.get(def_id) {
+            for (p, a) in def.params.iter().zip(args.iter()) {
+                m.insert(*p, a.clone());
+            }
+        }
+        m
+    }
+
+    fn payload_accesses(
+        &mut self,
+        scrut: &MirExpr,
+        scrut_ty: &Type,
+        pat: &Pattern,
+    ) -> Vec<(MirExpr, Type)> {
+        // scrut.u.f<tag> (single payload) or scrut.u.f<tag>.f<i> (multi payload);
+        // recursive payloads are pointer-wrapped in C and dereferenced here.
+        let (def_id, def_args) = match scrut_ty {
+            Type::Nominal(id, a) => (*id, a.clone()),
+            _ => return Vec::new(),
+        };
+        let Some(vname) = (match &pat.kind {
+            PatternKind::Variant { name, .. } => Some(*name),
+            _ => None,
+        }) else {
+            return Vec::new();
+        };
+        let payload_tys = self.variant_payloads(def_id, vname, &def_args);
+        let tag = self.variant_tag_of(scrut_ty, &self.name(vname));
+        let enum_c = scrut.ty.clone();
+        let mut accesses = Vec::new();
+        for (i, t) in payload_tys.iter().enumerate() {
+            let mut subst = self.subst_now();
+            let tc = self.mt(t, &mut subst);
+            let u_access = MirExpr {
+                ty: enum_c.clone(),
+                kind: MirExprKind::Member {
+                    base: Box::new(scrut.clone()),
+                    field: "u".into(),
+                },
+            };
+            let tagged = MirExpr {
+                ty: tc.clone(),
+                kind: MirExprKind::Member {
+                    base: Box::new(u_access),
+                    field: format!("f{tag}"),
+                },
+            };
+            let mut access = if payload_tys.len() == 1 {
+                tagged
+            } else {
+                let payload_struct_c = format!("{enum_c}__{}", sanitize(&self.name(vname)));
+                let inner = MirExpr {
+                    ty: payload_struct_c,
+                    kind: MirExprKind::Member {
+                        base: Box::new(MirExpr {
+                            ty: enum_c.clone(),
+                            kind: MirExprKind::Member {
+                                base: Box::new(scrut.clone()),
+                                field: "u".into(),
+                            },
+                        }),
+                        field: format!("f{tag}"),
+                    },
+                };
+                MirExpr {
+                    ty: tc.clone(),
+                    kind: MirExprKind::Member {
+                        base: Box::new(inner),
+                        field: format!("f{i}"),
+                    },
+                }
+            };
+            if contains_nominal(t, def_id) {
+                access = MirExpr {
+                    ty: tc.clone(),
+                    kind: MirExprKind::Deref {
+                        expr: Box::new(access),
+                    },
+                };
+            }
+            accesses.push((access, t.clone()));
+        }
+        accesses
+    }
+
+    fn variant_payloads(&self, def_id: usize, vname: Symbol, def_args: &[Type]) -> Vec<Type> {
+        let Some(def) = self.defs.get(def_id) else {
+            return Vec::new();
+        };
+        let subst = self.def_subst_map(def_id, def_args);
+        let Some(variants) = def.enum_variants() else {
+            return Vec::new();
+        };
+        for (n, payload) in variants {
+            if *n == vname {
+                return match payload {
+                    Payload::Unit => Vec::new(),
+                    Payload::Tuple(ts) => ts.iter().map(|t| t.substitute_params(&subst)).collect(),
+                    Payload::Struct(fs) => fs
+                        .iter()
+                        .map(|(_, t)| t.substitute_params(&subst))
+                        .collect(),
+                };
+            }
+        }
+        Vec::new()
+    }
+
+    fn lower_assign(&mut self, target: &Expr, op: AssignOp, value: &Expr) -> Vec<MirStmt> {
+        let target_access = self.lower_place(target);
+        match op {
+            AssignOp::Eq => {
+                let v = self.lower_value_expr(value);
+                vec![MirStmt::Assign {
+                    target: target_access,
+                    value: v,
+                }]
+            }
+            _ => {
+                let binop = match op {
+                    AssignOp::AddEq => BinOp::Add,
+                    AssignOp::SubEq => BinOp::Sub,
+                    AssignOp::MulEq => BinOp::Mul,
+                    AssignOp::DivEq => BinOp::Div,
+                    AssignOp::ModEq => BinOp::Mod,
+                    AssignOp::Eq => unreachable!(),
+                };
+                let tmp = self.fresh("t_assign_");
+                let v = self.lower_value_expr(value);
+                let combined = self.checked_binop_expr(
+                    binop,
+                    MirExpr {
+                        ty: target_access.ty.clone(),
+                        kind: target_access.kind.clone(),
+                    },
+                    v,
+                    value.span,
+                );
+                vec![
+                    MirStmt::Let {
+                        name: tmp.clone(),
+                        ty: target_access.ty.clone(),
+                        init: Some(combined),
+                    },
+                    MirStmt::Assign {
+                        target: target_access.clone(),
+                        value: MirExpr {
+                            ty: target_access.ty.clone(),
+                            kind: MirExprKind::Var(tmp),
+                        },
+                    },
+                ]
+            }
+        }
+    }
+
+    fn lower_place(&mut self, e: &Expr) -> MirExpr {
+        match &e.kind {
+            ExprKind::Ident(sym) => {
+                if let Some(sv) = self.lookup_scope(*sym) {
+                    return self.access_expr(sv);
+                }
+                let ty = self.expr_ty_c(e);
+                MirExpr {
+                    ty,
+                    kind: MirExprKind::Var(format!("a_{}", sanitize(&self.name(*sym)))),
+                }
+            }
+            ExprKind::Member { base, name, .. } => {
+                let b = self.lower_place(base);
+                let ty = self.expr_ty_c(e);
+                MirExpr {
+                    ty,
+                    kind: MirExprKind::Member {
+                        base: Box::new(b),
+                        field: field_name(&self.name(*name)),
+                    },
+                }
+            }
+            ExprKind::Index { base, index } => {
+                let b = self.lower_value_expr(base);
+                let i = self.lower_value_expr(index);
+                MirExpr {
+                    ty: self.expr_ty_c(e),
+                    kind: MirExprKind::IndexChecked {
+                        base: Box::new(b),
+                        index: Box::new(i),
+                    },
+                }
+            }
+            _ => {
+                self.unsupported("assignment target is not a place", e.span);
+                self.lower_value_expr(e)
+            }
+        }
+    }
+
+    // ---------- tail-position lowering ----------
+
+    fn lower_tail(&mut self, e: &Expr, mode: TailMode) -> Vec<MirStmt> {
+        match &e.kind {
+            ExprKind::Match { scrutinee, arms } => self.lower_match_tail(e, scrutinee, arms, mode),
+            ExprKind::Try(inner) => self.lower_try_tail(e, inner, mode),
+            ExprKind::If {
+                cond,
+                then_block,
+                else_expr,
+            } => {
+                let cond_m = self.lower_value_expr(cond);
+                let then_stmts = self.lower_block_tail(then_block, mode.clone());
+                let else_stmts = match else_expr {
+                    Some(el) => {
+                        self.scopes.push(HashMap::new());
+                        let s = self.lower_tail(el, mode.clone());
+                        self.scopes.pop();
+                        s
+                    }
+                    None => Vec::new(),
+                };
+                vec![MirStmt::If {
+                    cond: cond_m,
+                    then_body: then_stmts,
+                    else_body: else_stmts,
+                }]
+            }
+            ExprKind::Block(b) => {
+                self.scopes.push(HashMap::new());
+                let mut out = self.lower_block_stmts(b);
+                if let Some(fe) = &b.final_expr {
+                    out.extend(self.lower_tail(fe, mode.clone()));
+                }
+                self.scopes.pop();
+                out
+            }
+            ExprKind::Region(b) | ExprKind::Unsafe(b) => {
+                self.scopes.push(HashMap::new());
+                let mut out = self.lower_block_stmts(b);
+                if let Some(fe) = &b.final_expr {
+                    out.extend(self.lower_tail(fe, mode.clone()));
+                }
+                self.scopes.pop();
+                out
+            }
+            ExprKind::While { cond, body } => {
+                let cond_m = self.lower_value_expr(cond);
+                let body_stmts = self.lower_block_tail(body, TailMode::Discard);
+                let mut out = vec![MirStmt::While {
+                    cond: cond_m,
+                    body: body_stmts,
+                }];
+                if matches!(mode, TailMode::Return) {
+                    out.push(MirStmt::Check {
+                        cond: MirExpr {
+                            ty: "bool".into(),
+                            kind: MirExprKind::BoolLit(false),
+                        },
+                        label: "while used as a value".into(),
+                    });
+                }
+                out
+            }
+            ExprKind::For {
+                pattern,
+                iter,
+                body,
+            } => self.lower_for_tail(pattern, iter, body, mode),
+            ExprKind::Lambda { .. } => {
+                let temp = self.fresh("v_closure_");
+                let mut out = self.lower_closure_to_var(e, &temp);
+                let ty = self.expr_ty_c(e);
+                let v = MirExpr {
+                    ty,
+                    kind: MirExprKind::Var(temp),
+                };
+                out.extend(self.emit_mode_value(v, mode));
+                out
+            }
+            _ => {
+                let v = self.lower_value_expr(e);
+                self.emit_mode_value(v, mode)
+            }
+        }
+    }
+
+    fn emit_mode_value(&mut self, v: MirExpr, mode: TailMode) -> Vec<MirStmt> {
+        match mode {
+            TailMode::Discard => {
+                if matches!(
+                    v.kind,
+                    MirExprKind::Var(_) | MirExprKind::IntLit(_) | MirExprKind::StrLit(_)
+                ) {
+                    Vec::new()
+                } else {
+                    vec![MirStmt::Expr(v)]
+                }
+            }
+            TailMode::AssignTo(name) => vec![MirStmt::Assign {
+                target: MirExpr {
+                    ty: v.ty.clone(),
+                    kind: MirExprKind::Var(name),
+                },
+                value: v,
+            }],
+            TailMode::Return => {
+                let check = self
+                    .fn_ctx
+                    .as_ref()
+                    .map(|c| c.check_ensures)
+                    .unwrap_or(false);
+                if check {
+                    let temp = self.fresh("t_result_");
+                    let ty = v.ty.clone();
+                    let mut out = vec![MirStmt::Let {
+                        name: temp.clone(),
+                        ty: ty.clone(),
+                        init: Some(v),
+                    }];
+                    out.extend(self.ensures_checks_for_result(&temp));
+                    out.push(MirStmt::Return(Some(MirExpr {
+                        ty,
+                        kind: MirExprKind::Var(temp),
+                    })));
+                    out
+                } else {
+                    vec![MirStmt::Return(Some(v))]
+                }
+            }
+        }
+    }
+
+    fn lower_block_tail(&mut self, block: &Block, mode: TailMode) -> Vec<MirStmt> {
+        self.scopes.push(HashMap::new());
+        let mut out = self.lower_block_stmts(block);
+        if let Some(fe) = &block.final_expr {
+            out.extend(self.lower_tail(fe, mode));
+        }
+        self.scopes.pop();
+        out
+    }
+
+    fn lower_for_tail(
+        &mut self,
+        pattern: &Pattern,
+        iter: &Expr,
+        body: &Block,
+        mode: TailMode,
+    ) -> Vec<MirStmt> {
+        let iter_ty = self
+            .expr_types
+            .get(&iter.id)
+            .cloned()
+            .unwrap_or(Type::Error);
+        let iter_mir = self.lower_value_expr(iter);
+        let temp = self.fresh("t_iter_");
+        let mut subst = self.subst_now();
+        let iter_ty_c = self.mt(&iter_ty, &mut subst);
+        let idx_name = self.fresh("v_idx_");
+        let mut out = vec![
+            MirStmt::Let {
+                name: temp.clone(),
+                ty: iter_ty_c.clone(),
+                init: Some(iter_mir),
+            },
+            MirStmt::Let {
+                name: idx_name.clone(),
+                ty: "uint64_t".into(),
+                init: Some(MirExpr {
+                    ty: "uint64_t".into(),
+                    kind: MirExprKind::IntLit("0".into()),
+                }),
+            },
+        ];
+        let len_expr = match &iter_ty {
+            Type::Array(_, Some(n)) => MirExpr {
+                ty: "uint64_t".into(),
+                kind: MirExprKind::IntLit(n.to_string()),
+            },
+            _ => MirExpr {
+                ty: "uint64_t".into(),
+                kind: MirExprKind::Member {
+                    base: Box::new(MirExpr {
+                        ty: iter_ty_c.clone(),
+                        kind: MirExprKind::Var(temp.clone()),
+                    }),
+                    field: "len".into(),
+                },
+            },
+        };
+        let cond = MirExpr {
+            ty: "bool".into(),
+            kind: MirExprKind::RawBinOp {
+                op: "<".into(),
+                left: Box::new(MirExpr {
+                    ty: "uint64_t".into(),
+                    kind: MirExprKind::Var(idx_name.clone()),
+                }),
+                right: Box::new(len_expr),
+            },
+        };
+        let elem_ty = match &iter_ty {
+            Type::Slice(e) | Type::Array(e, _) => (**e).clone(),
+            Type::Nominal(id, a) if self.def_name_is(*id, "Vec") && !a.is_empty() => a[0].clone(),
+            Type::Str => Type::Char,
+            _ => Type::Error,
+        };
+        self.scopes.push(HashMap::new());
+        // element access: string indexing goes through the runtime helper in
+        // value lowering, but here the temp is already materialised; use a
+        // direct IndexChecked for slices/arrays/vecs and the helper call for strings.
+        let elem_access = if matches!(iter_ty, Type::Str) {
+            MirExpr {
+                ty: "uint32_t".into(),
+                kind: MirExprKind::CallFn {
+                    name: "hapl_str_char_at".into(),
+                    args: vec![
+                        MirCallArg {
+                            inout: false,
+                            expr: MirExpr {
+                                ty: iter_ty_c.clone(),
+                                kind: MirExprKind::Var(temp.clone()),
+                            },
+                        },
+                        MirCallArg {
+                            inout: false,
+                            expr: MirExpr {
+                                ty: "uint64_t".into(),
+                                kind: MirExprKind::Var(idx_name.clone()),
+                            },
+                        },
+                    ],
+                },
+            }
+        } else {
+            let mut s2 = self.subst_now();
+            let et_c = self.mt(&elem_ty, &mut s2);
+            MirExpr {
+                ty: et_c,
+                kind: MirExprKind::IndexChecked {
+                    base: Box::new(MirExpr {
+                        ty: iter_ty_c.clone(),
+                        kind: MirExprKind::Var(temp.clone()),
+                    }),
+                    index: Box::new(MirExpr {
+                        ty: "uint64_t".into(),
+                        kind: MirExprKind::Var(idx_name.clone()),
+                    }),
+                },
+            }
+        };
+        let mut body_stmts: Vec<MirStmt> = Vec::new();
+        // bind pattern from a named temp holding the element would copy twice;
+        // bind directly from the access expr via a temp let for stability
+        let elem_temp = self.fresh("t_elem_");
+        let mut s3 = self.subst_now();
+        let elem_c = self.mt(&elem_ty, &mut s3);
+        let elem_c2 = elem_c.clone();
+        body_stmts.push(MirStmt::Let {
+            name: elem_temp.clone(),
+            ty: elem_c,
+            init: Some(elem_access),
+        });
+        let elem_var = MirExpr {
+            ty: elem_c2,
+            kind: MirExprKind::Var(elem_temp),
+        };
+        self.pattern_bind_stmts(&elem_var, pattern, &elem_ty, &mut body_stmts);
+        body_stmts.extend(self.lower_block_stmts(body));
+        self.scopes.pop();
+        body_stmts.push(MirStmt::Assign {
+            target: MirExpr {
+                ty: "uint64_t".into(),
+                kind: MirExprKind::Var(idx_name.clone()),
+            },
+            value: MirExpr {
+                ty: "uint64_t".into(),
+                kind: MirExprKind::CheckedBinOp {
+                    op: "+".into(),
+                    helper: "hapl_add_u64".into(),
+                    left: Box::new(MirExpr {
+                        ty: "uint64_t".into(),
+                        kind: MirExprKind::Var(idx_name),
+                    }),
+                    right: Box::new(MirExpr {
+                        ty: "uint64_t".into(),
+                        kind: MirExprKind::IntLit("1".into()),
+                    }),
+                },
+            },
+        });
+        out.push(MirStmt::While {
+            cond,
+            body: body_stmts,
+        });
+        if matches!(mode, TailMode::Return | TailMode::AssignTo(_)) {
+            out.push(MirStmt::Check {
+                cond: MirExpr {
+                    ty: "bool".into(),
+                    kind: MirExprKind::BoolLit(false),
+                },
+                label: "for used as a value".into(),
+            });
+        }
+        out
+    }
+
+    fn lower_match_tail(
+        &mut self,
+        expr: &Expr,
+        scrutinee: &Expr,
+        arms: &[MatchArm],
+        mode: TailMode,
+    ) -> Vec<MirStmt> {
+        let scrut_ty = self
+            .expr_types
+            .get(&scrutinee.id)
+            .cloned()
+            .unwrap_or(Type::Error);
+        let scrut_init = self.lower_value_expr(scrutinee);
+        let scrut_name = self.fresh("t_scrut_");
+        let mut subst = self.subst_now();
+        let scrut_ty_c = self.mt(&scrut_ty, &mut subst);
+        let mut out = vec![MirStmt::Let {
+            name: scrut_name.clone(),
+            ty: scrut_ty_c.clone(),
+            init: Some(scrut_init),
+        }];
+        let scrut_access = MirExpr {
+            ty: scrut_ty_c,
+            kind: MirExprKind::Var(scrut_name.clone()),
+        };
+
+        // Build if/else-if chain from the last arm backwards.
+        let mut else_stmts: Vec<MirStmt> = vec![MirStmt::Check {
+            cond: MirExpr {
+                ty: "bool".into(),
+                kind: MirExprKind::BoolLit(false),
+            },
+            label: "unreachable match fallthrough".into(),
+        }];
+        for arm in arms.iter().rev() {
+            self.scopes.push(HashMap::new());
+            let mut binds: Vec<MirStmt> = Vec::new();
+            self.pattern_bind_stmts(&scrut_access, &arm.pattern, &scrut_ty, &mut binds);
+            let conds = self.pattern_conds(&scrut_access, &arm.pattern, &scrut_ty);
+            let mut cond_m = flatten_conds(conds);
+            if let Some(g) = &arm.guard {
+                let gm = self.lower_value_expr(g);
+                cond_m = MirExpr {
+                    ty: "bool".into(),
+                    kind: MirExprKind::RawBinOp {
+                        op: "&&".into(),
+                        left: Box::new(cond_m),
+                        right: Box::new(gm),
+                    },
+                };
+            }
+            let mut body: Vec<MirStmt> = Vec::new();
+            body.extend(binds);
+            body.extend(self.lower_tail(&arm.expr, mode.clone()));
+            self.scopes.pop();
+            else_stmts = vec![MirStmt::If {
+                cond: cond_m,
+                then_body: body,
+                else_body: else_stmts,
+            }];
+        }
+        out.extend(else_stmts);
+        let _ = expr;
+        out
+    }
+
+    fn lower_try_tail(&mut self, expr: &Expr, inner: &Expr, mode: TailMode) -> Vec<MirStmt> {
+        let inner_ty = self
+            .expr_types
+            .get(&inner.id)
+            .cloned()
+            .unwrap_or(Type::Error);
+        let temp = self.fresh("t_try_");
+        let mut subst = self.subst_now();
+        let inner_ty_c = self.mt(&inner_ty, &mut subst);
+        let tv = self.lower_value_expr(inner);
+        let mut out = vec![MirStmt::Let {
+            name: temp.clone(),
+            ty: inner_ty_c.clone(),
+            init: Some(tv),
+        }];
+        let temp_expr = MirExpr {
+            ty: inner_ty_c.clone(),
+            kind: MirExprKind::Var(temp.clone()),
+        };
+        let (is_result, ok_ty, err_ty, result_id, optional_id) = match &inner_ty {
+            Type::Nominal(id, args) => {
+                let dname = self
+                    .defs
+                    .get(*id)
+                    .map(|d| self.name(d.name))
+                    .unwrap_or_default();
+                if dname == "Result" && args.len() == 2 {
+                    (
+                        true,
+                        Some(args[0].clone()),
+                        Some(args[1].clone()),
+                        *id,
+                        usize::MAX,
+                    )
+                } else if dname == "Optional" && args.len() == 1 {
+                    (false, Some(args[0].clone()), None, usize::MAX, *id)
+                } else {
+                    (false, None, None, usize::MAX, usize::MAX)
+                }
+            }
+            _ => (false, None, None, usize::MAX, usize::MAX),
+        };
+        let _ = (result_id, optional_id);
+        if is_result {
+            let ret_ty = self
+                .fn_ctx
+                .as_ref()
+                .map(|c| c.ret_ty.clone())
+                .unwrap_or(Type::Error);
+            let err_tag = self.variant_tag_of(&inner_ty, "Err");
+            let cond = MirExpr {
+                ty: "bool".into(),
+                kind: MirExprKind::RawBinOp {
+                    op: "==".into(),
+                    left: Box::new(MirExpr {
+                        ty: "uint32_t".into(),
+                        kind: MirExprKind::Member {
+                            base: Box::new(temp_expr.clone()),
+                            field: "tag".into(),
+                        },
+                    }),
+                    right: Box::new(MirExpr {
+                        ty: "uint32_t".into(),
+                        kind: MirExprKind::IntLit(err_tag.to_string()),
+                    }),
+                },
+            };
+            let payload = MirExpr {
+                ty: err_ty
+                    .as_ref()
+                    .map(|t| {
+                        let mut s = self.subst_now();
+                        self.mt(t, &mut s)
+                    })
+                    .unwrap_or_else(|| "int64_t".into()),
+                kind: MirExprKind::Member {
+                    base: Box::new(MirExpr {
+                        ty: inner_ty_c.clone(),
+                        kind: MirExprKind::Member {
+                            base: Box::new(temp_expr.clone()),
+                            field: "u".into(),
+                        },
+                    }),
+                    field: format!("f{err_tag}"),
+                },
+            };
+            let mut s2 = self.subst_now();
+            let ret_c = self.mt(&ret_ty, &mut s2);
+            let err_init = MirExpr {
+                ty: ret_c.clone(),
+                kind: MirExprKind::EnumInit {
+                    c_name: ret_c,
+                    tag: err_tag,
+                    payload: Some(Box::new(payload)),
+                },
+            };
+            let then_body = self.emit_mode_value(err_init, TailMode::Return);
+            out.push(MirStmt::If {
+                cond,
+                then_body,
+                else_body: Vec::new(),
+            });
+            let ok_tag = self.variant_tag_of(&inner_ty, "Ok");
+            let ok_access = MirExpr {
+                ty: ok_ty
+                    .as_ref()
+                    .map(|t| {
+                        let mut s = self.subst_now();
+                        self.mt(t, &mut s)
+                    })
+                    .unwrap_or_else(|| "int64_t".into()),
+                kind: MirExprKind::Member {
+                    base: Box::new(MirExpr {
+                        ty: inner_ty_c,
+                        kind: MirExprKind::Member {
+                            base: Box::new(temp_expr),
+                            field: "u".into(),
+                        },
+                    }),
+                    field: format!("f{ok_tag}"),
+                },
+            };
+            out.extend(self.emit_mode_value(ok_access, mode));
+            let _ = expr;
+            out
+        } else if ok_ty.is_some() {
+            // Optional
+            let none_tag = self.variant_tag_of(&inner_ty, "None");
+            let cond = MirExpr {
+                ty: "bool".into(),
+                kind: MirExprKind::RawBinOp {
+                    op: "==".into(),
+                    left: Box::new(MirExpr {
+                        ty: "uint32_t".into(),
+                        kind: MirExprKind::Member {
+                            base: Box::new(temp_expr.clone()),
+                            field: "tag".into(),
+                        },
+                    }),
+                    right: Box::new(MirExpr {
+                        ty: "uint32_t".into(),
+                        kind: MirExprKind::IntLit(none_tag.to_string()),
+                    }),
+                },
+            };
+            let ret_ty = self
+                .fn_ctx
+                .as_ref()
+                .map(|c| c.ret_ty.clone())
+                .unwrap_or(Type::Error);
+            let mut s2 = self.subst_now();
+            let ret_c = self.mt(&ret_ty, &mut s2);
+            let none_init = MirExpr {
+                ty: ret_c.clone(),
+                kind: MirExprKind::EnumInit {
+                    c_name: ret_c,
+                    tag: none_tag,
+                    payload: None,
+                },
+            };
+            let then_body = self.emit_mode_value(none_init, TailMode::Return);
+            out.push(MirStmt::If {
+                cond,
+                then_body,
+                else_body: Vec::new(),
+            });
+            let some_tag = self.variant_tag_of(&inner_ty, "Some");
+            let some_access = MirExpr {
+                ty: ok_ty
+                    .as_ref()
+                    .map(|t| {
+                        let mut s = self.subst_now();
+                        self.mt(t, &mut s)
+                    })
+                    .unwrap_or_else(|| "int64_t".into()),
+                kind: MirExprKind::Member {
+                    base: Box::new(MirExpr {
+                        ty: inner_ty_c,
+                        kind: MirExprKind::Member {
+                            base: Box::new(temp_expr),
+                            field: "u".into(),
+                        },
+                    }),
+                    field: format!("f{some_tag}"),
+                },
+            };
+            out.extend(self.emit_mode_value(some_access, mode));
+            out
+        } else {
+            self.unsupported(
+                "'?' requires Result or Optional at this position",
+                expr.span,
+            );
+            out
+        }
+    }
+
+    fn variant_tag_of(&self, ty: &Type, variant: &str) -> u32 {
+        if let Type::Nominal(id, _) = ty {
+            if let Some(def) = self.defs.get(*id) {
+                if let Some(vars) = def.enum_variants() {
+                    for (i, (n, _)) in vars.iter().enumerate() {
+                        if self.name(*n) == variant {
+                            return i as u32;
+                        }
+                    }
+                }
+            }
+        }
+        0
+    }
+
+    fn pattern_conds(&mut self, scrut: &MirExpr, pat: &Pattern, scrut_ty: &Type) -> Vec<MirExpr> {
+        match &pat.kind {
+            PatternKind::Wildcard | PatternKind::Binder(_) => vec![MirExpr {
+                ty: "bool".into(),
+                kind: MirExprKind::BoolLit(true),
+            }],
+            PatternKind::BoolLit(b) => vec![eq_expr(
+                scrut.clone(),
+                MirExpr {
+                    ty: "bool".into(),
+                    kind: MirExprKind::BoolLit(*b),
+                },
+            )],
+            PatternKind::IntLit(raw) => vec![eq_expr(
+                scrut.clone(),
+                MirExpr {
+                    ty: scrut.ty.clone(),
+                    kind: MirExprKind::IntLit(raw.clone()),
+                },
+            )],
+            PatternKind::FloatLit(raw) => vec![eq_expr(
+                scrut.clone(),
+                MirExpr {
+                    ty: scrut.ty.clone(),
+                    kind: MirExprKind::FloatLit(raw.clone()),
+                },
+            )],
+            PatternKind::StrLit(s) => vec![MirExpr {
+                ty: "bool".into(),
+                kind: MirExprKind::CallFn {
+                    name: "hapl_str_equal".into(),
+                    args: vec![
+                        MirCallArg {
+                            inout: false,
+                            expr: scrut.clone(),
+                        },
+                        MirCallArg {
+                            inout: false,
+                            expr: MirExpr {
+                                ty: "hapl_String".into(),
+                                kind: MirExprKind::StrLit(s.clone()),
+                            },
+                        },
+                    ],
+                },
+            }],
+            PatternKind::CharLit(raw) => vec![eq_expr(
+                scrut.clone(),
+                MirExpr {
+                    ty: "uint32_t".into(),
+                    kind: MirExprKind::CharLit(char_raw_value(raw)),
+                },
+            )],
+            PatternKind::Variant { name, args, .. } => {
+                let tag = self.variant_tag_of(scrut_ty, &self.name(*name));
+                let mut conds = vec![MirExpr {
+                    ty: "bool".into(),
+                    kind: MirExprKind::RawBinOp {
+                        op: "==".into(),
+                        left: Box::new(MirExpr {
+                            ty: "uint32_t".into(),
+                            kind: MirExprKind::Member {
+                                base: Box::new(scrut.clone()),
+                                field: "tag".into(),
+                            },
+                        }),
+                        right: Box::new(MirExpr {
+                            ty: "uint32_t".into(),
+                            kind: MirExprKind::IntLit(tag.to_string()),
+                        }),
+                    },
+                }];
+                let payloads = self.payload_accesses(scrut, scrut_ty, pat);
+                for (i, a) in args.iter().enumerate() {
+                    if let Some((acc, aty)) = payloads.get(i) {
+                        conds.extend(self.pattern_conds(acc, a, aty));
+                    }
+                }
+                conds
+            }
+            PatternKind::StructVariant { name, fields, .. } => {
+                let tag = self.variant_tag_of(scrut_ty, &self.name(*name));
+                let mut conds = vec![MirExpr {
+                    ty: "bool".into(),
+                    kind: MirExprKind::RawBinOp {
+                        op: "==".into(),
+                        left: Box::new(MirExpr {
+                            ty: "uint32_t".into(),
+                            kind: MirExprKind::Member {
+                                base: Box::new(scrut.clone()),
+                                field: "tag".into(),
+                            },
+                        }),
+                        right: Box::new(MirExpr {
+                            ty: "uint32_t".into(),
+                            kind: MirExprKind::IntLit(tag.to_string()),
+                        }),
+                    },
+                }];
+                let (def_id, def_args) = match scrut_ty {
+                    Type::Nominal(id, a) => (*id, a.clone()),
+                    _ => (usize::MAX, Vec::new()),
+                };
+                let subst_map = self.def_subst_map(def_id, &def_args);
+                for (fname, _, fpat) in fields {
+                    let (ftype, access) =
+                        self.struct_variant_field_access(scrut, *fname, def_id, &subst_map, *name);
+                    conds.extend(self.pattern_conds(&access, fpat, &ftype));
+                }
+                conds
+            }
+            PatternKind::Tuple(ps) => {
+                let mut conds = Vec::new();
+                let elems = match scrut_ty {
+                    Type::Tuple(ts) => ts.clone(),
+                    _ => vec![Type::Error; ps.len()],
+                };
+                for (i, p) in ps.iter().enumerate() {
+                    let et = elems.get(i).cloned().unwrap_or(Type::Error);
+                    let mut subst = self.subst_now();
+                    let et_c = self.mt(&et, &mut subst);
+                    let acc = MirExpr {
+                        ty: et_c,
+                        kind: MirExprKind::Member {
+                            base: Box::new(scrut.clone()),
+                            field: format!("f{i}"),
+                        },
+                    };
+                    conds.extend(self.pattern_conds(&acc, p, &et));
+                }
+                conds
+            }
+            PatternKind::Array(ps) => {
+                let elem = match scrut_ty {
+                    Type::Slice(e) | Type::Array(e, _) => (**e).clone(),
+                    _ => Type::Error,
+                };
+                let mut conds = Vec::new();
+                for (i, p) in ps.iter().enumerate() {
+                    let mut subst = self.subst_now();
+                    let et_c = self.mt(&elem, &mut subst);
+                    let acc = MirExpr {
+                        ty: et_c,
+                        kind: MirExprKind::IndexChecked {
+                            base: Box::new(scrut.clone()),
+                            index: Box::new(MirExpr {
+                                ty: "uint64_t".into(),
+                                kind: MirExprKind::IntLit(i.to_string()),
+                            }),
+                        },
+                    };
+                    conds.extend(self.pattern_conds(&acc, p, &elem));
+                }
+                conds
+            }
+            PatternKind::Or(alts) => {
+                let mut result: Option<MirExpr> = None;
+                for alt in alts {
+                    let cs = self.pattern_conds(scrut, alt, scrut_ty);
+                    let flat = flatten_conds(cs);
+                    result = Some(match result {
+                        None => flat,
+                        Some(prev) => MirExpr {
+                            ty: "bool".into(),
+                            kind: MirExprKind::RawBinOp {
+                                op: "||".into(),
+                                left: Box::new(prev),
+                                right: Box::new(flat),
+                            },
+                        },
+                    });
+                }
+                vec![result.unwrap_or(MirExpr {
+                    ty: "bool".into(),
+                    kind: MirExprKind::BoolLit(false),
+                })]
+            }
+            PatternKind::Range { lo, hi, inclusive } => {
+                let lo_c = pattern_lit_expr(lo, scrut);
+                let hi_c = pattern_lit_expr(hi, scrut);
+                let ge = MirExpr {
+                    ty: "bool".into(),
+                    kind: MirExprKind::RawBinOp {
+                        op: ">=".into(),
+                        left: Box::new(scrut.clone()),
+                        right: Box::new(lo_c),
+                    },
+                };
+                let hi_op = if *inclusive { "<=" } else { "<" };
+                let le = MirExpr {
+                    ty: "bool".into(),
+                    kind: MirExprKind::RawBinOp {
+                        op: hi_op.into(),
+                        left: Box::new(scrut.clone()),
+                        right: Box::new(hi_c),
+                    },
+                };
+                vec![ge, le]
+            }
+        }
+    }
+
+    fn struct_variant_field_access(
+        &mut self,
+        scrut: &MirExpr,
+        fname: Symbol,
+        def_id: usize,
+        subst_map: &HashMap<Symbol, Type>,
+        vname: Symbol,
+    ) -> (Type, MirExpr) {
+        let fname_s = self.name(fname);
+        let mut subst = subst_map.clone();
+        for (k, v) in self.subst_now() {
+            subst.entry(k).or_insert(v);
+        }
+        let mut fty = Type::Error;
+        if let Some(def) = self.defs.get(def_id) {
+            if let Some(vars) = def.enum_variants() {
+                for (n, payload) in vars {
+                    if *n == vname {
+                        if let Payload::Struct(fs) = payload {
+                            for (fn_, ft) in fs {
+                                if *fn_ == fname {
+                                    fty = ft.substitute_params(subst_map);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut s2 = subst.clone();
+        let fc = self.mt(&fty, &mut s2);
+        let enum_c = scrut.ty.clone();
+        let payload_struct_c = format!("{enum_c}__{}", sanitize(&self.name(vname)));
+        let tag = self.variant_tag_of(&Type::Nominal(def_id, Vec::new()), &self.name(vname));
+        let tagged = MirExpr {
+            ty: payload_struct_c.clone(),
+            kind: MirExprKind::Member {
+                base: Box::new(MirExpr {
+                    ty: enum_c,
+                    kind: MirExprKind::Member {
+                        base: Box::new(scrut.clone()),
+                        field: "u".into(),
+                    },
+                }),
+                field: format!("f{tag}"),
+            },
+        };
+        let mut access = MirExpr {
+            ty: fc.clone(),
+            kind: MirExprKind::Member {
+                base: Box::new(tagged),
+                field: field_name(fname_s.as_str()),
+            },
+        };
+        if contains_nominal(&fty, def_id) {
+            access = MirExpr {
+                ty: fc,
+                kind: MirExprKind::Deref {
+                    expr: Box::new(access),
+                },
+            };
+        }
+        (fty, access)
+    }
+
+    // ---------- value expressions ----------
+
+    fn lower_value_expr(&mut self, e: &Expr) -> MirExpr {
+        let ty_c = self.expr_ty_c(e);
+        match &e.kind {
+            ExprKind::IntLit(raw) => MirExpr {
+                ty: ty_c,
+                kind: MirExprKind::IntLit(raw.clone()),
+            },
+            ExprKind::FloatLit(raw) => MirExpr {
+                ty: ty_c,
+                kind: MirExprKind::FloatLit(raw.clone()),
+            },
+            ExprKind::StrLit(s) => MirExpr {
+                ty: "hapl_String".into(),
+                kind: MirExprKind::StrLit(s.clone()),
+            },
+            ExprKind::CharLit(raw) => MirExpr {
+                ty: "uint32_t".into(),
+                kind: MirExprKind::CharLit(char_raw_value(raw)),
+            },
+            ExprKind::BoolLit(b) => MirExpr {
+                ty: "bool".into(),
+                kind: MirExprKind::BoolLit(*b),
+            },
+            ExprKind::Ident(sym) => self.lower_ident_value(e, *sym),
+            ExprKind::Interp(parts) => {
+                let mut mir_parts = Vec::new();
+                for p in parts {
+                    match &p.kind {
+                        StrPartKind::Text(t) => mir_parts.push(MirExpr {
+                            ty: "hapl_String".into(),
+                            kind: MirExprKind::StrLit(t.clone()),
+                        }),
+                        StrPartKind::Expr(inner) => {
+                            let v = self.lower_value_expr(inner);
+                            let ht = self
+                                .expr_types
+                                .get(&inner.id)
+                                .cloned()
+                                .unwrap_or(Type::Error);
+                            mir_parts.push(self.stringify_expr(v, &ht));
+                        }
+                    }
+                }
+                MirExpr {
+                    ty: "hapl_String".into(),
+                    kind: MirExprKind::StringConcat { parts: mir_parts },
+                }
+            }
+            ExprKind::Tuple(elems) => {
+                let fields = elems
+                    .iter()
+                    .enumerate()
+                    .map(|(i, el)| (format!("f{i}"), self.lower_value_expr(el)))
+                    .collect();
+                MirExpr {
+                    ty: ty_c.clone(),
+                    kind: MirExprKind::StructInit {
+                        c_name: ty_c,
+                        fields,
+                    },
+                }
+            }
+            ExprKind::Array(elems) => {
+                let vals: Vec<MirExpr> = elems.iter().map(|el| self.lower_value_expr(el)).collect();
+                MirExpr {
+                    ty: ty_c.clone(),
+                    kind: MirExprKind::ArrayInit {
+                        c_name: ty_c,
+                        elems: vals,
+                    },
+                }
+            }
+            ExprKind::Call { callee, args } => self.lower_call(e, callee, args),
+            ExprKind::Index { base, index } => {
+                // String indexing is byte-indexed scalar access (runtime helper)
+                let bt = self
+                    .expr_types
+                    .get(&base.id)
+                    .cloned()
+                    .unwrap_or(Type::Error);
+                if matches!(bt, Type::Str) {
+                    let b = self.lower_value_expr(base);
+                    let i = self.lower_value_expr(index);
+                    return MirExpr {
+                        ty: "uint32_t".into(),
+                        kind: MirExprKind::CallFn {
+                            name: "hapl_str_char_at".into(),
+                            args: vec![
+                                MirCallArg {
+                                    inout: false,
+                                    expr: b,
+                                },
+                                MirCallArg {
+                                    inout: false,
+                                    expr: MirExpr {
+                                        ty: "uint64_t".into(),
+                                        kind: MirExprKind::Cast {
+                                            expr: Box::new(i),
+                                            to: "uint64_t".into(),
+                                        },
+                                    },
+                                },
+                            ],
+                        },
+                    };
+                }
+                let b = self.lower_value_expr(base);
+                let i = self.lower_value_expr(index);
+                MirExpr {
+                    ty: ty_c,
+                    kind: MirExprKind::IndexChecked {
+                        base: Box::new(b),
+                        index: Box::new(i),
+                    },
+                }
+            }
+            ExprKind::Member {
+                base,
+                name,
+                name_span,
+            } => self.lower_member_value(e, base, *name, *name_span),
+            ExprKind::With { base, fields } => {
+                let bt = self
+                    .expr_types
+                    .get(&base.id)
+                    .cloned()
+                    .unwrap_or(Type::Error);
+                let mut subst = self.subst_now();
+                let ty_c2 = self.mt(&bt, &mut subst);
+                let base_m = self.lower_value_expr(base);
+                let def_fields = self.struct_fields_of(&bt);
+                let mut inits = Vec::new();
+                for (fname, fty) in &def_fields {
+                    let fname_s = self.name(*fname);
+                    let found = fields.iter().find(|f| f.name == *fname);
+                    let v = match found {
+                        Some(f) => self.lower_value_expr(&f.value),
+                        None => {
+                            let mut s2 = self.subst_now();
+                            let fc = self.mt(fty, &mut s2);
+                            MirExpr {
+                                ty: fc,
+                                kind: MirExprKind::Member {
+                                    base: Box::new(base_m.clone()),
+                                    field: field_name(fname_s.as_str()),
+                                },
+                            }
+                        }
+                    };
+                    inits.push((field_name(fname_s.as_str()), v));
+                }
+                MirExpr {
+                    ty: ty_c2.clone(),
+                    kind: MirExprKind::StructInit {
+                        c_name: ty_c2,
+                        fields: inits,
+                    },
+                }
+            }
+            ExprKind::Construct {
+                type_name, fields, ..
+            } => {
+                let bt = self.expr_types.get(&e.id).cloned().unwrap_or(Type::Error);
+                let mut subst = self.subst_now();
+                let ty_c2 = self.mt(&bt, &mut subst);
+                let def_fields = self.struct_fields_of(&bt);
+                let mut inits = Vec::new();
+                for (fname, _) in &def_fields {
+                    let fname_s = self.name(*fname);
+                    let found = fields.iter().find(|f| f.name == *fname);
+                    let v = match found {
+                        Some(f) => self.lower_value_expr(&f.value),
+                        None => MirExpr {
+                            ty: "int64_t".into(),
+                            kind: MirExprKind::ZeroInit,
+                        },
+                    };
+                    inits.push((field_name(fname_s.as_str()), v));
+                }
+                let _ = type_name;
+                MirExpr {
+                    ty: ty_c2.clone(),
+                    kind: MirExprKind::StructInit {
+                        c_name: ty_c2,
+                        fields: inits,
+                    },
+                }
+            }
+            ExprKind::Unop { op, expr } => {
+                let v = self.lower_value_expr(expr);
+                match op {
+                    UnOp::Not => MirExpr {
+                        ty: "bool".into(),
+                        kind: MirExprKind::UnaryOp {
+                            op: "!".into(),
+                            expr: Box::new(v),
+                        },
+                    },
+                    UnOp::Neg => {
+                        let vt = self
+                            .expr_types
+                            .get(&expr.id)
+                            .cloned()
+                            .unwrap_or(Type::Error);
+                        let mut subst = self.subst_now();
+                        let vc = self.mt(&vt, &mut subst);
+                        match vc.as_str() {
+                            "float" | "double" => MirExpr {
+                                ty: vc,
+                                kind: MirExprKind::UnaryOp {
+                                    op: "-".into(),
+                                    expr: Box::new(v),
+                                },
+                            },
+                            _ => {
+                                let helper = format!("hapl_neg_{}", int_suffix(&vc));
+                                let zero = MirExpr {
+                                    ty: vc.clone(),
+                                    kind: MirExprKind::IntLit("0".into()),
+                                };
+                                MirExpr {
+                                    ty: vc.clone(),
+                                    kind: MirExprKind::CallFn {
+                                        name: helper,
+                                        args: vec![
+                                            MirCallArg {
+                                                inout: false,
+                                                expr: zero,
+                                            },
+                                            MirCallArg {
+                                                inout: false,
+                                                expr: v,
+                                            },
+                                        ],
+                                    },
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            ExprKind::BinOp { op, left, right } => {
+                let l = self.lower_value_expr(left);
+                let r = self.lower_value_expr(right);
+                self.binop_expr(*op, l, r, e, left, right)
+            }
+            ExprKind::Comptime(inner) => self.lower_value_expr(inner),
+            ExprKind::Try(_)
+            | ExprKind::Match { .. }
+            | ExprKind::If { .. }
+            | ExprKind::Block(_)
+            | ExprKind::Region(_)
+            | ExprKind::Unsafe(_)
+            | ExprKind::Lambda { .. }
+            | ExprKind::While { .. }
+            | ExprKind::For { .. } => {
+                self.unsupported("this expression form is only supported in statement/tail position in the v1 backend", e.span);
+                MirExpr {
+                    ty: ty_c,
+                    kind: MirExprKind::ZeroInit,
+                }
+            }
+            ExprKind::Assign { .. } => {
+                self.unsupported(
+                    "assignment as a value is not supported by the v1 backend",
+                    e.span,
+                );
+                MirExpr {
+                    ty: ty_c,
+                    kind: MirExprKind::ZeroInit,
+                }
+            }
+        }
+    }
+
+    fn struct_fields_of(&self, ty: &Type) -> Vec<(Symbol, Type)> {
+        let Type::Nominal(id, args) = ty else {
+            return Vec::new();
+        };
+        let Some(def) = self.defs.get(*id) else {
+            return Vec::new();
+        };
+        let subst = self.def_subst_map(*id, args);
+        match &def.kind {
+            NominalKind::Struct { fields } => fields
+                .iter()
+                .map(|(n, t)| (*n, t.substitute_params(&subst)))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn lower_ident_value(&mut self, e: &Expr, sym: Symbol) -> MirExpr {
+        if let Some(sv) = self.lookup_scope(sym) {
+            return self.access_expr(sv);
+        }
+        let ty_c = self.expr_ty_c(e);
+        // globals
+        if self.values.contains_key(&sym) {
+            let cname = format!("hapl__{}", sanitize(&self.name(sym)));
+            let is_fn = matches!(self.values.get(&sym).map(|v| &v.ty), Some(Type::Fn(_, _)));
+            if is_fn {
+                // function as value → closure init with NULL env (generic handled at call sites;
+                // a bare generic fn value instantiation is unsupported in v1)
+                let gps: Vec<(Symbol, Option<Symbol>)> = self
+                    .generic_fns
+                    .get(&sym)
+                    .map(|v| v.0.clone())
+                    .unwrap_or_default();
+                if gps.is_empty() {
+                    let fn_c = format!("hapl__{}", sanitize(&self.name(sym)));
+                    // closure typedef from fn sig
+                    let (ps, ret) = self.fn_sigs.get(&fn_c).cloned().unwrap_or_default();
+                    let mut all = vec!["void*".to_string()];
+                    all.extend(ps.iter().cloned());
+                    let key = format!("fn({})->{}", all.join(","), ret);
+                    let closure_ty = format!("hapl__fn_{}", stable_hash(&key));
+                    if !self.typedefs.contains_key(&closure_ty) {
+                        self.typedefs.insert(
+                            closure_ty.clone(),
+                            MirTypeKind::Closure { params: all, ret },
+                        );
+                    }
+                    return MirExpr {
+                        ty: closure_ty.clone(),
+                        kind: MirExprKind::ClosureInit {
+                            fn_name: fn_c,
+                            closure_ty,
+                            env: None,
+                        },
+                    };
+                }
+                self.unsupported(
+                    "generic function used as a value is not supported in the v1 backend",
+                    e.span,
+                );
+                return MirExpr {
+                    ty: ty_c,
+                    kind: MirExprKind::ZeroInit,
+                };
+            }
+            return MirExpr {
+                ty: ty_c,
+                kind: MirExprKind::Var(cname),
+            };
+        }
+        // unit variant constructors
+        if let Some((def_id, vname, _payload)) = self.find_variant(sym) {
+            let tag = self.variant_tag_of(&Type::Nominal(def_id, Vec::new()), &self.name(vname));
+            let ty_t = self.expr_types.get(&e.id).cloned().unwrap_or(Type::Error);
+            let mut subst = self.subst_now();
+            let ty_c2 = self.mt(&ty_t, &mut subst);
+            return MirExpr {
+                ty: ty_c2.clone(),
+                kind: MirExprKind::EnumInit {
+                    c_name: ty_c2,
+                    tag,
+                    payload: None,
+                },
+            };
+        }
+        // `result` pseudo-variable in ensures clauses
+        if self.name(sym) == "result" {
+            if let Some(ctx) = &self.fn_ctx {
+                if let Some(rv) = &ctx.result_var {
+                    return MirExpr {
+                        ty: ctx.ret_c.clone(),
+                        kind: MirExprKind::Var(rv.clone()),
+                    };
+                }
+            }
+        }
+        self.unsupported(
+            format!(
+                "name '{}' cannot be lowered (not a local, global, or function)",
+                self.name(sym)
+            ),
+            e.span,
+        );
+        MirExpr {
+            ty: ty_c,
+            kind: MirExprKind::ZeroInit,
+        }
+    }
+
+    fn find_variant(&self, sym: Symbol) -> Option<(usize, Symbol, Payload)> {
+        for (id, def) in self.defs.iter().enumerate() {
+            if let Some(vars) = def.enum_variants() {
+                for (n, p) in vars {
+                    if *n == sym {
+                        return Some((id, *n, p.clone()));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn lower_member_value(
+        &mut self,
+        e: &Expr,
+        base: &Expr,
+        name: Symbol,
+        name_span: Span,
+    ) -> MirExpr {
+        let mname = self.name(name);
+        let ty_c = self.expr_ty_c(e);
+        // Type.Variant unit values
+        if let ExprKind::Ident(tsym) = &base.kind {
+            if self.lookup_scope(*tsym).is_none() {
+                if let Some(def_id) = self.defs.iter().position(|d| d.name == *tsym) {
+                    if let Some(vars) = self
+                        .defs
+                        .get(def_id)
+                        .and_then(|d| d.enum_variants().cloned())
+                    {
+                        for (vn, payload) in &vars {
+                            if self.name(*vn) == mname && matches!(payload, Payload::Unit) {
+                                let tag =
+                                    self.variant_tag_of(&Type::Nominal(def_id, Vec::new()), &mname);
+                                return MirExpr {
+                                    ty: ty_c.clone(),
+                                    kind: MirExprKind::EnumInit {
+                                        c_name: ty_c,
+                                        tag,
+                                        payload: None,
+                                    },
+                                };
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // old.<field> snapshots
+        if let ExprKind::Ident(bsym) = &base.kind {
+            if self.name(*bsym) == "old" {
+                if let Some(ctx) = &self.fn_ctx {
+                    if let Some(snap) = ctx.old_map.get(&mname) {
+                        return MirExpr {
+                            ty: ty_c,
+                            kind: MirExprKind::Var(snap.clone()),
+                        };
+                    }
+                }
+            }
+        }
+        let bt = self
+            .expr_types
+            .get(&base.id)
+            .cloned()
+            .unwrap_or(Type::Error);
+        let b = self.lower_value_expr(base);
+        if mname == "length" {
+            return MirExpr {
+                ty: "uint64_t".into(),
+                kind: MirExprKind::Cast {
+                    expr: Box::new(MirExpr {
+                        ty: "uint64_t".into(),
+                        kind: MirExprKind::Member {
+                            base: Box::new(b),
+                            field: "len".into(),
+                        },
+                    }),
+                    to: "uint64_t".into(),
+                },
+            };
+        }
+        if mname == "raw" {
+            return MirExpr {
+                ty: ty_c,
+                kind: MirExprKind::Member {
+                    base: Box::new(b),
+                    field: "v".into(),
+                },
+            };
+        }
+        let _ = name_span;
+        let member = MirExpr {
+            ty: ty_c.clone(),
+            kind: MirExprKind::Member {
+                base: Box::new(b),
+                field: field_name(&mname),
+            },
+        };
+        if let Type::Nominal(def_id, _) = &bt {
+            let result_ty = self.expr_types.get(&e.id).cloned().unwrap_or(Type::Error);
+            if contains_nominal(&result_ty, *def_id)
+                && matches!(result_ty, Type::Nominal(r, _) if r == *def_id)
+            {
+                return MirExpr {
+                    ty: ty_c,
+                    kind: MirExprKind::Deref {
+                        expr: Box::new(member),
+                    },
+                };
+            }
+        }
+        member
+    }
+
+    fn stringify_expr(&mut self, v: MirExpr, hapl_ty: &Type) -> MirExpr {
+        let (helper, cast_to): (&'static str, Option<&'static str>) = match hapl_ty {
+            Type::Str => return v,
+            Type::Int(k) => {
+                if k.is_signed() {
+                    (
+                        "hapl_to_string_i64",
+                        if v.ty == "int64_t" {
+                            None
+                        } else {
+                            Some("int64_t")
+                        },
+                    )
+                } else {
+                    (
+                        "hapl_to_string_u64",
+                        if v.ty == "uint64_t" {
+                            None
+                        } else {
+                            Some("uint64_t")
+                        },
+                    )
+                }
+            }
+            Type::Float(FloatKind::F32) => ("hapl_to_string_f32", None),
+            Type::Float(FloatKind::F64) => ("hapl_to_string_f64", None),
+            Type::Bool => ("hapl_to_string_bool", None),
+            Type::Char => ("hapl_to_string_char", None),
+            _ => {
+                self.unsupported(
+                    format!(
+                        "to_string on type {} is not supported by the v1 backend",
+                        self.type_desc(hapl_ty)
+                    ),
+                    Span {
+                        file: crate::span::FileId(0),
+                        start: 0,
+                        end: 0,
+                    },
+                );
+                ("hapl_to_string_i64", Some("int64_t"))
+            }
+        };
+        let inner = match cast_to {
+            Some(to) => MirExpr {
+                ty: to.to_string(),
+                kind: MirExprKind::Cast {
+                    expr: Box::new(v),
+                    to: to.to_string(),
+                },
+            },
+            None => v,
+        };
+        MirExpr {
+            ty: "hapl_String".into(),
+            kind: MirExprKind::ToString {
+                helper: helper.to_string(),
+                expr: Box::new(inner),
+            },
+        }
+    }
+
+    fn binop_expr(
+        &mut self,
+        op: BinOp,
+        l: MirExpr,
+        r: MirExpr,
+        e: &Expr,
+        left: &Expr,
+        _right: &Expr,
+    ) -> MirExpr {
+        let lt = self
+            .expr_types
+            .get(&left.id)
+            .cloned()
+            .unwrap_or(Type::Error);
+        let mut subst = self.subst_now();
+        let lt_c = self.mt(&lt, &mut subst);
+        let ty_c = self.expr_ty_c(e);
+        match op {
+            BinOp::And => MirExpr {
+                ty: "bool".into(),
+                kind: MirExprKind::RawBinOp {
+                    op: "&&".into(),
+                    left: Box::new(l),
+                    right: Box::new(r),
+                },
+            },
+            BinOp::Or => MirExpr {
+                ty: "bool".into(),
+                kind: MirExprKind::RawBinOp {
+                    op: "||".into(),
+                    left: Box::new(l),
+                    right: Box::new(r),
+                },
+            },
+            BinOp::Eq | BinOp::NotEq => {
+                let base = if lt_c == "hapl_String" {
+                    MirExpr {
+                        ty: "bool".into(),
+                        kind: MirExprKind::CallFn {
+                            name: "hapl_str_equal".into(),
+                            args: vec![
+                                MirCallArg {
+                                    inout: false,
+                                    expr: l,
+                                },
+                                MirCallArg {
+                                    inout: false,
+                                    expr: r,
+                                },
+                            ],
+                        },
+                    }
+                } else {
+                    MirExpr {
+                        ty: "bool".into(),
+                        kind: MirExprKind::RawBinOp {
+                            op: if op == BinOp::Eq {
+                                "==".into()
+                            } else {
+                                "!=".into()
+                            },
+                            left: Box::new(l),
+                            right: Box::new(r),
+                        },
+                    }
+                };
+                if op == BinOp::NotEq && lt_c != "hapl_String" {
+                    base
+                } else if op == BinOp::NotEq {
+                    MirExpr {
+                        ty: "bool".into(),
+                        kind: MirExprKind::UnaryOp {
+                            op: "!".into(),
+                            expr: Box::new(base),
+                        },
+                    }
+                } else {
+                    base
+                }
+            }
+            BinOp::Lt | BinOp::LtEq | BinOp::Gt | BinOp::GtEq => {
+                // nominal comparison via operator table (custom or generated)
+                if let Type::Nominal(def_id, def_args) = &lt {
+                    let op_s = binop_str(op);
+                    if let Some(m) = self.op_call_expr(
+                        *def_id,
+                        op_s,
+                        &[l.clone(), r.clone()],
+                        def_args,
+                        lt.clone(),
+                    ) {
+                        return m;
+                    }
+                    // generated comparison on repr
+                    let (lraw, rraw) = (self.raw_of(l, &lt), self.raw_of(r, &lt));
+                    return MirExpr {
+                        ty: "bool".into(),
+                        kind: MirExprKind::RawBinOp {
+                            op: op_s.into(),
+                            left: Box::new(lraw),
+                            right: Box::new(rraw),
+                        },
+                    };
+                }
+                MirExpr {
+                    ty: "bool".into(),
+                    kind: MirExprKind::RawBinOp {
+                        op: binop_str(op).into(),
+                        left: Box::new(l),
+                        right: Box::new(r),
+                    },
+                }
+            }
+            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => {
+                if lt_c == "hapl_String" && op == BinOp::Add {
+                    return MirExpr {
+                        ty: "hapl_String".into(),
+                        kind: MirExprKind::StringConcat { parts: vec![l, r] },
+                    };
+                }
+                if let Type::Nominal(def_id, def_args) = &lt {
+                    let op_s = binop_str(op);
+                    if let Some(m) = self.op_call_expr(
+                        *def_id,
+                        op_s,
+                        &[l.clone(), r.clone()],
+                        def_args,
+                        lt.clone(),
+                    ) {
+                        return m;
+                    }
+                    let (lraw, rraw) = (self.raw_of(l, &lt), self.raw_of(r, &lt));
+                    let checked = self.checked_binop_expr(op, lraw, rraw, e.span);
+                    let mut s2 = self.subst_now();
+                    let ty_c2 = self.mt(&lt, &mut s2);
+                    return MirExpr {
+                        ty: ty_c2.clone(),
+                        kind: MirExprKind::OpaqueInit {
+                            c_name: ty_c2,
+                            value: Box::new(checked),
+                        },
+                    };
+                }
+                self.checked_binop_expr(op, l, r, e.span)
+            }
+            BinOp::Pipe => {
+                self.unsupported(
+                    "pipe operator reached MLIR (HLIR desugaring missed a pipe)",
+                    e.span,
+                );
+                MirExpr {
+                    ty: ty_c,
+                    kind: MirExprKind::ZeroInit,
+                }
+            }
+        }
+    }
+
+    fn raw_of(&mut self, v: MirExpr, ty: &Type) -> MirExpr {
+        let mut subst = self.subst_now();
+        let repr_c = match ty {
+            Type::Nominal(id, args) => {
+                let def = &self.defs[*id];
+                let map = self.def_subst_map(*id, args);
+                match &def.kind {
+                    NominalKind::Opaque { repr, .. } => {
+                        let r = repr.substitute_params(&map);
+                        self.mt(&r, &mut subst)
+                    }
+                    _ => v.ty.clone(),
+                }
+            }
+            _ => v.ty.clone(),
+        };
+        MirExpr {
+            ty: repr_c,
+            kind: MirExprKind::Member {
+                base: Box::new(v),
+                field: "v".into(),
+            },
+        }
+    }
+
+    fn op_call_expr(
+        &mut self,
+        def_id: usize,
+        op: &str,
+        args_mir: &[MirExpr],
+        def_args: &[Type],
+        left_ty: Type,
+    ) -> Option<MirExpr> {
+        // custom impl?
+        if let Some(cname) = self.op_impl_fns.get(&(def_id, op)).cloned() {
+            let mut subst = self.subst_now();
+            let ty_c = self.mt(&left_ty, &mut subst);
+            return Some(MirExpr {
+                ty: ty_c,
+                kind: MirExprKind::CallFn {
+                    name: cname,
+                    args: args_mir
+                        .iter()
+                        .cloned()
+                        .map(|a| MirCallArg {
+                            inout: false,
+                            expr: a,
+                        })
+                        .collect(),
+                },
+            });
+        }
+        let def = self.defs.get(def_id)?;
+        let NominalKind::Opaque { operators, .. } = &def.kind else {
+            return None;
+        };
+        let subst_map = self.def_subst_map(def_id, def_args);
+        for osig in operators {
+            if osig.op == op && !osig.has_custom_impl {
+                // generated: caller handles via raw_of + wrap (return None here
+                // only when comparison semantics need the table entry to exist;
+                // signal existence by returning generated marker via None is
+                // ambiguous, so handle generated ops in caller instead)
+                let _ = subst_map;
+                return None;
+            }
+        }
+        let _ = def_args;
+        None
+    }
+
+    fn checked_binop_expr(&mut self, op: BinOp, l: MirExpr, r: MirExpr, span: Span) -> MirExpr {
+        let op_s = binop_str(op);
+        let ty = l.ty.clone();
+        match ty.as_str() {
+            "float" | "double" => MirExpr {
+                ty: ty.clone(),
+                kind: MirExprKind::RawBinOp {
+                    op: op_s.into(),
+                    left: Box::new(l),
+                    right: Box::new(r),
+                },
+            },
+            _ => {
+                let suffix = int_suffix(&ty);
+                let helper = format!("hapl_{}_{}", arith_name(op), suffix);
+                let ty2 = ty.clone();
+                let _ = span;
+                MirExpr {
+                    ty: ty2,
+                    kind: MirExprKind::CheckedBinOp {
+                        op: op_s.into(),
+                        helper,
+                        left: Box::new(l),
+                        right: Box::new(r),
+                    },
+                }
+            }
+        }
+    }
+
+    fn lower_call(&mut self, e: &Expr, callee: &Expr, args: &[CallArg]) -> MirExpr {
+        let ty_c = self.expr_ty_c(e);
+        // Type.make(x)
+        if let ExprKind::Member { base, name, .. } = &callee.kind {
+            if self.name(*name) == "make" {
+                if let ExprKind::Ident(tsym) = &base.kind {
+                    if let Some(def_id) = self.defs.iter().position(|d| d.name == *tsym) {
+                        let has_contracts = matches!(
+                            self.defs.get(def_id).map(|d| &d.kind),
+                            Some(NominalKind::Opaque {
+                                has_contracts: true,
+                                ..
+                            })
+                        );
+                        if let Some(a0) = args.first() {
+                            // invariant check wrapper when Unknown
+                            let arg_mir = self.lower_value_expr(&a0.expr);
+                            let opaque_ty_t =
+                                match &self.expr_types.get(&e.id).cloned().unwrap_or(Type::Error) {
+                                    Type::Nominal(_, a)
+                                        if self.defs.get(def_id).map(|d| self.name(d.name))
+                                            == Some("Result".into()) =>
+                                    {
+                                        a.first().cloned().unwrap_or(Type::Error)
+                                    }
+                                    t => t.clone(),
+                                };
+                            let mut subst = self.subst_now();
+                            let nom_c = self.mt(&opaque_ty_t, &mut subst);
+                            let wrapped = MirExpr {
+                                ty: nom_c.clone(),
+                                kind: MirExprKind::OpaqueInit {
+                                    c_name: nom_c,
+                                    value: Box::new(arg_mir),
+                                },
+                            };
+                            let wrapped = if has_contracts {
+                                self.maybe_check_invariant(wrapped, &self.name(*tsym), e.span)
+                            } else {
+                                wrapped
+                            };
+                            // If result type is Result, wrap in Ok
+                            let res_ty = self.expr_types.get(&e.id).cloned().unwrap_or(Type::Error);
+                            if let Type::Nominal(rid, _) = &res_ty {
+                                if self.def_name_is(*rid, "Result") {
+                                    let tag = self.variant_tag_of(&res_ty, "Ok");
+                                    return MirExpr {
+                                        ty: ty_c.clone(),
+                                        kind: MirExprKind::EnumInit {
+                                            c_name: ty_c,
+                                            tag,
+                                            payload: Some(Box::new(wrapped)),
+                                        },
+                                    };
+                                }
+                            }
+                            return MirExpr {
+                                ty: wrapped.ty.clone(),
+                                kind: wrapped.kind,
+                            };
+                        }
+                    }
+                }
+            }
+            // Type.Variant(args)
+            if let ExprKind::Ident(tsym) = &base.kind {
+                if self.lookup_scope(*tsym).is_none() {
+                    if let Some(def_id) = self.defs.iter().position(|d| d.name == *tsym) {
+                        if self
+                            .defs
+                            .get(def_id)
+                            .map(|d| d.enum_variants().is_some())
+                            .unwrap_or(false)
+                        {
+                            return self.lower_variant_call(e, def_id, *name, args);
+                        }
+                    }
+                }
+            }
+            // Method calls
+            if let Some(m) = self.lower_method_call(e, base, *name, args) {
+                let _ = callee;
+                return m;
+            }
+        }
+        // Bare variant constructor
+        if let ExprKind::Ident(vsym) = &callee.kind {
+            if self.lookup_scope(*vsym).is_none() {
+                if let Some((def_id, _, _)) = self.find_variant(*vsym) {
+                    return self.lower_variant_call(e, def_id, *vsym, args);
+                }
+            }
+        }
+        // Intrinsic / named functions by ident
+        if let ExprKind::Ident(fsym) = &callee.kind {
+            let fname = self.name(*fsym);
+            match fname.as_str() {
+                "println" | "print" => {
+                    let a0_ty = args
+                        .first()
+                        .and_then(|a| self.expr_types.get(&a.expr.id).cloned())
+                        .unwrap_or(Type::Str);
+                    let a0 = args
+                        .first()
+                        .map(|a| self.lower_value_expr(&a.expr))
+                        .unwrap_or(MirExpr {
+                            ty: "hapl_String".into(),
+                            kind: MirExprKind::StrLit(String::new()),
+                        });
+                    let callee_name = if fname == "println" {
+                        "hapl_println"
+                    } else {
+                        "hapl_print"
+                    };
+                    return MirExpr {
+                        ty: "void".into(),
+                        kind: MirExprKind::CallFn {
+                            name: callee_name.into(),
+                            args: vec![MirCallArg {
+                                inout: false,
+                                expr: self.stringify_expr(a0, &a0_ty),
+                            }],
+                        },
+                    };
+                }
+                "args" => {
+                    return MirExpr {
+                        ty: "hapl_VecStr".into(),
+                        kind: MirExprKind::CallFn {
+                            name: "hapl_runtime_args".into(),
+                            args: vec![
+                                MirCallArg {
+                                    inout: false,
+                                    expr: MirExpr {
+                                        ty: "int32_t".into(),
+                                        kind: MirExprKind::Var("hapl_argc".into()),
+                                    },
+                                },
+                                MirCallArg {
+                                    inout: false,
+                                    expr: MirExpr {
+                                        ty: "char**".into(),
+                                        kind: MirExprKind::Var("hapl_argv".into()),
+                                    },
+                                },
+                            ],
+                        },
+                    };
+                }
+                _ => {}
+            }
+            // local function variable?
+            if let Some(sv) = self.lookup_scope(*fsym) {
+                let callee_m = self.access_expr(sv);
+                let margs: Vec<MirCallArg> = args.iter().map(|a| self.lower_call_arg(a)).collect();
+                return MirExpr {
+                    ty: ty_c,
+                    kind: MirExprKind::CallValue {
+                        callee: Box::new(callee_m),
+                        args: margs,
+                    },
+                };
+            }
+            // top-level function (maybe generic)
+            if self.values.contains_key(fsym) {
+                let margs: Vec<MirCallArg> = args.iter().map(|a| self.lower_call_arg(a)).collect();
+                if let Some((gps, fty)) = self.generic_fns.get(fsym).cloned() {
+                    // infer subst from arg types
+                    let arg_tys: Vec<Type> = args
+                        .iter()
+                        .map(|a| {
+                            self.expr_types
+                                .get(&a.expr.id)
+                                .cloned()
+                                .unwrap_or(Type::Error)
+                        })
+                        .collect();
+                    let subst = infer_generic_subst(
+                        &fty,
+                        &arg_tys,
+                        &gps.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
+                    );
+                    let cname = self.instantiate_generic(*fsym, &subst, &fty);
+                    return MirExpr {
+                        ty: ty_c,
+                        kind: MirExprKind::CallFn {
+                            name: cname,
+                            args: margs,
+                        },
+                    };
+                }
+                let cname = format!("hapl__{}", sanitize(&fname));
+                // extern functions are registered under their symbol
+                let cname = if self.fn_sigs.contains_key(&cname) {
+                    cname
+                } else if let Some(decl) = self.decls_by_name.get(fsym) {
+                    match &decl.rhs {
+                        DeclRhs::Extern { symbol, .. } => symbol.clone(),
+                        _ => cname,
+                    }
+                } else {
+                    cname
+                };
+                return MirExpr {
+                    ty: ty_c,
+                    kind: MirExprKind::CallFn {
+                        name: cname,
+                        args: margs,
+                    },
+                };
+            }
+            // imported stub function name → unsupported (unless intrinsic above)
+            self.unsupported(format!("calling imported/unknown function '{fname}' is not supported by the v1 backend (stdlib arrives in a later task)"), e.span);
+            let margs: Vec<MirCallArg> = args.iter().map(|a| self.lower_call_arg(a)).collect();
+            return MirExpr {
+                ty: ty_c,
+                kind: MirExprKind::CallFn {
+                    name: format!("hapl__ext_{}", sanitize(&fname)),
+                    args: margs,
+                },
+            };
+        }
+        // General callee value
+        let callee_m = self.lower_value_expr(callee);
+        let margs: Vec<MirCallArg> = args.iter().map(|a| self.lower_call_arg(a)).collect();
+        MirExpr {
+            ty: ty_c,
+            kind: MirExprKind::CallValue {
+                callee: Box::new(callee_m),
+                args: margs,
+            },
+        }
+    }
+
+    fn lower_call_arg(&mut self, a: &CallArg) -> MirCallArg {
+        if a.inout {
+            MirCallArg {
+                inout: true,
+                expr: self.lower_place(&a.expr),
+            }
+        } else {
+            // Callee values in arg position that are lambdas: unsupported in value context
+            MirCallArg {
+                inout: false,
+                expr: self.lower_value_expr(&a.expr),
+            }
+        }
+    }
+
+    fn alloc_copy_if_recursive(&mut self, v: MirExpr, payload_ty: &Type, def_id: usize) -> MirExpr {
+        if contains_nominal(payload_ty, def_id) {
+            MirExpr {
+                ty: format!("{}*", v.ty),
+                kind: MirExprKind::AllocCopy { expr: Box::new(v) },
+            }
+        } else {
+            v
+        }
+    }
+
+    fn lower_variant_call(
+        &mut self,
+        e: &Expr,
+        def_id: usize,
+        variant: Symbol,
+        args: &[CallArg],
+    ) -> MirExpr {
+        let ty_t = self.expr_types.get(&e.id).cloned().unwrap_or(Type::Error);
+        let mut subst = self.subst_now();
+        let ty_c = self.mt(&ty_t, &mut subst);
+        let vname = self.name(variant);
+        let tag = self.variant_tag_of(&ty_t, &vname);
+        let payload_tys = self.variant_payloads_raw(def_id, variant);
+        let payload = if payload_tys.is_empty() {
+            None
+        } else if payload_tys.len() == 1 {
+            args.first().map(|a| {
+                let v = self.lower_value_expr(&a.expr);
+                Box::new(self.alloc_copy_if_recursive(v, &payload_tys[0], def_id))
+            })
+        } else {
+            // multi-payload: build payload struct init
+            let fields: Vec<(String, MirExpr)> = args
+                .iter()
+                .enumerate()
+                .map(|(i, a)| {
+                    let v = self.lower_value_expr(&a.expr);
+                    let v = match payload_tys.get(i) {
+                        Some(pt) => self.alloc_copy_if_recursive(v, pt, def_id),
+                        None => v,
+                    };
+                    (format!("f{i}"), v)
+                })
+                .collect();
+            let pcname = format!("{}__{}", ty_c, sanitize(&vname));
+            Some(Box::new(MirExpr {
+                ty: pcname.clone(),
+                kind: MirExprKind::StructInit {
+                    c_name: pcname,
+                    fields,
+                },
+            }))
+        };
+        // struct payloads: payload typedef fields are named fields; args positional
+        if let Some((_, Payload::Struct(fs))) = self.find_variant_in(def_id, variant) {
+            {
+                let fields: Vec<(String, MirExpr)> = args
+                    .iter()
+                    .zip(fs.iter())
+                    .map(|(a, (fname, ft))| {
+                        let v = self.lower_value_expr(&a.expr);
+                        let v = self.alloc_copy_if_recursive(v, ft, def_id);
+                        (field_name(&self.name(*fname)), v)
+                    })
+                    .collect();
+                let pcname = format!("{}__{}", ty_c, sanitize(&vname));
+                return MirExpr {
+                    ty: ty_c.clone(),
+                    kind: MirExprKind::EnumInit {
+                        c_name: ty_c,
+                        tag,
+                        payload: Some(Box::new(MirExpr {
+                            ty: pcname.clone(),
+                            kind: MirExprKind::StructInit {
+                                c_name: pcname,
+                                fields,
+                            },
+                        })),
+                    },
+                };
+            }
+        }
+        MirExpr {
+            ty: ty_c.clone(),
+            kind: MirExprKind::EnumInit {
+                c_name: ty_c,
+                tag,
+                payload,
+            },
+        }
+    }
+
+    fn find_variant_in(&self, def_id: usize, variant: Symbol) -> Option<(Symbol, Payload)> {
+        let def = self.defs.get(def_id)?;
+        let vars = def.enum_variants()?;
+        vars.iter().find(|(n, _)| *n == variant).cloned()
+    }
+
+    fn variant_payloads_raw(&self, def_id: usize, variant: Symbol) -> Vec<Type> {
+        let Some((_, p)) = self.find_variant_in(def_id, variant) else {
+            return Vec::new();
+        };
+        match p {
+            Payload::Unit => Vec::new(),
+            Payload::Tuple(ts) => ts,
+            Payload::Struct(fs) => fs.into_iter().map(|(_, t)| t).collect(),
+        }
+    }
+
+    fn lower_method_call(
+        &mut self,
+        e: &Expr,
+        base: &Expr,
+        name: Symbol,
+        args: &[CallArg],
+    ) -> Option<MirExpr> {
+        let mname = self.name(name);
+        let bt = self
+            .expr_types
+            .get(&base.id)
+            .cloned()
+            .unwrap_or(Type::Error);
+        let ty_c = self.expr_ty_c(e);
+        // to_string / case / cstring on strings & scalars
+        match mname.as_str() {
+            "to_string" => {
+                let b = self.lower_value_expr(base);
+                return Some(self.stringify_expr(b, &bt));
+            }
+            "to_upper" | "to_lower" if matches!(bt, Type::Str) => {
+                let b = self.lower_value_expr(base);
+                let helper = if mname == "to_upper" {
+                    "hapl_str_to_upper"
+                } else {
+                    "hapl_str_to_lower"
+                };
+                return Some(MirExpr {
+                    ty: "hapl_String".into(),
+                    kind: MirExprKind::CallFn {
+                        name: helper.into(),
+                        args: vec![MirCallArg {
+                            inout: false,
+                            expr: b,
+                        }],
+                    },
+                });
+            }
+            "to_cstring" if matches!(bt, Type::Str) => {
+                let b = self.lower_place(base);
+                return Some(MirExpr {
+                    ty: "const char*".into(),
+                    kind: MirExprKind::ToCString { expr: Box::new(b) },
+                });
+            }
+            "get" => {
+                self.unsupported(
+                    "slice/vec `.get()` is not supported by the v1 backend (use checked indexing)",
+                    e.span,
+                );
+                return Some(MirExpr {
+                    ty: ty_c,
+                    kind: MirExprKind::ZeroInit,
+                });
+            }
+            _ => {}
+        }
+        // generic-param bound methods
+        if let Type::Param(p) = &bt {
+            let _ = p;
+            self.unsupported(format!("interface method '{mname}' on a generic receiver has no v1 conformance implementation"), e.span);
+            for a in args {
+                self.lower_value_expr(&a.expr);
+            }
+            return Some(MirExpr {
+                ty: ty_c,
+                kind: MirExprKind::ZeroInit,
+            });
+        }
+        match &bt {
+            Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char | Type::Str => {
+                // unknown scalar method (checker would have rejected known-bad ones;
+                // to_string handled above)
+                None
+            }
+            Type::Error => None,
+            _ => {
+                // struct/nominal method: no user impls in v1 language (no impl blocks)
+                self.unsupported(
+                    format!(
+                        "method '{mname}' on {} is not supported by the v1 backend",
+                        self.type_desc(&bt)
+                    ),
+                    e.span,
+                );
+                for a in args {
+                    self.lower_value_expr(&a.expr);
+                }
+                Some(MirExpr {
+                    ty: ty_c,
+                    kind: MirExprKind::ZeroInit,
+                })
+            }
+        }
+    }
+
+    fn type_desc(&self, ty: &Type) -> String {
+        match ty {
+            Type::Nominal(id, _) => self
+                .defs
+                .get(*id)
+                .map(|d| self.name(d.name))
+                .unwrap_or_else(|| "<type>".into()),
+            Type::Slice(_) => "[T]".into(),
+            other => format!("{other:?}"),
+        }
+    }
+
+    fn def_name_is(&self, id: usize, expected: &str) -> bool {
+        self.defs
+            .get(id)
+            .map(|d| self.name(d.name) == expected)
+            .unwrap_or(false)
+    }
+
+    fn instantiate_generic(
+        &mut self,
+        sym: Symbol,
+        subst: &HashMap<Symbol, Type>,
+        fty: &Type,
+    ) -> String {
+        let fname = self.name(sym);
+        let gps: Vec<(Symbol, Option<Symbol>)> = self
+            .generic_fns
+            .get(&sym)
+            .map(|v| v.0.clone())
+            .unwrap_or_default();
+        let arg_names: Vec<String> = gps
+            .iter()
+            .map(|(p, _)| {
+                let t = subst.get(p).cloned().unwrap_or(Type::Error);
+                let mut s = HashMap::new();
+                sanitize(&self.mt(&t, &mut s))
+            })
+            .collect();
+        let cname = format!("hapl__{}__{}", sanitize(&fname), arg_names.join("_"));
+        if self.pending_inst.insert(cname.clone()) {
+            self.queue.push(WorkItem::FnDecl {
+                name: sym,
+                subst: subst.clone(),
+                c_name: cname.clone(),
+            });
+            // register sig for emitter decls
+            if let Type::Fn(ps, r) = fty {
+                let mut s2 = subst.clone();
+                let param_tys: Vec<String> = ps.iter().map(|p| self.mt(p, &mut s2)).collect();
+                let ret_c = self.mt(r, &mut s2);
+                self.fn_sigs.insert(cname.clone(), (param_tys, ret_c));
+            }
+        }
+        cname
+    }
+
+    // ---------- closures ----------
+
+    fn lower_closure_to_var(&mut self, e: &Expr, var_name: &str) -> Vec<MirStmt> {
+        let ExprKind::Lambda { params, body, ret } = &e.kind else {
+            return Vec::new();
+        };
+        let _ = ret;
+        // free variables: idents used in body not bound inside (by name walk
+        // with a bound-name set), resolved to outer scope places
+        let mut bound: HashSet<Symbol> = HashSet::new();
+        for p in params {
+            bound.insert(p.name);
+        }
+        let mut free: Vec<Symbol> = Vec::new();
+        collect_free_names(e, &mut bound.clone(), &mut free, self.interner);
+        // captures with places from current scope
+        let mut captures: Vec<(Symbol, Type, Place)> = Vec::new();
+        for sym in &free {
+            if let Some(sv) = self.lookup_scope(*sym) {
+                let ty = sv.ty.clone();
+                let place = sv.place.clone();
+                captures.push((*sym, ty, place));
+            }
+        }
+        // env struct + temps (stmt context)
+        let lambda_ty = self.expr_types.get(&e.id).cloned().unwrap_or(Type::Error);
+        let (param_tys, ret_ty) = match &lambda_ty {
+            Type::Fn(ps, r) => (ps.clone(), (**r).clone()),
+            _ => (Vec::new(), Type::Void),
+        };
+        let mut subst = self.subst_now();
+        let mut ps_c: Vec<String> = vec!["void*".into()];
+        for p in &param_tys {
+            ps_c.push(self.mt(p, &mut subst));
+        }
+        let ret_c = self.mt(&ret_ty, &mut subst);
+        let closure_ty = format!(
+            "hapl__fn_{}",
+            stable_hash(&format!("fn({})->{}", ps_c.join(","), ret_c))
+        );
+        if !self.typedefs.contains_key(&closure_ty) {
+            self.typedefs.insert(
+                closure_ty.clone(),
+                MirTypeKind::Closure {
+                    params: ps_c.clone(),
+                    ret: ret_c.clone(),
+                },
+            );
+        }
+        // queue the lambda fn body
+        let fn_name = format!("hapl__lambda_{}", self.counter);
+        self.counter += 1;
+        let bounds = self
+            .fn_ctx
+            .as_ref()
+            .map(|c| c.bounds.clone())
+            .unwrap_or_default();
+        self.queue.push(WorkItem::Lambda {
+            fn_name: fn_name.clone(),
+            expr: Box::new(e.clone()),
+            captures: captures.clone(),
+            subst: subst.clone(),
+            bounds,
+        });
+        let mut stmts: Vec<MirStmt> = Vec::new();
+        let env_expr: Option<MirExpr> = if captures.is_empty() {
+            None
+        } else {
+            let env_name = format!("hapl__env_{}", stable_hash(&format!("{:?}", e.id.0)));
+            let mut fields: Vec<(String, String)> = Vec::new();
+            let mut inits: Vec<(String, MirExpr)> = Vec::new();
+            for (sym, ty, place) in &captures {
+                let fname = format!("f_{}", sanitize(&self.name(*sym)));
+                let mut s2 = subst.clone();
+                fields.push((fname.clone(), self.mt(ty, &mut s2)));
+                let cap_access = self.access_from_place(place.clone(), ty);
+                inits.push((fname, cap_access));
+            }
+            if !self.typedefs.contains_key(&env_name) {
+                self.typedefs
+                    .insert(env_name.clone(), MirTypeKind::Struct { fields });
+            }
+            let env_var = self.fresh("t_env_");
+            stmts.push(MirStmt::Let {
+                name: env_var.clone(),
+                ty: env_name.clone(),
+                init: Some(MirExpr {
+                    ty: env_name.clone(),
+                    kind: MirExprKind::StructInit {
+                        c_name: env_name,
+                        fields: inits,
+                    },
+                }),
+            });
+            Some(MirExpr {
+                ty: "void*".to_string(),
+                kind: MirExprKind::Cast {
+                    expr: Box::new(MirExpr {
+                        ty: env_var.clone(),
+                        kind: MirExprKind::Var(env_var),
+                    }),
+                    to: "void*".into(),
+                },
+            })
+        };
+        stmts.push(MirStmt::Let {
+            name: var_name.to_string(),
+            ty: closure_ty.clone(),
+            init: Some(MirExpr {
+                ty: closure_ty.clone(),
+                kind: MirExprKind::ClosureInit {
+                    fn_name: fn_name.clone(),
+                    closure_ty,
+                    env: env_expr.map(Box::new),
+                },
+            }),
+        });
+        let _ = body;
+        stmts
+    }
+
+    fn access_from_place(&mut self, place: Place, ty: &Type) -> MirExpr {
+        self.access_expr(ScopeVar {
+            place,
+            ty: ty.clone(),
+        })
+    }
+
+    // ---------- contract clauses ----------
+
+    fn lower_clause(&mut self, expr: &Expr) -> Option<MirExpr> {
+        // Bind `result`/`old` pseudo-vars if the clause references them
+        // (ensures lowering handles result_var explicitly before calling).
+        Some(self.lower_value_expr(expr))
+    }
+
+    fn ensures_checks_for_result(&mut self, result_var: &str) -> Vec<MirStmt> {
+        let fname = self
+            .fn_ctx
+            .as_ref()
+            .map(|c| c.fn_name.clone())
+            .unwrap_or_default();
+        let sites: Vec<ClauseSite> = self.site_ensures.get(&fname).cloned().unwrap_or_default();
+        let mut out = Vec::new();
+        let mut seen: HashSet<u32> = HashSet::new();
+        let prev_result = self.fn_ctx.as_ref().and_then(|c| c.result_var.clone());
+        if let Some(ctx) = &mut self.fn_ctx {
+            ctx.result_var = Some(result_var.to_string());
+        }
+        for site in &sites {
+            if site.state == ContractState::Proven {
+                continue;
+            }
+            if !seen.insert(site.clause_span.start) {
+                continue;
+            }
+            if let Some(cond) = self.lower_clause(&site.expr) {
+                out.push(MirStmt::Check {
+                    cond,
+                    label: format!("ensures {} (span {})", fname, site.clause_span.start),
+                });
+            }
+        }
+        if let Some(ctx) = &mut self.fn_ctx {
+            ctx.result_var = prev_result;
+        }
+        out
+    }
+
+    fn maybe_check_invariant(
+        &mut self,
+        value: MirExpr,
+        type_name: &str,
+        call_span: Span,
+    ) -> MirExpr {
+        let sites = self
+            .site_type_clauses
+            .get(type_name)
+            .cloned()
+            .unwrap_or_default();
+        let mut result = value;
+        let mut seen: HashSet<u32> = HashSet::new();
+        for site in &sites {
+            if site.state == ContractState::Proven {
+                continue;
+            }
+            if !seen.insert(site.clause_span.start) {
+                continue;
+            }
+            // bind `self` to the (already wrapped) value via a template place
+            let self_sym = self.interner.lookup("self");
+            let prev = self_sym.and_then(|s| self.lookup_scope(s));
+            if let Some(ss) = self_sym {
+                self.scopes.push(HashMap::new());
+                // result at this point is the opaque value; self refers to it.
+                // Use the ORIGINAL argument expr instead for a raw check:
+                // here `result` is OpaqueInit(arg); clause predicates are over
+                // the raw value via `.raw`-style access in source (`self >= x`
+                // is checked against the raw repr). Our value is wrapped, so
+                // bind self to Member(result, "v") template.
+                let raw_access = MirExpr {
+                    ty: result.ty.clone(),
+                    kind: MirExprKind::Member {
+                        base: Box::new(result.clone()),
+                        field: "v".into(),
+                    },
+                };
+                self.bind_scope(
+                    ss,
+                    ScopeVar {
+                        place: Place::Template(Box::new(raw_access)),
+                        ty: Type::Error,
+                    },
+                );
+                if let Some(cond) = self.lower_clause(&site.expr) {
+                    result = MirExpr {
+                        ty: result.ty.clone(),
+                        kind: MirExprKind::CheckExpr {
+                            cond: Box::new(cond),
+                            value: Box::new(result),
+                            label: format!(
+                                "invariant {} (span {})",
+                                type_name, site.clause_span.start
+                            ),
+                        },
+                    };
+                }
+                self.scopes.pop();
+                let _ = prev;
+            }
+            let _ = call_span;
+        }
+        result
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TailMode {
+    Discard,
+    AssignTo(String),
+    Return,
+}
+
+fn place_for_param(cname: &str, pty: &Type, prefix_inout: bool) -> (Place, Type) {
+    match pty {
+        Type::Inout(inner) => (Place::InoutParam(cname.to_string()), (**inner).clone()),
+        _ if prefix_inout => (Place::InoutParam(cname.to_string()), pty.clone()),
+        _ => (Place::Local(cname.to_string()), pty.clone()),
+    }
+}
+
+fn strip_ptr(t: &str) -> String {
+    t.strip_suffix('*').unwrap_or(t).to_string()
+}
+
+fn collect_old_fields(e: &Expr, out: &mut Vec<Symbol>) {
+    match &e.kind {
+        ExprKind::Member { base, name, .. } => {
+            if let ExprKind::Ident(b) = &base.kind {
+                let _ = b;
+                out.push(*name);
+            }
+            collect_old_fields(base, out);
+        }
+        ExprKind::BinOp { left, right, .. } => {
+            collect_old_fields(left, out);
+            collect_old_fields(right, out);
+        }
+        ExprKind::Unop { expr, .. } => collect_old_fields(expr, out),
+        ExprKind::Call { callee, args } => {
+            collect_old_fields(callee, out);
+            for a in args {
+                collect_old_fields(&a.expr, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_free_names(
+    e: &Expr,
+    bound: &mut HashSet<Symbol>,
+    free: &mut Vec<Symbol>,
+    interner: &Interner,
+) {
+    match &e.kind {
+        ExprKind::Ident(s) => {
+            if !bound.contains(s) && !free.contains(s) {
+                free.push(*s);
+            }
+        }
+        ExprKind::Lambda { params, body, .. } => {
+            let mut inner = bound.clone();
+            for p in params {
+                inner.insert(p.name);
+            }
+            match body {
+                LambdaBody::Expr(be) => collect_free_names(be, &mut inner, free, interner),
+                LambdaBody::Block(b) => collect_free_in_block(b, &mut inner, free, interner),
+            }
+        }
+        ExprKind::BinOp { left, right, .. } => {
+            collect_free_names(left, bound, free, interner);
+            collect_free_names(right, bound, free, interner);
+        }
+        ExprKind::Unop { expr, .. } => collect_free_names(expr, bound, free, interner),
+        ExprKind::Call { callee, args } => {
+            collect_free_names(callee, bound, free, interner);
+            for a in args {
+                collect_free_names(&a.expr, bound, free, interner);
+            }
+        }
+        ExprKind::Member { base, .. } => collect_free_names(base, bound, free, interner),
+        ExprKind::Index { base, index } => {
+            collect_free_names(base, bound, free, interner);
+            collect_free_names(index, bound, free, interner);
+        }
+        ExprKind::If {
+            cond,
+            then_block,
+            else_expr,
+        } => {
+            collect_free_names(cond, bound, free, interner);
+            collect_free_in_block(then_block, &mut bound.clone(), free, interner);
+            if let Some(el) = else_expr {
+                collect_free_names(el, &mut bound.clone(), free, interner);
+            }
+        }
+        ExprKind::Match { scrutinee, arms } => {
+            collect_free_names(scrutinee, bound, free, interner);
+            for arm in arms {
+                let mut inner = bound.clone();
+                let mut bs = Vec::new();
+                pattern_binders(&arm.pattern, &mut bs);
+                for (s, _) in bs {
+                    inner.insert(s);
+                }
+                if let Some(g) = &arm.guard {
+                    collect_free_names(g, &mut inner, free, interner);
+                }
+                collect_free_names(&arm.expr, &mut inner, free, interner);
+            }
+        }
+        ExprKind::Block(b) => collect_free_in_block(b, &mut bound.clone(), free, interner),
+        ExprKind::Region(b) | ExprKind::Unsafe(b) => {
+            collect_free_in_block(b, &mut bound.clone(), free, interner)
+        }
+        ExprKind::While { cond, body } => {
+            collect_free_names(cond, bound, free, interner);
+            collect_free_in_block(body, &mut bound.clone(), free, interner);
+        }
+        ExprKind::For {
+            pattern,
+            iter,
+            body,
+        } => {
+            collect_free_names(iter, bound, free, interner);
+            let mut inner = bound.clone();
+            let mut bs = Vec::new();
+            pattern_binders(pattern, &mut bs);
+            for (s, _) in bs {
+                inner.insert(s);
+            }
+            collect_free_in_block(body, &mut inner, free, interner);
+        }
+        ExprKind::Interp(parts) => {
+            for p in parts {
+                if let StrPartKind::Expr(inner) = &p.kind {
+                    collect_free_names(inner, bound, free, interner);
+                }
+            }
+        }
+        ExprKind::Tuple(es) | ExprKind::Array(es) => {
+            for x in es {
+                collect_free_names(x, bound, free, interner);
+            }
+        }
+        ExprKind::With { base, fields } => {
+            collect_free_names(base, bound, free, interner);
+            for f in fields {
+                collect_free_names(&f.value, bound, free, interner);
+            }
+        }
+        ExprKind::Construct { fields, .. } => {
+            for f in fields {
+                collect_free_names(&f.value, bound, free, interner);
+            }
+        }
+        ExprKind::Try(inner) | ExprKind::Comptime(inner) => {
+            collect_free_names(inner, bound, free, interner)
+        }
+        ExprKind::Assign { target, value, .. } => {
+            collect_free_names(target, bound, free, interner);
+            collect_free_names(value, bound, free, interner);
+        }
+        _ => {}
+    }
+}
+
+fn collect_free_in_block(
+    b: &Block,
+    bound: &mut HashSet<Symbol>,
+    free: &mut Vec<Symbol>,
+    interner: &Interner,
+) {
+    let mut inner = bound.clone();
+    for stmt in &b.stmts {
+        match stmt {
+            Stmt::Bind { pattern, value, .. } => {
+                collect_free_names(value, &mut inner, free, interner);
+                let mut bs = Vec::new();
+                pattern_binders(pattern, &mut bs);
+                for (s, _) in bs {
+                    inner.insert(s);
+                }
+            }
+            Stmt::Assign { target, value, .. } => {
+                collect_free_names(target, &mut inner, free, interner);
+                collect_free_names(value, &mut inner, free, interner);
+            }
+            Stmt::Return { value: Some(v), .. } => {
+                collect_free_names(v, &mut inner, free, interner);
+            }
+            Stmt::Return { .. } => {}
+            Stmt::Expr(e) => collect_free_names(e, &mut inner, free, interner),
+            _ => {}
+        }
+    }
+    if let Some(fe) = &b.final_expr {
+        collect_free_names(fe, &mut inner, free, interner);
+    }
+}
+
+fn flatten_conds(conds: Vec<MirExpr>) -> MirExpr {
+    let mut acc = MirExpr {
+        ty: "bool".into(),
+        kind: MirExprKind::BoolLit(true),
+    };
+    for c in conds {
+        acc = MirExpr {
+            ty: "bool".into(),
+            kind: MirExprKind::RawBinOp {
+                op: "&&".into(),
+                left: Box::new(acc),
+                right: Box::new(c),
+            },
+        };
+    }
+    acc
+}
+
+fn eq_expr(l: MirExpr, r: MirExpr) -> MirExpr {
+    MirExpr {
+        ty: "bool".into(),
+        kind: MirExprKind::RawBinOp {
+            op: "==".into(),
+            left: Box::new(l),
+            right: Box::new(r),
+        },
+    }
+}
+
+fn pattern_lit_expr(pat: &Pattern, scrut: &MirExpr) -> MirExpr {
+    match &pat.kind {
+        PatternKind::IntLit(raw) => MirExpr {
+            ty: scrut.ty.clone(),
+            kind: MirExprKind::IntLit(raw.clone()),
+        },
+        PatternKind::FloatLit(raw) => MirExpr {
+            ty: scrut.ty.clone(),
+            kind: MirExprKind::FloatLit(raw.clone()),
+        },
+        PatternKind::CharLit(raw) => MirExpr {
+            ty: scrut.ty.clone(),
+            kind: MirExprKind::CharLit(char_raw_value(raw)),
+        },
+        _ => MirExpr {
+            ty: scrut.ty.clone(),
+            kind: MirExprKind::ZeroInit,
+        },
+    }
+}
+
+fn char_raw_value(raw: &str) -> u32 {
+    if let Some(rest) = raw.strip_prefix("\\u{") {
+        if let Some(hex) = rest.strip_suffix('}') {
+            return u32::from_str_radix(hex, 16).unwrap_or(0);
+        }
+    }
+    match raw {
+        "\\n" => '\n' as u32,
+        "\\r" => '\r' as u32,
+        "\\t" => '\t' as u32,
+        "\\0" => 0,
+        "\\\\" => '\\' as u32,
+        "\\'" => '\'' as u32,
+        _ => raw.chars().next().map(|c| c as u32).unwrap_or(0),
+    }
+}
+
+fn field_name(hapl_name: &str) -> String {
+    // C field names: sanitize; reserved-ish names get suffix via prefix f_ handled by callers for tuple index fields.
+    sanitize(hapl_name)
+}
+
+pub fn sanitize(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        if c.is_alphanumeric() || c == '_' {
+            out.push(c);
+        } else {
+            out.push('_');
+        }
+    }
+    if out.is_empty() {
+        out.push('_');
+    }
+    if out
+        .chars()
+        .next()
+        .map(|c| c.is_ascii_digit())
+        .unwrap_or(false)
+    {
+        out.insert(0, '_');
+    }
+    out
+}
+
+fn int_c_name(k: IntKind) -> &'static str {
+    match k {
+        IntKind::I8 => "int8_t",
+        IntKind::I16 => "int16_t",
+        IntKind::I32 => "int32_t",
+        IntKind::I64 | IntKind::ISize => "int64_t",
+        IntKind::U8 => "uint8_t",
+        IntKind::U16 => "uint16_t",
+        IntKind::U32 => "uint32_t",
+        IntKind::U64 | IntKind::USize => "uint64_t",
+    }
+}
+
+fn int_suffix(c_ty: &str) -> &'static str {
+    match c_ty {
+        "int8_t" => "i8",
+        "int16_t" => "i16",
+        "int32_t" => "i32",
+        "uint8_t" => "u8",
+        "uint16_t" => "u16",
+        "uint32_t" => "u32",
+        "uint64_t" => "u64",
+        _ => "i64",
+    }
+}
+
+fn arith_name(op: BinOp) -> &'static str {
+    match op {
+        BinOp::Add => "add",
+        BinOp::Sub => "sub",
+        BinOp::Mul => "mul",
+        BinOp::Div => "div",
+        BinOp::Mod => "mod",
+        _ => "add",
+    }
+}
+
+fn binop_str(op: BinOp) -> &'static str {
+    match op {
+        BinOp::Add => "+",
+        BinOp::Sub => "-",
+        BinOp::Mul => "*",
+        BinOp::Div => "/",
+        BinOp::Mod => "%",
+        BinOp::Eq => "==",
+        BinOp::NotEq => "!=",
+        BinOp::Lt => "<",
+        BinOp::LtEq => "<=",
+        BinOp::Gt => ">",
+        BinOp::GtEq => ">=",
+        BinOp::And => "&&",
+        BinOp::Or => "||",
+        BinOp::Pipe => "|>",
+    }
+}
+
+/// Deterministic (non-cryptographic) string hash for C identifier suffixes.
+pub fn stable_hash(s: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in s.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{:016x}", h)
+}
+
+fn infer_generic_subst(fty: &Type, arg_tys: &[Type], gps: &[Symbol]) -> HashMap<Symbol, Type> {
+    let mut map: HashMap<Symbol, Type> = HashMap::new();
+    if let Type::Fn(ps, _) = fty {
+        for (p, a) in ps.iter().zip(arg_tys.iter()) {
+            match_ty(p, a, gps, &mut map);
+        }
+    }
+    map
+}
+
+fn match_ty(pat: &Type, actual: &Type, gps: &[Symbol], map: &mut HashMap<Symbol, Type>) {
+    match (pat, actual) {
+        (Type::Param(s), t) => {
+            if gps.contains(s) {
+                map.entry(*s).or_insert_with(|| t.clone());
+            }
+        }
+        (Type::Fn(ps1, r1), Type::Fn(ps2, r2)) => {
+            for (a, b) in ps1.iter().zip(ps2.iter()) {
+                match_ty(a, b, gps, map);
+            }
+            match_ty(r1, r2, gps, map);
+        }
+        (Type::Nominal(_, a1), Type::Nominal(_, a2)) => {
+            for (x, y) in a1.iter().zip(a2.iter()) {
+                match_ty(x, y, gps, map);
+            }
+        }
+        (Type::Tuple(a1), Type::Tuple(a2)) => {
+            for (x, y) in a1.iter().zip(a2.iter()) {
+                match_ty(x, y, gps, map);
+            }
+        }
+        (Type::Slice(a), Type::Slice(b)) | (Type::Inout(a), Type::Inout(b)) => {
+            match_ty(a, b, gps, map)
+        }
+        (Type::Array(a, _), Type::Array(b, _)) => match_ty(a, b, gps, map),
+        _ => {}
+    }
+}
+
+fn contains_nominal(ty: &Type, def_id: usize) -> bool {
+    match ty {
+        Type::Nominal(id, args) => {
+            *id == def_id || args.iter().any(|a| contains_nominal(a, def_id))
+        }
+        Type::Fn(ps, r) => {
+            ps.iter().any(|x| contains_nominal(x, def_id)) || contains_nominal(r, def_id)
+        }
+        Type::Tuple(ts) => ts.iter().any(|x| contains_nominal(x, def_id)),
+        Type::Slice(i) | Type::Inout(i) => contains_nominal(i, def_id),
+        Type::Array(i, _) => contains_nominal(i, def_id),
+        Type::Ptr { inner, .. } => contains_nominal(inner, def_id),
+        _ => false,
+    }
+}

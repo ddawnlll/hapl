@@ -14,6 +14,7 @@ use crate::span::Span;
 use crate::ty::*;
 use std::collections::{HashMap, HashSet};
 
+#[derive(Clone)]
 pub struct ValueSig {
     pub ty: Type,
     /// (param symbol, bound interface symbol?) for generic functions/values.
@@ -73,6 +74,8 @@ pub struct CheckOutput {
     pub expr_types: HashMap<ExprId, Type>,
     /// Snapshot of nominal definitions (for memory analysis / backend).
     pub defs: Vec<NominalDef>,
+    /// Top-level value signatures (for MLIR lowering).
+    pub values: HashMap<Symbol, ValueSig>,
 }
 
 impl<'a> Checker<'a> {
@@ -780,14 +783,8 @@ impl<'a> Checker<'a> {
                 for op in operators {
                     if let Some(impl_e) = &op.implementation {
                         let sig = self.resolve_type_expr(&op.ty);
-                        let expected = match &sig {
-                            Type::Fn(_, r) => Some((**r).clone()),
-                            _ => None,
-                        };
-                        let t = self.check_expr(impl_e, expected.clone());
-                        if let Some(exp) = expected {
-                            self.unify_ctx(&exp, &t, impl_e.span, "operator implementation return");
-                        }
+                        let t = self.check_expr(impl_e, Some(sig.clone()));
+                        self.unify_ctx(&sig, &t, impl_e.span, "operator implementation type");
                     }
                 }
             }
@@ -1234,6 +1231,7 @@ impl<'a> Checker<'a> {
                                 | Type::Bool
                                 | Type::Int(_)
                                 | Type::Float(_)
+                                | Type::Var(_)
                                 | Type::Error
                         ) {
                             self.err(
@@ -2673,9 +2671,32 @@ pub fn special_symbols(interner: &mut Interner) -> Specials {
 pub fn typecheck(program: &Program, interner: &Interner, specials: &Specials) -> CheckOutput {
     let mut checker = Checker::new(interner);
     checker.check_program(program, specials);
+    // Final pruning: later unifications may have bound variables that were
+    // still open when individual expressions were recorded. Default any
+    // remaining numeric inference vars (literal positions) to Int64/Float64,
+    // mirroring declaration-boundary defaulting.
+    let dummy = Span {
+        file: crate::span::FileId(0),
+        start: 0,
+        end: 0,
+    };
+    let ids: Vec<ExprId> = checker.expr_types.keys().copied().collect();
+    for id in ids {
+        if let Some(t) = checker.expr_types.get(&id).cloned() {
+            checker.default_unresolved(dummy, &t);
+        }
+    }
+    let ids: Vec<ExprId> = checker.expr_types.keys().copied().collect();
+    for id in ids {
+        if let Some(t) = checker.expr_types.get(&id).cloned() {
+            let pruned = checker.prune(&t);
+            checker.expr_types.insert(id, pruned);
+        }
+    }
     CheckOutput {
         diagnostics: checker.diagnostics,
         expr_types: checker.expr_types,
         defs: checker.defs.clone(),
+        values: checker.values.clone(),
     }
 }

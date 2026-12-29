@@ -88,11 +88,33 @@ impl Interval {
     }
 }
 
+/// A classified contract site, consumed by MLIR lowering (task 6):
+/// a clause is emitted as a runtime check unless every site is Proven.
+#[derive(Debug, Clone)]
+pub struct ClauseSite {
+    /// Owning function name (for requires/ensures), empty for type clauses.
+    pub fn_name: String,
+    /// Owning type name (for invariant/make sites), empty for functions.
+    pub type_name: String,
+    pub kind: String,
+    pub state: ContractState,
+    pub clause_span: crate::span::Span,
+    pub expr: Box<Expr>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tri {
     True,
     False,
     Unknown,
+}
+
+fn tri_state(t: Tri) -> ContractState {
+    match t {
+        Tri::True => ContractState::Proven,
+        Tri::False => ContractState::Disproven,
+        Tri::Unknown => ContractState::Unknown,
+    }
 }
 
 type Env = HashMap<Symbol, Interval>;
@@ -101,6 +123,7 @@ pub struct ContractPass<'a> {
     interner: &'a Interner,
     decls_by_name: HashMap<Symbol, &'a Decl>,
     diagnostics: Vec<Diagnostic>,
+    sites: Vec<ClauseSite>,
 }
 
 pub fn analyze_contracts(program: &Program, interner: &Interner) -> Vec<Diagnostic> {
@@ -108,6 +131,7 @@ pub fn analyze_contracts(program: &Program, interner: &Interner) -> Vec<Diagnost
         interner,
         decls_by_name: HashMap::new(),
         diagnostics: Vec::new(),
+        sites: Vec::new(),
     };
     for item in &program.items {
         if let Item::Decl(d) = item {
@@ -116,6 +140,26 @@ pub fn analyze_contracts(program: &Program, interner: &Interner) -> Vec<Diagnost
     }
     pass.run(program);
     pass.diagnostics
+}
+
+/// Full analysis: diagnostics plus classified sites for codegen.
+pub fn analyze_contracts_full(
+    program: &Program,
+    interner: &Interner,
+) -> (Vec<Diagnostic>, Vec<ClauseSite>) {
+    let mut pass = ContractPass {
+        interner,
+        decls_by_name: HashMap::new(),
+        diagnostics: Vec::new(),
+        sites: Vec::new(),
+    };
+    for item in &program.items {
+        if let Item::Decl(d) = item {
+            pass.decls_by_name.insert(d.name, d);
+        }
+    }
+    pass.run(program);
+    (pass.diagnostics, pass.sites)
 }
 
 impl<'a> ContractPass<'a> {
@@ -767,6 +811,21 @@ impl<'a> ContractPass<'a> {
                     }
                 }
             }
+            let agg_state = if any_disproven {
+                ContractState::Disproven
+            } else if any_unknown {
+                ContractState::Unknown
+            } else {
+                ContractState::Proven
+            };
+            self.sites.push(ClauseSite {
+                fn_name: self.name(_d.name).to_string(),
+                type_name: String::new(),
+                kind: "ensures".to_string(),
+                state: agg_state,
+                clause_span: c.span,
+                expr: c.expr.clone(),
+            });
             if any_disproven {
                 self.diag(
                     "HAPL_CONTRACT_DISPROVEN",
@@ -971,7 +1030,16 @@ impl<'a> ContractPass<'a> {
                                     if let Some(ss) = self.find_ident_in(c, "self") {
                                         cenv.insert(ss, arg_iv.clone());
                                     }
-                                    match self.eval3(&c.expr, &cenv) {
+                                    let tri = self.eval3(&c.expr, &cenv);
+                                    self.sites.push(ClauseSite {
+                                        fn_name: String::new(),
+                                        type_name: self.name(*tsym).to_string(),
+                                        kind: c.kind.as_str().to_string(),
+                                        state: tri_state(tri),
+                                        clause_span: c.span,
+                                        expr: c.expr.clone(),
+                                    });
+                                    match tri {
                                         Tri::True => {}
                                         Tri::False => self.diag(
                                             "HAPL_CONTRACT_DISPROVEN",
@@ -1020,7 +1088,16 @@ impl<'a> ContractPass<'a> {
                         cenv.insert(p.name, iv);
                     }
                     for c in requires {
-                        match self.eval3(&c.expr, &cenv) {
+                        let tri = self.eval3(&c.expr, &cenv);
+                        self.sites.push(ClauseSite {
+                            fn_name: self.name(*fsym).to_string(),
+                            type_name: String::new(),
+                            kind: "requires".to_string(),
+                            state: tri_state(tri),
+                            clause_span: c.span,
+                            expr: c.expr.clone(),
+                        });
+                        match tri {
                             Tri::True => {}
                             Tri::False => self.diag(
                                 "HAPL_CONTRACT_DISPROVEN",

@@ -1861,6 +1861,17 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Ident(sym) => {
                 self.bump();
+                let mut sym = sym;
+                let mut tok = tok.clone();
+                // qualified variant: Type.Variant  /  Type.Variant(args)
+                if matches!(self.peek(), TokenKind::Dot) {
+                    if let TokenKind::Ident(vsym) = self.peek_at(1).clone() {
+                        self.bump(); // .
+                        let vtok = self.bump();
+                        sym = vsym;
+                        tok = vtok;
+                    }
+                }
                 if matches!(self.peek(), TokenKind::LParen) {
                     self.bump();
                     let mut args = Vec::new();
