@@ -119,3 +119,31 @@ Full detail: `research/audit-current-state.md`. Headlines:
   as reference-only.
 - GitHub/Codeberg issue & PR state not yet inspected (no local data).
 - Untracked nested clone `hapl/` in worktree: left untouched; do not commit.
+
+## Verification log (additions 2026-12-29, post-auditor-rework)
+
+- Vec literals + Iterator protocol (`da4d5d4`): `vec![...]` end-to-end
+  (parser/checker/memory/HLIR/MLIR/C with generated from-array helpers);
+  generic-method MLIR instantiation; bound-argument propagation
+  (`BoundList`, conformance stores interface args). Manual native runs:
+  vec-literal program outputs 3/42/0/c exit 0; map_slice sums 45;
+  `VecIter.next()` first value 10; `count_iter` 3; combined iterator
+  program 45/3/exhausted exit 0.
+- Full suite at `0e249d9`: `cargo test` exit 0, 118 tests pass across
+  9 suites; `cargo fmt --check` clean; `cargo clippy` zero warnings.
+- LSP real-path preference (`6c49a08`): when buffer contents equal the
+  on-disk file the real path is analysed (multi-module resolution
+  preserved); otherwise a mirror temp file is used.
+- Agent eval persisted (`51f1b24`): `agent_eval/results/results.md`
+  golden-ceiling self-test, 8/8 tasks repaired. Explicitly ceiling
+  mode (golden patches), not external-model performance.
+- Spec sync (`5e05b29`, `0e249d9`): section bodies now match headers;
+  `vec_lit` grammar production added; loader header corrected.
+- Windows: `windows_cross_compile_produces_pe_executable` passes
+  (mingw-w64 cross-compile + link, MZ/PE signatures asserted;
+  hardening suite 6/6). Wine execution BLOCKED: Homebrew
+  `wine-stable`/`wine@staging` casks are disabled (Gatekeeper check,
+  disabled 2026-09-01); install was attempted and refused. Native MSVC
+  (`cl`) execution and the remote GitHub Actions CI run remain
+  UNVERIFIED — no push/release authorization exists; the workflow is
+  present at `.github/workflows/rust.yml`.
