@@ -245,6 +245,7 @@ impl<'a> JsonParser<'a> {
 
 struct Doc {
     text: String,
+    uri: String,
     mirror: PathBuf,
 }
 
@@ -312,7 +313,14 @@ pub fn run_stdio() -> ExitCode {
                         .unwrap_or("")
                         .to_string();
                     let mirror = mirror_path(&mirror_dir, &uri);
-                    docs.insert(uri.clone(), Doc { text, mirror });
+                    docs.insert(
+                        uri.clone(),
+                        Doc {
+                            uri: uri.clone(),
+                            text,
+                            mirror,
+                        },
+                    );
                     publish_diagnostics(&mut writer, &docs, &uri);
                 }
             }
@@ -460,10 +468,40 @@ fn mirror_path(dir: &std::path::Path, uri: &str) -> PathBuf {
     })
 }
 
+fn uri_to_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    if rest.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(rest))
+    }
+}
+
+fn doc_matches(doc: &Doc, path: &str) -> bool {
+    Path::new(path) == doc.mirror.as_path()
+        || uri_to_path(&doc.uri)
+            .map(|p| Path::new(path) == p.as_path())
+            .unwrap_or(false)
+}
+
 fn analyze(doc: &Doc) -> (SourceMap, crate::pipeline::PipelineFull) {
-    let _ = std::fs::write(&doc.mirror, &doc.text);
+    // Prefer the real on-disk file when its contents match the buffer
+    // (preserves correct module resolution for multi-file projects);
+    // otherwise analyse a mirror temp file with the buffer contents.
+    let entry = uri_to_path(&doc.uri)
+        .filter(|rp| {
+            rp.exists()
+                && std::fs::read_to_string(rp)
+                    .map(|c| c == doc.text)
+                    .unwrap_or(false)
+        })
+        .unwrap_or_else(|| {
+            let _ = std::fs::write(&doc.mirror, &doc.text);
+            doc.mirror.clone()
+        });
     let mut sources = SourceMap::new();
-    let full = run_pipeline_full(&doc.mirror.display().to_string(), &mut sources);
+    let full = run_pipeline_full(&entry.display().to_string(), &mut sources);
     (sources, full)
 }
 
@@ -500,7 +538,7 @@ fn publish_diagnostics(writer: &mut impl Write, docs: &HashMap<String, Doc>, uri
         // only diagnostics in this document's mirror file
         let in_doc = sources
             .get(span.file)
-            .map(|f| Path::new(&f.path) == doc.mirror.as_path())
+            .map(|f| doc_matches(doc, &f.path))
             .unwrap_or(false);
         if !in_doc {
             continue;
@@ -653,7 +691,7 @@ fn range_json(
             "{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}}".into(),
         );
     };
-    let uri = if Path::new(&f.path) == doc.mirror.as_path() {
+    let uri = if doc_matches(doc, &f.path) {
         doc_uri.to_string()
     } else {
         format!("file://{}", f.path)
