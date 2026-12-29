@@ -477,6 +477,7 @@ fn build_exe(
             .arg(if opt == "-O0" { "/Od" } else { "/O2" });
         cmd.arg(format!("/Fe:{}", out_exe.display()));
         cmd.args(&source_paths).arg(&runtime_c);
+        cmd.arg("ws2_32.lib");
     } else {
         cmd.arg("-std=c17")
             .arg(opt)
@@ -496,6 +497,9 @@ fn build_exe(
         cmd.arg("-lm");
         if !freestanding {
             cmd.arg("-pthread");
+        }
+        if cc.contains("mingw") {
+            cmd.arg("-lws2_32");
         }
     }
     match cmd.status() {

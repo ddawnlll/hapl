@@ -2925,7 +2925,7 @@ impl<'a> Checker<'a> {
                 Type::Bool
             }
             BinOp::Lt | BinOp::LtEq | BinOp::Gt | BinOp::GtEq => {
-                if lt.is_numeric() || matches!(lt, Type::Var(_)) {
+                if lt.is_numeric() || matches!(lt, Type::Var(_) | Type::Str | Type::Char) {
                     let l = lt.clone();
                     self.unify_ctx(&l, &rt, span, "comparison operands");
                     Type::Bool

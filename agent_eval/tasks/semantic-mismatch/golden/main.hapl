@@ -1,0 +1,9 @@
+from "std/io" use println
+pub abstraction UserId of UInt64 opaque
+pub abstraction OrderId of UInt64 opaque
+pub abstraction get_order of lambda(id: OrderId) -> String { "order" }
+pub abstraction main of lambda() -> Int32 {
+    bind oid: OrderId = OrderId.make(7)
+    println(get_order(oid))
+    0
+}

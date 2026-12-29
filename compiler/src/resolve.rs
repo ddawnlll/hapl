@@ -113,7 +113,7 @@ impl<'a> Resolver<'a> {
 
     fn check_module_access(&mut self, sym: Symbol, span: crate::span::Span) {
         if let Some((_, is_pub, file)) = self.top_level.get(&sym).cloned() {
-            if file != self.current_file && !is_pub {
+            if file != self.current_file {
                 let imported = self
                     .imports_by_file
                     .get(&self.current_file)
@@ -123,7 +123,15 @@ impl<'a> Resolver<'a> {
                     self.diagnostics.push(
                         crate::diagnostic::Diagnostic::error(
                             "HAPL_RESOLVE_MODULE_PRIVATE",
-                            format!("'{}' is private to its defining module (add `pub` or import it explicitly)", self.name(sym)),
+                            if is_pub {
+                                format!(
+                                    "'{}' is not imported in this module (add `from ... use {}`)",
+                                    self.name(sym),
+                                    self.name(sym)
+                                )
+                            } else {
+                                format!("'{}' is private to its defining module", self.name(sym))
+                            },
                         )
                         .with_span(span),
                     );

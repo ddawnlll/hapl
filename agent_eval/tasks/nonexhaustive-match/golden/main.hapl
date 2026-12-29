@@ -1,0 +1,11 @@
+from "std/io" use println
+pub abstraction show of lambda(r: Result[Int64, String]) -> Int64 {
+    match r {
+        Ok(v) => v,
+        Err(_) => 0 - 1,
+    }
+}
+pub abstraction main of lambda() -> Int32 {
+    println(show(Ok(42)))
+    0
+}

@@ -1,0 +1,1 @@
+{"kind": "generation", "entry": "stub.hapl", "golden_entry": "main.hapl", "expected_stdout": "3\n"}

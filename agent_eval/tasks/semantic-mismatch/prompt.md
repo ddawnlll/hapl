@@ -1,0 +1,1 @@
+Fix the type error in main.hapl: a UserId is passed where an OrderId is expected. Keep the semantic types distinct (do not add implicit conversions); construct the right identifier kind at the call site.

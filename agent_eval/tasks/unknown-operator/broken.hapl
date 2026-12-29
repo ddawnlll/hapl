@@ -1,0 +1,13 @@
+from "std/io" use println
+pub abstraction Seconds of Int64 opaque
+    operators {
+        + : (Seconds, Seconds) -> Seconds,
+        * : (Seconds, Int64) -> Seconds,
+    }
+pub abstraction main of lambda() -> Int32 {
+    bind a: Seconds = Seconds.make(6)
+    bind b: Seconds = Seconds.make(7)
+    bind prod: Seconds = a * b
+    println(prod.raw)
+    0
+}

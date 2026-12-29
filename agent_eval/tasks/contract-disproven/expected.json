@@ -1,0 +1,1 @@
+{"kind": "repair", "code": "HAPL_CONTRACT_DISPROVEN", "needle": "divide(10, 0)", "occurrence": 1, "entry": "broken.hapl", "golden_entry": "main.hapl"}

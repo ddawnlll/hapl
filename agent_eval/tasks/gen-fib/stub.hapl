@@ -1,0 +1,6 @@
+from "std/io" use println
+pub abstraction fib of lambda(n: Int64) -> Int64 { 0 }
+pub abstraction main of lambda() -> Int32 {
+    println(fib(10))
+    0
+}

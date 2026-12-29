@@ -1,0 +1,17 @@
+from "std/io" use println
+pub abstraction fib of lambda(n: Int64) -> Int64 {
+    bind mut a: Int64 = 0
+    bind mut b: Int64 = 1
+    bind mut i: Int64 = 0
+    while i < n {
+        bind t: Int64 = a + b
+        a = b
+        b = t
+        i += 1
+    }
+    a
+}
+pub abstraction main of lambda() -> Int32 {
+    println(fib(10))
+    0
+}

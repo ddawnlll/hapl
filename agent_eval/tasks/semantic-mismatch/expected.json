@@ -1,0 +1,1 @@
+{"kind": "repair", "code": "HAPL_TYPE_MISMATCH", "needle": "uid", "occurrence": 2, "entry": "broken.hapl", "golden_entry": "main.hapl"}

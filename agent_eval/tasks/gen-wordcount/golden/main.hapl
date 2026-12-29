@@ -1,0 +1,8 @@
+from "std/io" use println, split_lines
+pub abstraction count_lines of lambda(text: String) -> Int64 {
+    to_i64(split_lines(text).length)
+}
+pub abstraction main of lambda() -> Int32 {
+    println(count_lines("a\nb\nc"))
+    0
+}

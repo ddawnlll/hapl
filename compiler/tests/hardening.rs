@@ -300,3 +300,61 @@ fn sanitizer_runs_at_o0_and_o2_match() {
     assert_eq!(outputs[0], outputs[1]);
     assert_eq!(outputs[0], "499500\n");
 }
+
+#[test]
+fn windows_cross_compile_produces_pe_executable() {
+    // Cross-compile a hello-world (generated C + runtime) to a Windows PE
+    // binary with mingw-w64 when available. This exercises the driver
+    // build path with a non-host C compiler and proves the generated C +
+    // runtime compile for the Windows target (link-level). Running the
+    // PE requires Windows/Wine and is not claimed here.
+    let cc = "x86_64-w64-mingw32-gcc";
+    let available = std::process::Command::new(cc)
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !available {
+        return;
+    }
+    let bin = env!("CARGO_BIN_EXE_haplc");
+    let dir = temp_dir("winx");
+    let src = dir.join("hello.hapl");
+    std::fs::write(
+        &src,
+        "from \"std/io\" use println\npub abstraction main of lambda() -> Int32 {\n    println(\"hello from windows target\")\n    0\n}\n",
+    )
+    .unwrap();
+    let exe = dir.join("hello.exe");
+    let out = std::process::Command::new(bin)
+        .arg("build")
+        .arg(&src)
+        .arg("--out")
+        .arg(&exe)
+        .arg("--cc")
+        .arg(cc)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build (mingw)");
+    assert!(
+        out.status.success(),
+        "mingw cross-compile failed: {} {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bytes = std::fs::read(&exe).expect("exe exists");
+    assert!(
+        bytes.len() > 1024,
+        "exe suspiciously small: {}",
+        bytes.len()
+    );
+    assert_eq!(&bytes[0..2], b"MZ", "missing MZ PE header");
+    let pe_off = u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()) as usize;
+    assert_eq!(
+        &bytes[pe_off..pe_off + 4],
+        b"PE\0\0",
+        "missing PE signature"
+    );
+}

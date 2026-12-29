@@ -8,6 +8,9 @@
 #include "hapl_runtime.h"
 
 #ifndef HAPL_FREESTANDING
+#ifdef _WIN32
+#include <io.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -748,7 +751,11 @@ int32_t hapl_fs_write_file(const char *path, const uint8_t *data, uint64_t len) 
 
 bool hapl_fs_exists(const char *path) {
 #ifndef HAPL_FREESTANDING
+#ifdef _WIN32
+    return _access(path, 0) == 0;
+#else
     return access(path, F_OK) == 0;
+#endif
 #else
     (void)path;
     hapl_fail("hapl_fs_exists requires a hosted runtime");
@@ -864,22 +871,40 @@ int32_t hapl_i64_to_i32(int64_t v) {
 /* ---------- sockets ---------- */
 
 #ifndef HAPL_FREESTANDING
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#define close closesocket
+#else
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
+#endif
 
 int32_t hapl_socket_listen(int32_t port) {
 #ifndef HAPL_FREESTANDING
+#ifdef _WIN32
+    {
+        static int wsa_done = 0;
+        if (!wsa_done) {
+            WSADATA wsa;
+            if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+                return -1;
+            }
+            wsa_done = 1;
+        }
+    }
+#endif
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;
     struct sockaddr_in addr;
     if (fd < 0) {
         return -1;
     }
-    (void)setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    (void)setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const void *)&one, (int)sizeof(one));
     addr.sin_family = AF_INET;
     addr.sin_port = htons((uint16_t)port);
     addr.sin_addr.s_addr = htonl(0x7F000001u); /* 127.0.0.1 */
@@ -919,7 +944,7 @@ hapl_RawBuffer hapl_conn_read(int32_t fd, uint64_t cap_) {
     {
         size_t cap = (size_t)cap_;
         unsigned char *buf = (unsigned char *)hapl_alloc(cap + 1u, 1u);
-        ssize_t n = recv(fd, buf, cap, 0);
+        ssize_t n = recv(fd, (char *)buf, (int)cap, 0);
         if (n < 0) {
             out.err = 3;
             return out;
@@ -942,7 +967,7 @@ int32_t hapl_conn_write(int32_t fd, const uint8_t *data, uint64_t len_) {
     size_t len = (size_t)len_;
     size_t sent = 0;
     while (sent < len) {
-        ssize_t n = send(fd, data + sent, len - sent, 0);
+        ssize_t n = send(fd, (const char *)(data + sent), (int)(len - sent), 0);
         if (n <= 0) {
             return -1;
         }
@@ -1006,7 +1031,11 @@ hapl_RawBuffer hapl_run_capture(const char *cmdline) {
         out.ptr = buf;
         out.len = len;
         /* err carries the child exit status (0 = success) */
+#ifdef _WIN32
+        out.err = status == -1 ? 3 : (int32_t)status;
+#else
         out.err = status == -1 ? 3 : (status == 0 ? 0 : (WIFEXITED(status) ? WEXITSTATUS(status) : 3));
+#endif
         return out;
     }
 #else
@@ -1018,7 +1047,9 @@ hapl_RawBuffer hapl_run_capture(const char *cmdline) {
 
 #ifndef HAPL_FREESTANDING
 #include <pthread.h>
+#ifndef _WIN32
 #include <sys/wait.h>
+#endif
 typedef struct hapl_ThreadBox {
     void *env;
     int64_t (*fn)(void *);

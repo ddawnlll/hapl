@@ -1,0 +1,3 @@
+from "std/io" use println
+pub abstraction main of lambda() -> Int32 { println("hi")
+    0 }

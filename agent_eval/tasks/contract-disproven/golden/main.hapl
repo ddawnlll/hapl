@@ -1,0 +1,10 @@
+from "std/io" use println
+pub abstraction divide of lambda(a: Int64, b: Int64) -> Int64
+    requires b != 0
+{
+    a / b
+}
+pub abstraction main of lambda() -> Int32 {
+    println(divide(10, 2))
+    0
+}

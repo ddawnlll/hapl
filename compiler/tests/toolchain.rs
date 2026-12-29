@@ -402,3 +402,43 @@ fn smt_tier3_relational_proof_when_solver_present() {
         "{err2}"
     );
 }
+
+#[test]
+fn agent_eval_harness_self_test() {
+    // The harness (agent_eval/run_eval.py) measures seeded-error span
+    // precision, fix applicability, token/context sizes, and golden
+    // repair solvability. It must pass end-to-end against the real binary.
+    let python_ok = std::process::Command::new("python3")
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !python_ok {
+        return;
+    }
+    let dir = temp_dir("agenteval");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../agent_eval/run_eval.py");
+    let out = std::process::Command::new("python3")
+        .arg(&script)
+        .arg("--self-test")
+        .arg("--haplc")
+        .arg(env!("CARGO_BIN_EXE_haplc"))
+        .arg("--out-dir")
+        .arg(&dir)
+        .output()
+        .expect("run agent_eval harness");
+    assert!(
+        out.status.success(),
+        "agent_eval self-test failed: {} {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let results = std::fs::read_to_string(dir.join("results.md")).expect("results.md written");
+    assert!(results.contains("golden-ceiling"), "{results}");
+    assert!(
+        results.contains("repaired | True") || results.contains("| True |"),
+        "{results}"
+    );
+}

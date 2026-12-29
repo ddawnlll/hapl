@@ -1,0 +1,4 @@
+pub abstraction main of lambda() -> Int32 {
+    println("hello")
+    0
+}

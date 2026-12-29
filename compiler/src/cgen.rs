@@ -1366,7 +1366,6 @@ fn emit_eq_helpers(prog: &MirProgram, typedefs: &HashMap<String, MirTypeKind>) -
 /// dropped by MLIR drop statements. Returns (prototypes, definitions);
 /// definitions are emitted once (main module), prototypes in the common
 /// header. Field drops recurse into String/Vec/nominal fields.
-
 /// Generate `hapl_copy_<Type>` helpers for AllocCopy sites (recursive
 /// enum payloads): heap-copy a value and return its pointer. Definitions
 /// are emitted once (main module); prototypes live in the common header.
@@ -1426,17 +1425,13 @@ fn emit_copy_helpers(
                     visit_expr(el, tys);
                 }
             }
-            MirExprKind::EnumInit { payload, .. } => {
-                if let Some(p) = payload {
-                    visit_expr(p, tys);
-                }
-            }
+            MirExprKind::EnumInit {
+                payload: Some(p), ..
+            } => visit_expr(p, tys),
+            MirExprKind::EnumInit { .. } => {}
             MirExprKind::OpaqueInit { value, .. } => visit_expr(value, tys),
-            MirExprKind::ClosureInit { env, .. } => {
-                if let Some(ev) = env {
-                    visit_expr(ev, tys);
-                }
-            }
+            MirExprKind::ClosureInit { env: Some(ev), .. } => visit_expr(ev, tys),
+            MirExprKind::ClosureInit { .. } => {}
             MirExprKind::StringConcat { parts } => {
                 for p in parts {
                     visit_expr(p, tys);
