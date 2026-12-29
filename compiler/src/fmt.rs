@@ -521,6 +521,10 @@ impl<'a> Printer<'a> {
                 let parts: Vec<String> = elems.iter().map(|x| self.expr(x, 0, ind)).collect();
                 (11, format!("[{}]", parts.join(", ")))
             }
+            ExprKind::VecLit(elems) => {
+                let parts: Vec<String> = elems.iter().map(|x| self.expr(x, 0, ind)).collect();
+                (11, format!("vec![{}]", parts.join(", ")))
+            }
             ExprKind::Lambda { params, ret, body } => {
                 let mut s = format!("lambda({})", self.params(params));
                 if let Some(r) = ret {

@@ -640,6 +640,28 @@ impl<'a> Emitter<'a> {
                     format!("(({c_name}){{ {} }})", parts.join(", "))
                 }
             }
+            MirExprKind::VecLit { elems } => {
+                let elem_c = match self.typedefs.get(&e.ty) {
+                    Some(MirTypeKind::VecOf { elem }) => elem.clone(),
+                    _ if e.ty == "hapl_VecStr" => "hapl_String".to_string(),
+                    _ => elems
+                        .first()
+                        .map(|el| el.ty.clone())
+                        .unwrap_or_else(|| "int64_t".to_string()),
+                };
+                let parts: Vec<String> = elems.iter().map(|v| self.expr(v)).collect();
+                if parts.is_empty() {
+                    format!("hapl_vec_from_array_{}(NULL, 0u)", sanitize(&elem_c))
+                } else {
+                    format!(
+                        "hapl_vec_from_array_{}(({}[]){{ {} }}, {}u)",
+                        sanitize(&elem_c),
+                        elem_c,
+                        parts.join(", "),
+                        elems.len()
+                    )
+                }
+            }
             MirExprKind::ArrayInit { c_name, elems } => {
                 let parts: Vec<String> = elems.iter().map(|v| self.expr(v)).collect();
                 format!("(({c_name}){{ .elems = {{ {} }} }})", parts.join(", "))
@@ -879,6 +901,23 @@ fn emit_vec_helpers(
                 visit_expr(base, found);
                 visit_expr(index, found);
             }
+            MirExprKind::VecLit { elems } => {
+                let name = if e.ty == "hapl_VecStr" {
+                    "hapl_vec_from_array_hapl_String".to_string()
+                } else if let Some(first) = elems.first() {
+                    format!("hapl_vec_from_array_{}", sanitize(&first.ty))
+                } else if let Some(suf) = e.ty.strip_prefix("hapl_Vec_") {
+                    format!("hapl_vec_from_array_{suf}")
+                } else {
+                    String::new()
+                };
+                if !name.is_empty() {
+                    found.insert(name, (e.ty.clone(), String::new()));
+                }
+                for el in elems {
+                    visit_expr(el, found);
+                }
+            }
             MirExprKind::StructInit { fields, .. } => {
                 for (_, f) in fields {
                     visit_expr(f, found);
@@ -983,7 +1022,8 @@ fn emit_vec_helpers(
     let mut protos = String::new();
     for (name, (ret_ty, _)) in &found {
         let suffix = name
-            .strip_prefix("hapl_vec_push_")
+            .strip_prefix("hapl_vec_from_array_")
+            .or_else(|| name.strip_prefix("hapl_vec_push_"))
             .or_else(|| name.strip_prefix("hapl_vec_pop_"))
             .unwrap_or("");
         let Some(elem_c) = candidates.iter().find(|c| sanitize(c) == suffix).cloned() else {
@@ -994,7 +1034,12 @@ fn emit_vec_helpers(
         } else {
             format!("hapl_Vec_{}", sanitize(&elem_c))
         };
-        if name.starts_with("hapl_vec_push_") {
+        if name.starts_with("hapl_vec_from_array_") {
+            protos.push_str(&format!("{vec_c} {name}({elem_c}* elems, size_t len);\n"));
+            out.push_str(&format!(
+                "{vec_c} {name}({elem_c}* elems, size_t len) {{\n    {vec_c} v;\n    v.ptr = ({elem_c}*)hapl_vec_grow(NULL, 0, 0, sizeof({elem_c}));\n    v.cap = 4;\n    while (v.cap < len) {{ v.ptr = ({elem_c}*)hapl_vec_grow(v.ptr, v.len, v.cap, sizeof({elem_c})); v.cap = v.cap == 0 ? 4 : v.cap * 2; }}\n    if (len > 0) {{ memcpy(v.ptr, elems, len * sizeof({elem_c})); }}\n    v.len = len;\n    return v;\n}}\n\n"
+            ));
+        } else if name.starts_with("hapl_vec_push_") {
             protos.push_str(&format!("void {name}({vec_c}* v, {elem_c} x);\n"));
             out.push_str(&format!(
                 "void {name}({vec_c}* v, {elem_c} x) {{\n    if (v->len == v->cap) {{\n        size_t ncap = v->cap == 0 ? 4u : v->cap * 2u;\n        v->ptr = ({elem_c}*)hapl_vec_grow(v->ptr, v->len, v->cap, sizeof({elem_c}));\n        v->cap = ncap;\n    }}\n    v->ptr[v->len] = x;\n    v->len++;\n}}\n\n"

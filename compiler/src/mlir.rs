@@ -150,6 +150,9 @@ pub enum MirExprKind {
         c_name: String,
         elems: Vec<MirExpr>,
     },
+    VecLit {
+        elems: Vec<MirExpr>,
+    },
     EnumInit {
         c_name: String,
         tag: u32,
@@ -302,6 +305,8 @@ enum WorkItem {
     MethodImpl {
         def_id: usize,
         name: Symbol,
+        subst: HashMap<Symbol, Type>,
+        c_name: String,
     },
     BuiltinCompare {
         c_name: String,
@@ -317,7 +322,7 @@ enum WorkItem {
     },
 }
 
-type GenericFnInfo = (Vec<(Symbol, Option<Symbol>)>, Type);
+type GenericFnInfo = (BoundList, Type);
 
 pub struct Lowerer<'a> {
     interner: &'a Interner,
@@ -506,20 +511,11 @@ impl<'a> Lowerer<'a> {
                             });
                         }
                     } else if let Some(fty) = &sig_ty {
-                        let gps: Vec<(Symbol, Option<Symbol>)> = d
-                            .type_params
-                            .iter()
-                            .map(|p| {
-                                let bound = p.bound.as_ref().and_then(|b| {
-                                    if let TypeKind::Named { name, .. } = &b.kind {
-                                        Some(*name)
-                                    } else {
-                                        None
-                                    }
-                                });
-                                (p.name, bound)
-                            })
-                            .collect();
+                        let gps: BoundList = self
+                            .values
+                            .get(&d.name)
+                            .map(|v| v.generic_params.clone())
+                            .unwrap_or_default();
                         self.generic_fns.insert(d.name, (gps, fty.clone()));
                     }
                     let _ = sig;
@@ -628,6 +624,12 @@ impl<'a> Lowerer<'a> {
                 self.queue.push(WorkItem::MethodImpl {
                     def_id: mi.def_id,
                     name: mi.name,
+                    subst: HashMap::new(),
+                    c_name: format!(
+                        "hapl__{}__{}",
+                        sanitize(&self.name(self.defs[mi.def_id].name)),
+                        sanitize(&self.name(mi.name))
+                    ),
                 });
             }
         }
@@ -645,7 +647,12 @@ impl<'a> Lowerer<'a> {
                     self.lower_fn_decl(name, &subst, &c_name);
                 }
                 WorkItem::OpImpl { def_id, op } => self.lower_op_impl(def_id, op),
-                WorkItem::MethodImpl { def_id, name } => self.lower_method_impl(def_id, name),
+                WorkItem::MethodImpl {
+                    def_id,
+                    name,
+                    subst,
+                    c_name,
+                } => self.lower_method_impl(def_id, name, &subst, &c_name),
                 WorkItem::BuiltinCompare {
                     c_name,
                     ctype,
@@ -1146,14 +1153,16 @@ impl<'a> Lowerer<'a> {
         self.current_module = saved_module;
     }
 
-    fn lower_method_impl(&mut self, def_id: usize, name: Symbol) {
+    fn lower_method_impl(
+        &mut self,
+        def_id: usize,
+        name: Symbol,
+        subst_in: &HashMap<Symbol, Type>,
+        c_name: &str,
+    ) {
         let def = self.defs[def_id].clone();
         let type_name = self.name(def.name);
-        let cname = format!(
-            "hapl__{}__{}",
-            sanitize(&type_name),
-            sanitize(&self.name(name))
-        );
+        let cname = c_name.to_string();
         if self.functions.iter().any(|f| f.c_name == cname) {
             return;
         }
@@ -1176,14 +1185,14 @@ impl<'a> Lowerer<'a> {
         let Type::Fn(param_tys, ret_ty) = &mi.sig else {
             return;
         };
-        let mut subst: HashMap<Symbol, Type> = HashMap::new();
+        let mut subst: HashMap<Symbol, Type> = subst_in.clone();
         let ret_c = self.mt(ret_ty, &mut subst);
         self.fn_ctx = Some(FnCtx {
             fn_name: format!("{}::{}", type_name, self.name(name)),
             ret_c: ret_c.clone(),
             ret_ty: (**ret_ty).clone(),
             bounds: HashMap::new(),
-            subst: HashMap::new(),
+            subst: subst_in.clone(),
             result_var: None,
             old_map: HashMap::new(),
             check_ensures: false,
@@ -1193,7 +1202,7 @@ impl<'a> Lowerer<'a> {
         let mut mir_params = Vec::new();
         for (prm, pty) in m_ast.params.iter().zip(param_tys.iter()) {
             let cname_p = format!("a_{}", sanitize(&self.name(prm.name)));
-            let mut s2: HashMap<Symbol, Type> = HashMap::new();
+            let mut s2: HashMap<Symbol, Type> = subst.clone();
             mir_params.push((cname_p.clone(), self.mt(pty, &mut s2)));
             let (place, stored) = place_for_param(&cname_p, pty, prm.inout);
             self.bind_scope(
@@ -3318,6 +3327,21 @@ impl<'a> Lowerer<'a> {
                     },
                 }
             }
+            ExprKind::VecLit(elems) => {
+                let vals: Vec<MirExpr> = elems
+                    .iter()
+                    .map(|el| {
+                        if let ExprKind::Ident(s) = &el.kind {
+                            self.mark_transferred(*s);
+                        }
+                        self.lower_value_expr(el)
+                    })
+                    .collect();
+                MirExpr {
+                    ty: ty_c.clone(),
+                    kind: MirExprKind::VecLit { elems: vals },
+                }
+            }
             ExprKind::Array(elems) => {
                 let vals: Vec<MirExpr> = elems
                     .iter()
@@ -3736,7 +3760,7 @@ impl<'a> Lowerer<'a> {
             if is_fn {
                 // function as value → closure init with NULL env (generic handled at call sites;
                 // a bare generic fn value instantiation is unsupported in v1)
-                let gps: Vec<(Symbol, Option<Symbol>)> = self
+                let gps: BoundList = self
                     .generic_fns
                     .get(&sym)
                     .map(|v| v.0.clone())
@@ -5121,32 +5145,42 @@ impl<'a> Lowerer<'a> {
                 .find(|m| m.def_id == *def_id && m.name == name)
                 .cloned()
             {
-                let _ = mi;
                 let def = self.defs[*def_id].clone();
-                if !def.params.is_empty() {
-                    self.unsupported(
-                        format!(
-                            "method '{}' on generic type '{}' is not supported by the v1 backend",
-                            mname,
-                            self.name(def.name)
-                        ),
-                        e.span,
-                    );
-                    return Some(MirExpr {
-                        ty: self.expr_ty_c(e),
-                        kind: MirExprKind::ZeroInit,
-                    });
-                }
-                let _ = def_args;
-                let cname = format!(
+                let base_cname = format!(
                     "hapl__{}__{}",
                     sanitize(&self.name(def.name)),
                     sanitize(&mname)
                 );
-                let recv = self.lower_value_expr(base);
-                let mut call_args = vec![MirCallArg {
-                    inout: false,
-                    expr: recv,
+                let cname = if def.params.is_empty() {
+                    base_cname
+                } else {
+                    let mut s0 = self.subst_now();
+                    let arg_names: Vec<String> = def_args
+                        .iter()
+                        .map(|a| sanitize(&self.mt(a, &mut s0)))
+                        .collect();
+                    format!("{base_cname}__{}", arg_names.join("_"))
+                };
+                if !def.params.is_empty() && self.pending_inst.insert(cname.clone()) {
+                    let subst = self.def_subst_map(*def_id, def_args);
+                    self.queue.push(WorkItem::MethodImpl {
+                        def_id: *def_id,
+                        name,
+                        subst,
+                        c_name: cname.clone(),
+                    });
+                }
+                let recv_is_inout = matches!(&mi.sig, Type::Fn(ps, _) if matches!(ps.first(), Some(Type::Inout(_))));
+                let mut call_args = vec![if recv_is_inout {
+                    MirCallArg {
+                        inout: true,
+                        expr: self.lower_place(base),
+                    }
+                } else {
+                    MirCallArg {
+                        inout: false,
+                        expr: self.lower_value_expr(base),
+                    }
                 }];
                 for a in args {
                     call_args.push(self.lower_call_arg(a));
@@ -5323,7 +5357,44 @@ impl<'a> Lowerer<'a> {
         fty: &Type,
     ) -> String {
         let fname = self.name(sym);
-        let gps: Vec<(Symbol, Option<Symbol>)> = self
+        let mut subst = subst.clone();
+        {
+            let gps_all: Vec<Symbol> = self
+                .generic_fns
+                .get(&sym)
+                .map(|(gps, _)| gps.iter().map(|(p, _)| *p).collect())
+                .unwrap_or_default();
+            if let Some((gps, _)) = self.generic_fns.get(&sym).cloned() {
+                for (p, bound) in &gps {
+                    let Some((iface_sym, bound_args)) = bound else {
+                        continue;
+                    };
+                    let Some(concrete) = subst.get(p).cloned() else {
+                        continue;
+                    };
+                    let Type::Nominal(cid, cargs) = &concrete else {
+                        continue;
+                    };
+                    let Some(iface_id) = self.defs.iter().position(|d| d.name == *iface_sym) else {
+                        continue;
+                    };
+                    let Some(def) = self.defs.get(*cid).cloned() else {
+                        continue;
+                    };
+                    let Some((_, conf_args)) =
+                        def.conforms.iter().find(|(c, _)| *c == iface_id).cloned()
+                    else {
+                        continue;
+                    };
+                    let dsubst = self.def_subst_map(*cid, cargs);
+                    for (pat, carg) in bound_args.iter().zip(conf_args.iter()) {
+                        let conc = carg.substitute_params(&dsubst);
+                        match_ty(pat, &conc, &gps_all, &mut subst);
+                    }
+                }
+            }
+        }
+        let gps: BoundList = self
             .generic_fns
             .get(&sym)
             .map(|v| v.0.clone())
@@ -6075,6 +6146,8 @@ fn match_ty(pat: &Type, actual: &Type, gps: &[Symbol], map: &mut HashMap<Symbol,
         (Type::Slice(a), Type::Slice(b)) | (Type::Inout(a), Type::Inout(b)) => {
             match_ty(a, b, gps, map)
         }
+        (Type::Inout(a), b) => match_ty(a, b, gps, map),
+        (a, Type::Inout(b)) => match_ty(a, b, gps, map),
         (Type::Array(a, _), Type::Array(b, _)) => match_ty(a, b, gps, map),
         (Type::Slice(a), Type::Array(b, _)) | (Type::Array(b, _), Type::Slice(a)) => {
             match_ty(a, b, gps, map)

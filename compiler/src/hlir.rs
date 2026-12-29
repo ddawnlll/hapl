@@ -202,7 +202,7 @@ fn rewrite_expr(e: &mut Expr, next: &mut u32) {
                 }
             }
         }
-        ExprKind::Tuple(es) | ExprKind::Array(es) => {
+        ExprKind::Tuple(es) | ExprKind::Array(es) | ExprKind::VecLit(es) => {
             for x in es.iter_mut() {
                 rewrite_expr(x, next);
             }

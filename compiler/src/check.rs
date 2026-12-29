@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 pub struct ValueSig {
     pub ty: Type,
     /// (param symbol, bound interface symbol?) for generic functions/values.
-    pub generic_params: Vec<(Symbol, Option<Symbol>)>,
+    pub generic_params: BoundList,
 }
 
 struct RuntimeOp {
@@ -62,7 +62,7 @@ pub struct Checker<'a> {
     pub expr_types: HashMap<ExprId, Type>,
     scopes: Vec<HashMap<Symbol, Type>>,
     current_type_params: HashSet<Symbol>,
-    current_bounds: HashMap<Symbol, Symbol>,
+    current_bounds: HashMap<Symbol, (Symbol, Vec<Type>)>,
     fn_ret_stack: Vec<Type>,
     loop_depth: usize,
     unsafe_depth: usize,
@@ -727,21 +727,23 @@ impl<'a> Checker<'a> {
                 }
                 DeclRhs::Function { sig, .. } | DeclRhs::Extern { sig, .. } => {
                     let fty = self.sig_type(sig);
+                    let gps = self.generic_params_of(d);
                     self.values.insert(
                         d.name,
                         ValueSig {
                             ty: fty,
-                            generic_params: self.generic_params_of(d),
+                            generic_params: gps,
                         },
                     );
                 }
                 DeclRhs::Value { ty, .. } => {
                     let vty = self.resolve_type_expr(ty);
+                    let gps = self.generic_params_of(d);
                     self.values.insert(
                         d.name,
                         ValueSig {
                             ty: vty,
-                            generic_params: self.generic_params_of(d),
+                            generic_params: gps,
                         },
                     );
                 }
@@ -751,7 +753,7 @@ impl<'a> Checker<'a> {
                 for ct in &d.conforms {
                     let resolved = self.resolve_type_expr(ct);
                     match &resolved {
-                        Type::Nominal(iface_id, _) => {
+                        Type::Nominal(iface_id, iargs) => {
                             // Accept Imported stubs here: the interface
                             // declaration may be processed later in pass 2
                             // (its placeholder kind is filled in then).
@@ -760,8 +762,12 @@ impl<'a> Checker<'a> {
                                 Some(NominalKind::Interface { .. } | NominalKind::Imported)
                             );
                             if is_iface {
-                                if !self.defs[def_id].conforms.contains(iface_id) {
-                                    self.defs[def_id].conforms.push(*iface_id);
+                                if !self.defs[def_id]
+                                    .conforms
+                                    .iter()
+                                    .any(|(c, _)| c == iface_id)
+                                {
+                                    self.defs[def_id].conforms.push((*iface_id, iargs.clone()));
                                 }
                             } else {
                                 self.err(
@@ -825,20 +831,24 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn generic_params_of(&self, d: &Decl) -> Vec<(Symbol, Option<Symbol>)> {
-        d.type_params
-            .iter()
-            .map(|p| {
-                let bound = p.bound.as_ref().and_then(|b| {
-                    if let TypeKind::Named { name, .. } = &b.kind {
-                        Some(*name)
-                    } else {
-                        None
-                    }
-                });
-                (p.name, bound)
-            })
-            .collect()
+    fn generic_params_of(&mut self, d: &Decl) -> BoundList {
+        let mut out = Vec::new();
+        for p in &d.type_params {
+            let bound = p.bound.as_ref().and_then(|b| {
+                if let TypeKind::Named { name, .. } = &b.kind {
+                    let resolved = self.resolve_type_expr(b);
+                    let args = match &resolved {
+                        Type::Nominal(_, a) => a.clone(),
+                        _ => Vec::new(),
+                    };
+                    Some((*name, args))
+                } else {
+                    None
+                }
+            });
+            out.push((p.name, bound));
+        }
+        out
     }
 
     fn sig_type(&mut self, sig: &FnSig) -> Type {
@@ -861,7 +871,7 @@ impl<'a> Checker<'a> {
             &mut self.current_type_params,
             d.type_params.iter().map(|p| p.name).collect(),
         );
-        let new_bounds: HashMap<Symbol, Symbol> = self
+        let new_bounds: HashMap<Symbol, (Symbol, Vec<Type>)> = self
             .generic_params_of(d)
             .into_iter()
             .filter_map(|(p, b)| b.map(|bi| (p, bi)))
@@ -1445,6 +1455,24 @@ impl<'a> Checker<'a> {
                     _ => Type::Array(Box::new(elem_ty), Some(elems.len() as u64)),
                 }
             }
+            ExprKind::VecLit(elems) => {
+                let exp_elem = match &expected {
+                    Some(Type::Nominal(id, args))
+                        if self.def_name_is(*id, "Vec") && !args.is_empty() =>
+                    {
+                        Some(args[0].clone())
+                    }
+                    Some(Type::Slice(t)) => Some((**t).clone()),
+                    _ => None,
+                };
+                let mut elem_ty = exp_elem.unwrap_or_else(|| self.fresh_var());
+                for e in elems {
+                    let t = self.check_expr(e, Some(elem_ty.clone()));
+                    self.unify_ctx(&elem_ty, &t, e.span, "vec element type");
+                    elem_ty = self.prune(&elem_ty);
+                }
+                Type::Nominal(self.vec_def, vec![elem_ty])
+            }
             ExprKind::Lambda { params, ret, body } => {
                 let mut param_tys = Vec::new();
                 self.scopes.push(HashMap::new());
@@ -1894,7 +1922,7 @@ impl<'a> Checker<'a> {
         match concrete {
             Type::Var(_) | Type::Error => {}
             Type::Param(s) => {
-                if self.current_bounds.get(s) != Some(&iface_sym) {
+                if self.current_bounds.get(s).map(|(i, _)| i) != Some(&iface_sym) {
                     self.err(
                         "HAPL_TYPE_CONFORMANCE_MISSING",
                         format!(
@@ -1909,7 +1937,7 @@ impl<'a> Checker<'a> {
             Type::Nominal(id, _) => {
                 let iface_id = self.def_by_name.get(&iface_sym).copied();
                 let ok = iface_id
-                    .map(|iid| *id == iid || self.defs[*id].conforms.contains(&iid))
+                    .map(|iid| *id == iid || self.defs[*id].conforms.iter().any(|(c, _)| c == &iid))
                     .unwrap_or(false);
                 if !ok {
                     self.err(
@@ -2141,7 +2169,7 @@ impl<'a> Checker<'a> {
                         for (p, bound) in &sig_info.generic_params {
                             if let Some(iface_sym) = bound {
                                 let concrete = subst_map.get(p).map(|v| self.prune(v));
-                                self.check_conformance(concrete.as_ref(), *iface_sym, callee.span);
+                                self.check_conformance(concrete.as_ref(), iface_sym.0, callee.span);
                             }
                         }
                         return (**ret).clone();
@@ -2316,7 +2344,7 @@ impl<'a> Checker<'a> {
         let mname = self.name(name);
         // Interface bound method on a type parameter: x.compare(best)
         if let Type::Param(p) = &base_pruned {
-            if let Some(iface_sym) = self.current_bounds.get(p).copied() {
+            if let Some((iface_sym, bound_args)) = self.current_bounds.get(p).cloned() {
                 if let Some(&iface_id) = self.def_by_name.get(&iface_sym) {
                     if let Some(NominalKind::Interface { methods }) =
                         self.defs.get(iface_id).map(|d| &d.kind)
@@ -2346,6 +2374,16 @@ impl<'a> Checker<'a> {
                                     }
                                     let mut map = HashMap::new();
                                     map.insert(*p, base_pruned.clone());
+                                    if let Some(iface_def) = self.defs.get(iface_id) {
+                                        for (iparam, barg) in
+                                            iface_def.params.iter().zip(bound_args.iter())
+                                        {
+                                            let substituted = barg.substitute_params(
+                                                &HashMap::from([(*p, base_pruned.clone())]),
+                                            );
+                                            map.insert(*iparam, substituted);
+                                        }
+                                    }
                                     for (i, a) in args.iter().enumerate() {
                                         let exp =
                                             params.get(i + 1).map(|t| t.substitute_params(&map));
@@ -2400,7 +2438,7 @@ impl<'a> Checker<'a> {
                         );
                         return Some(Type::Error);
                     }
-                    let recv = params[0].substitute_params(&subst);
+                    let recv = strip_inout(params[0].substitute_params(&subst));
                     self.unify_ctx(&recv, &base_pruned, name_span, "method receiver type");
                     if params.len() - 1 != args.len() {
                         self.err(

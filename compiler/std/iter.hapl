@@ -29,3 +29,42 @@ pub abstraction fold_slice[T, A] of lambda(xs: [T], init: A, f: (A, T) -> A) -> 
 pub abstraction sum_i64s of lambda(xs: [Int64]) -> Int64 {
     fold_slice(xs, 0, lambda(acc: Int64, x: Int64) -> Int64: acc + x)
 }
+
+pub abstraction Iterator[It, Item] of interface {
+    next: lambda(it: inout It) -> Optional[Item],
+}
+
+pub abstraction VecIter[T] of struct {
+    items: Vec[T],
+    index: UIntSize,
+} conforms Iterator[VecIter[T], T] methods {
+    next: lambda(it: inout VecIter[T]) -> Optional[T] {
+        if it.index >= it.items.length {
+            None
+        } else {
+            bind v: T = it.items[it.index]
+            it.index += 1
+            Some(v)
+        }
+    }
+}
+
+pub abstraction vec_iter[T] of lambda(xs: Vec[T]) -> VecIter[T] {
+    VecIter which { items: xs, index: 0 }
+}
+
+pub abstraction count_iter[It: Iterator[It, T], T] of lambda(it: inout It) -> UIntSize {
+    bind mut n: UIntSize = 0
+    bind mut done: Bool = false
+    while !done {
+        match it.next() {
+            Some(_) => {
+                n += 1
+            }
+            None => {
+                done = true
+            }
+        }
+    }
+    n
+}

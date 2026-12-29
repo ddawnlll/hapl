@@ -84,6 +84,9 @@ impl FloatKind {
     }
 }
 
+/// Generic parameter list: (parameter, optional (bound interface, bound type arguments)).
+pub type BoundList = Vec<(Symbol, Option<(Symbol, Vec<Type>)>)>;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Type {
     Void,
@@ -214,7 +217,7 @@ pub struct NominalDef {
     /// (same module ⇒ `.raw` access permitted; imported ⇒ private).
     pub defined_here: bool,
     /// Interface definition ids this type declares conformance to.
-    pub conforms: Vec<usize>,
+    pub conforms: Vec<(usize, Vec<Type>)>,
     /// Defining source file (module), if declared in this compilation.
     pub module_file: Option<crate::span::FileId>,
 }

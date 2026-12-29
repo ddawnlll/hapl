@@ -565,7 +565,7 @@ impl<'a> Walker<'a> {
                     }
                 }
             }
-            ExprKind::Tuple(es) | ExprKind::Array(es) => {
+            ExprKind::Tuple(es) | ExprKind::Array(es) | ExprKind::VecLit(es) => {
                 for x in es {
                     self.walk_expr(x, Ctx::Consume);
                 }

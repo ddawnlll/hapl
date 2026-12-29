@@ -278,6 +278,7 @@ pub enum ExprKind {
     Interp(Vec<StrPart>),
     Tuple(Vec<Expr>),
     Array(Vec<Expr>),
+    VecLit(Vec<Expr>),
     Lambda {
         params: Vec<Param>,
         ret: Option<Box<TypeExpr>>,

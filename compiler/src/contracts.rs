@@ -718,7 +718,7 @@ impl<'a> ContractPass<'a> {
                     }
                 }
             }
-            ExprKind::Tuple(es) | ExprKind::Array(es) => {
+            ExprKind::Tuple(es) | ExprKind::Array(es) | ExprKind::VecLit(es) => {
                 for x in es {
                     self.tier0_walk(x, env, kind, ctx, malformed);
                 }
@@ -1332,7 +1332,7 @@ impl<'a> ContractPass<'a> {
                     }
                 }
             }
-            ExprKind::Tuple(es) | ExprKind::Array(es) => {
+            ExprKind::Tuple(es) | ExprKind::Array(es) | ExprKind::VecLit(es) => {
                 for x in es.clone() {
                     self.walk_expr(&x, env);
                 }

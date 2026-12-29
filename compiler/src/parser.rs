@@ -1520,6 +1520,34 @@ impl<'a> Parser<'a> {
                 self.build_string_expr(tok.span, parts)
             }
             TokenKind::Ident(sym) => {
+                // Vec literal: vec![a, b, ...]
+                if self.interner.resolve(sym) == Some("vec")
+                    && matches!(self.peek_at(1), TokenKind::Bang)
+                    && matches!(self.peek_at(2), TokenKind::LBracket)
+                {
+                    self.bump(); // vec
+                    self.bump(); // !
+                    self.bump(); // [
+                    let mut elems = Vec::new();
+                    if !matches!(self.peek(), TokenKind::RBracket) {
+                        loop {
+                            elems.push(self.parse_expr()?);
+                            if !self.eat(&TokenKind::Comma) {
+                                break;
+                            }
+                            if matches!(self.peek(), TokenKind::RBracket) {
+                                break;
+                            }
+                        }
+                    }
+                    let rb = self.expect(&TokenKind::RBracket, "']' after vec literal")?;
+                    let span = Span {
+                        file: tok.span.file,
+                        start: tok.span.start,
+                        end: rb.span.end,
+                    };
+                    return Some(self.mk_expr(span, ExprKind::VecLit(elems)));
+                }
                 // Type which { … } construction?
                 let lookahead_which = matches!(self.peek_at(1), TokenKind::Ident(_)) && {
                     // check second token text without consuming

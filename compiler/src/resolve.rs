@@ -620,7 +620,7 @@ impl<'a> Resolver<'a> {
                     }
                 }
             }
-            ExprKind::Tuple(es) | ExprKind::Array(es) => {
+            ExprKind::Tuple(es) | ExprKind::Array(es) | ExprKind::VecLit(es) => {
                 for e in es {
                     self.resolve_expr(e);
                 }
