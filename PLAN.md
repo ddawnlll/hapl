@@ -186,3 +186,25 @@ Full detail: `research/audit-current-state.md`. Headlines:
   `--self-test`). Windows native execution still unverified: Wine pkg
   URLs 404 (x86_64/arm64/osx64 variants), no Rosetta, no passwordless
   sudo; MSVC `cl` path untested; remote CI unpushed (no authorization).
+- Post-rejection-#5 rework (2026-12-29): drop glue extended further in
+  MLIR — reassigning a fresh-owned local frees its previous buffer after
+  the new value is evaluated (self-assign is a no-op, avoiding
+  -Wself-assign in generated C), and a fresh-owned local whose only use
+  is as an argument to a top-level function whose parameter provably
+  does not escape (conservative AST fixpoint over the call graph:
+  returns/stores/captures/unknown-callee passes escape) is freed right
+  after the call. Aliasing transfers (returns, aggregates, closures,
+  escaping parameters) remain leak-safe by design; spec §5.2 updated,
+  §5.5 allocator-trap behaviour is now the normative text. Unicode case
+  mapping is now fully variable-length (ß→SS, ſ→S, ı→I, İ→i̇) instead of
+  passing length-changing mappings through unchanged. CLI: legacy-OCaml
+  help text corrected (compiler/legacy/ocaml/) and `fix --safe` accepted
+  (spec §7 syntax now implemented; default-safe semantics explicit).
+  Docs: all 31 zero-byte pages filled with honest current-status content
+  (incl. explicit not-implemented pages), hello-world rewritten in
+  Syntax A, docs README/logo completed. New tests:
+  unicode_case_special_cases, assign_overwrite_rebinds_owned_local,
+  last_use_argument_to_non_escaping_callee (129 tests pass, fmt/clippy
+  clean, ASan runs of assign/last-use programs clean). Windows native
+  execution / MSVC / remote CI remain unverified (blocked: no push
+  authorization, Wine routes exhausted, no Rosetta/sudo).
