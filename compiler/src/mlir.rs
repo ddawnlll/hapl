@@ -4117,6 +4117,35 @@ impl<'a> Lowerer<'a> {
                 }
             }
             BinOp::Lt | BinOp::LtEq | BinOp::Gt | BinOp::GtEq => {
+                if lt_c == "hapl_String" {
+                    let cmp = MirExpr {
+                        ty: "int32_t".into(),
+                        kind: MirExprKind::CallFn {
+                            name: "hapl_str_cmp".into(),
+                            args: vec![
+                                MirCallArg {
+                                    inout: false,
+                                    expr: l,
+                                },
+                                MirCallArg {
+                                    inout: false,
+                                    expr: r,
+                                },
+                            ],
+                        },
+                    };
+                    return MirExpr {
+                        ty: "bool".into(),
+                        kind: MirExprKind::RawBinOp {
+                            op: binop_str(op).into(),
+                            left: Box::new(cmp),
+                            right: Box::new(MirExpr {
+                                ty: "int32_t".into(),
+                                kind: MirExprKind::IntLit("0".into()),
+                            }),
+                        },
+                    };
+                }
                 // nominal comparison via operator table (custom or generated)
                 if let Type::Nominal(def_id, def_args) = &lt {
                     let op_s = binop_str(op);

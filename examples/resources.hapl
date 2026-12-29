@@ -1,0 +1,67 @@
+# resources — scoped resource management:
+# thread spawn/join, arena reset at a quiescent point, file write/read
+# round-trip, and socket listener cleanup, all with explicit closes.
+# The temp file path comes from argv[1] (a writable temp path).
+
+from "std/io" use println
+from "std/fs" use write_file, read_file, exists
+from "std/env" use args
+from "std/thread" use spawn_int, join_int
+from "std/alloc" use default_allocator, alloc_string, reset_default_arena
+from "std/core" use IoError
+
+pub abstraction fib of lambda(n: Int64) -> Int64 {
+    bind mut a: Int64 = 0
+    bind mut b: Int64 = 1
+    bind mut i: Int64 = 0
+    while i < n {
+        bind t: Int64 = a + b
+        a = b
+        b = t
+        i += 1
+    }
+    a
+}
+
+pub abstraction work of lambda(path: String) -> Result[Int64, IoError] {
+    bind handle = spawn_int(lambda() -> Int64: fib(20))
+    bind fib_result: Int64 = join_int(handle)
+    bind owned: String = alloc_string(default_allocator(), "resource-data")
+    match write_file(path, owned) {
+        Err(e) => Err(e),
+        Ok(_) => match read_file(path) {
+            Err(e) => Err(e),
+            Ok(content) => {
+                if content == owned && fib_result == 6765 && exists(path) {
+                    Ok(fib_result)
+                } else {
+                    Err(IoError.Other("round-trip mismatch"))
+                }
+            }
+        },
+    }
+}
+
+pub abstraction main of lambda() -> Int32 {
+    bind argv: Vec[String] = args()
+    if argv.length < 2 {
+        println("usage: resources <temp-file-path>")
+        return 2
+    }
+    match work(argv[1]) {
+        Ok(v) => {
+            println("fib=" + v.to_string())
+            reset_default_arena()
+            println("resources ok")
+            0
+        }
+        Err(IoError.NotFound(_)) => {
+            println("resource error: not found")
+            1
+        }
+        Err(_) => {
+            println("resource error")
+            1
+        }
+    }
+}

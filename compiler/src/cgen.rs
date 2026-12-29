@@ -273,9 +273,11 @@ fn emit_header(
     let (eq_protos, _eq_defs) = emit_eq_helpers(prog, _typedefs);
     let (vec_protos, _vec_defs) = emit_vec_helpers(prog, _typedefs);
     let (drop_protos, _drop_defs) = emit_drop_helpers(prog, _typedefs);
+    let (copy_protos, _copy_defs) = emit_copy_helpers(prog, _typedefs);
     s.push_str(&eq_protos);
     s.push_str(&vec_protos);
     s.push_str(&drop_protos);
+    s.push_str(&copy_protos);
     s.push_str(&format!("#endif /* {guard} */\n"));
     s
 }
@@ -332,9 +334,11 @@ fn emit_source_filtered(
         let (_eqp, eq_defs) = emit_eq_helpers(prog, typedefs);
         let (_vecp, vec_defs) = emit_vec_helpers(prog, typedefs);
         let (_dropp, drop_defs) = emit_drop_helpers(prog, typedefs);
+        let (_copyp, copy_defs) = emit_copy_helpers(prog, typedefs);
         s.push_str(&eq_defs);
         s.push_str(&vec_defs);
         s.push_str(&drop_defs);
+        s.push_str(&copy_defs);
     }
     for f in &prog.functions {
         if f.is_extern {
@@ -701,11 +705,7 @@ impl<'a> Emitter<'a> {
                 self.expr(else_expr)
             ),
             MirExprKind::AllocCopy { expr } => {
-                format!(
-                    "hapl_alloc_copy(&({}), sizeof({}))",
-                    self.expr(expr),
-                    expr.ty
-                )
+                format!("hapl_copy_{}({})", sanitize(&expr.ty), self.expr(expr))
             }
         }
     }
@@ -1366,6 +1366,152 @@ fn emit_eq_helpers(prog: &MirProgram, typedefs: &HashMap<String, MirTypeKind>) -
 /// dropped by MLIR drop statements. Returns (prototypes, definitions);
 /// definitions are emitted once (main module), prototypes in the common
 /// header. Field drops recurse into String/Vec/nominal fields.
+
+/// Generate `hapl_copy_<Type>` helpers for AllocCopy sites (recursive
+/// enum payloads): heap-copy a value and return its pointer. Definitions
+/// are emitted once (main module); prototypes live in the common header.
+fn emit_copy_helpers(
+    prog: &MirProgram,
+    typedefs: &HashMap<String, MirTypeKind>,
+) -> (String, String) {
+    use std::collections::BTreeSet;
+    fn visit_expr(e: &MirExpr, tys: &mut BTreeSet<String>) {
+        match &e.kind {
+            MirExprKind::AllocCopy { expr } => {
+                tys.insert(expr.ty.clone());
+                visit_expr(expr, tys);
+            }
+            MirExprKind::CallFn { args, .. } => {
+                for a in args {
+                    visit_expr(&a.expr, tys);
+                }
+            }
+            MirExprKind::CheckedBinOp { left, right, .. }
+            | MirExprKind::RawBinOp { left, right, .. } => {
+                visit_expr(left, tys);
+                visit_expr(right, tys);
+            }
+            MirExprKind::UnaryOp { expr, .. }
+            | MirExprKind::Deref { expr }
+            | MirExprKind::ToString { expr, .. }
+            | MirExprKind::ToCString { expr }
+            | MirExprKind::Cast { expr, .. } => visit_expr(expr, tys),
+            MirExprKind::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                visit_expr(cond, tys);
+                visit_expr(then_expr, tys);
+                visit_expr(else_expr, tys);
+            }
+            MirExprKind::CallValue { callee, args } => {
+                visit_expr(callee, tys);
+                for a in args {
+                    visit_expr(&a.expr, tys);
+                }
+            }
+            MirExprKind::Member { base, .. } => visit_expr(base, tys),
+            MirExprKind::IndexChecked { base, index } => {
+                visit_expr(base, tys);
+                visit_expr(index, tys);
+            }
+            MirExprKind::StructInit { fields, .. } => {
+                for (_, f) in fields {
+                    visit_expr(f, tys);
+                }
+            }
+            MirExprKind::ArrayInit { elems, .. } => {
+                for el in elems {
+                    visit_expr(el, tys);
+                }
+            }
+            MirExprKind::EnumInit { payload, .. } => {
+                if let Some(p) = payload {
+                    visit_expr(p, tys);
+                }
+            }
+            MirExprKind::OpaqueInit { value, .. } => visit_expr(value, tys),
+            MirExprKind::ClosureInit { env, .. } => {
+                if let Some(ev) = env {
+                    visit_expr(ev, tys);
+                }
+            }
+            MirExprKind::StringConcat { parts } => {
+                for p in parts {
+                    visit_expr(p, tys);
+                }
+            }
+            MirExprKind::CheckExpr { cond, value, .. } => {
+                visit_expr(cond, tys);
+                visit_expr(value, tys);
+            }
+            _ => {}
+        }
+    }
+    fn visit_stmts(stmts: &[MirStmt], tys: &mut BTreeSet<String>) {
+        for st in stmts {
+            match st {
+                MirStmt::Let { init: Some(i), .. } => visit_expr(i, tys),
+                MirStmt::Assign { target, value } => {
+                    visit_expr(target, tys);
+                    visit_expr(value, tys);
+                }
+                MirStmt::Return(Some(e)) => visit_expr(e, tys),
+                MirStmt::If {
+                    cond,
+                    then_body,
+                    else_body,
+                } => {
+                    visit_expr(cond, tys);
+                    visit_stmts(then_body, tys);
+                    visit_stmts(else_body, tys);
+                }
+                MirStmt::While { cond, body } => {
+                    visit_expr(cond, tys);
+                    visit_stmts(body, tys);
+                }
+                MirStmt::Expr(e) => visit_expr(e, tys),
+                MirStmt::Block(body) => visit_stmts(body, tys),
+                MirStmt::Check { cond, .. } => visit_expr(cond, tys),
+                MirStmt::Match { arms, .. } => {
+                    for a in arms {
+                        for c in &a.conds {
+                            visit_expr(c, tys);
+                        }
+                        visit_stmts(&a.binds, tys);
+                        visit_stmts(&a.body, tys);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut tys: BTreeSet<String> = BTreeSet::new();
+    for f in &prog.functions {
+        visit_stmts(&f.body, &mut tys);
+    }
+    for g in &prog.globals {
+        if let Some(i) = &g.init {
+            visit_expr(i, &mut tys);
+        }
+    }
+    visit_stmts(&prog.init_stmts, &mut tys);
+    let mut protos = String::new();
+    let mut defs = String::new();
+    for ty in &tys {
+        if !typedefs.contains_key(ty) && ty != "hapl_VecStr" {
+            continue;
+        }
+        let helper = format!("hapl_copy_{}", sanitize(ty));
+        protos.push_str(&format!("{ty}* {helper}({ty} v);\n"));
+        defs.push_str(&format!(
+            "{ty}* {helper}({ty} v) {{\n    {ty}* p = ({ty}*)hapl_alloc(sizeof({ty}), _Alignof({ty}));\n    *p = v;\n    return p;\n}}\n\n"
+        ));
+    }
+    (protos, defs)
+}
+
 fn emit_drop_helpers(
     prog: &MirProgram,
     typedefs: &HashMap<String, MirTypeKind>,

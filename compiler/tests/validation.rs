@@ -434,3 +434,28 @@ fn bench_hapl_matches_c_baseline() {
     assert_eq!(out, out2);
     assert_eq!(out, "fib=832040 sum=500000500000 vec=4999950000\n");
 }
+
+#[test]
+fn datastructures_self_checks_pass() {
+    if !cc_available() {
+        return;
+    }
+    let (_dir, exe) = build_example("datastructures.hapl");
+    let (ok, out, err, _c) = run(&exe, &[]);
+    assert!(ok, "stderr: {err}");
+    assert_eq!(out, "all tests passed\n");
+}
+
+#[test]
+fn resources_roundtrip_and_thread() {
+    if !cc_available() {
+        return;
+    }
+    let (_dir, exe) = build_example("resources.hapl");
+    let fdir = temp_dir("resdata");
+    let target = fdir.join("data.txt");
+    let (ok, out, err, _c) = run(&exe, &[&target.display().to_string()]);
+    assert!(ok, "stderr: {err}");
+    assert_eq!(out, "fib=6765\nresources ok\n");
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "resource-data");
+}

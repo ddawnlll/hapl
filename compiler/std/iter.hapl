@@ -1,0 +1,31 @@
+# std/iter — iterator combinators over slices (eager; no lazy iterator types in v1).
+
+pub abstraction map_slice[T, U] of lambda(xs: [T], f: (T) -> U) -> Vec[U] {
+    bind mut out: Vec[U] = vec_new()
+    for x in xs {
+        out.push(f(x))
+    }
+    out
+}
+
+pub abstraction filter_slice[T] of lambda(xs: [T], pred: (T) -> Bool) -> Vec[T] {
+    bind mut out: Vec[T] = vec_new()
+    for x in xs {
+        if pred(x) {
+            out.push(x)
+        }
+    }
+    out
+}
+
+pub abstraction fold_slice[T, A] of lambda(xs: [T], init: A, f: (A, T) -> A) -> A {
+    bind mut acc: A = init
+    for x in xs {
+        acc = f(acc, x)
+    }
+    acc
+}
+
+pub abstraction sum_i64s of lambda(xs: [Int64]) -> Int64 {
+    fold_slice(xs, 0, lambda(acc: Int64, x: Int64) -> Int64: acc + x)
+}

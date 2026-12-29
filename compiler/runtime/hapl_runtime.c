@@ -650,7 +650,14 @@ hapl_VecStr hapl_runtime_args(int argc, char **argv) {
         out.ptr = (hapl_String *)hapl_alloc(sizeof(hapl_String), 8u);
         return out;
     }
+#ifndef HAPL_FREESTANDING
+    out.ptr = (hapl_String *)malloc(out.len * sizeof(hapl_String));
+    if (out.ptr == NULL && out.len > 0) {
+        hapl_fail("out of memory (argv)");
+    }
+#else
     out.ptr = (hapl_String *)hapl_alloc(out.len * sizeof(hapl_String), 8u);
+#endif
     for (i = 0; i < argc; i++) {
         out.ptr[i] = hapl_str_from_cstr(argv[i]);
     }

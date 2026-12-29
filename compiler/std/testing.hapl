@@ -1,0 +1,64 @@
+# std/testing — tiny assertion helpers for test programs.
+# Convention: a *_test.hapl main returns 0 when all checks pass
+# (see `haplc test` discovery). These helpers return Result[Void, String]
+# so tests compose with `?` in Result-returning test mains, or use
+# check_* which print and return a failure count-friendly Bool.
+
+from "std/io" use println
+
+pub abstraction assert_true of lambda(cond: Bool, message: String) -> Result[Void, String] {
+    if cond {
+        Ok(())
+    } else {
+        Err(message)
+    }
+}
+
+pub abstraction assert_eq_i64 of lambda(actual: Int64, expected: Int64, message: String) -> Result[Void, String] {
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(message + ": expected " + expected.to_string() + ", got " + actual.to_string())
+    }
+}
+
+pub abstraction assert_eq_str of lambda(actual: String, expected: String, message: String) -> Result[Void, String] {
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(message + ": expected '" + expected + "', got '" + actual + "'")
+    }
+}
+
+pub abstraction report of lambda(name: String, result: Result[Void, String]) -> Int64 {
+    match result {
+        Ok(_) => {
+            println("PASS " + name)
+            0
+        }
+        Err(e) => {
+            println("FAIL " + name + ": " + e)
+            1
+        }
+    }
+}
+
+pub abstraction finish of lambda(failures: Int64) -> Int32 {
+    if failures == 0 {
+        println("all tests passed")
+        0
+    } else {
+        println(failures.to_string() + " test(s) failed")
+        1
+    }
+}
+
+pub abstraction failures_of of lambda(r: Result[Void, String]) -> Int64 {
+    match r {
+        Ok(_) => 0,
+        Err(e) => {
+            println("FAIL: " + e)
+            1
+        }
+    }
+}

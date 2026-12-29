@@ -1,0 +1,153 @@
+# datastructures — a small library exercised as a program:
+# a Vec-backed stack, a sorted-vector map, and a recursive linked list.
+# `main` runs assert-based self-checks (see std/testing).
+
+from "std/io" use println
+from "std/testing" use assert_eq_i64, assert_true, failures_of, finish
+
+pub abstraction IntStack of struct {
+    items: Vec[Int64],
+}
+
+pub abstraction stack_new of lambda() -> IntStack {
+    IntStack which { items: vec_new() }
+}
+
+pub abstraction stack_push of lambda(s: IntStack, v: Int64) -> IntStack {
+    bind mut items: Vec[Int64] = s.items
+    items.push(v)
+    IntStack which { items: items }
+}
+
+pub abstraction stack_pop of lambda(s: inout IntStack) -> Optional[Int64] {
+    s.items.pop()
+}
+
+pub abstraction stack_peek of lambda(s: IntStack) -> Optional[Int64] {
+    if s.items.length == 0 {
+        None
+    } else {
+        Some(s.items[s.items.length - 1])
+    }
+}
+
+pub abstraction Pair of struct {
+    key: String,
+    value: Int64,
+}
+
+pub abstraction SortedMap of struct {
+    entries: Vec[Pair],
+}
+
+pub abstraction map_get of lambda(m: SortedMap, key: String) -> Optional[Int64] {
+    bind mut found: Optional[Int64] = None
+    for e in m.entries {
+        if e.key == key {
+            found = Some(e.value)
+        }
+    }
+    found
+}
+
+pub abstraction map_put of lambda(m: SortedMap, key: String, value: Int64) -> SortedMap {
+    bind mut entries: Vec[Pair] = vec_new()
+    bind mut inserted: Bool = false
+    for e in m.entries {
+        if e.key == key {
+            entries.push(Pair which { key: key, value: value })
+            inserted = true
+        } else if !inserted && key < e.key {
+            entries.push(Pair which { key: key, value: value })
+            entries.push(e)
+            inserted = true
+        } else {
+            entries.push(e)
+        }
+    }
+    if !inserted {
+        entries.push(Pair which { key: key, value: value })
+    }
+    SortedMap which { entries: entries }
+}
+
+pub abstraction IntList of enum {
+    Nil,
+    Cons(Int64, IntList),
+}
+
+pub abstraction list_sum of lambda(xs: IntList) -> Int64 {
+    match xs {
+        IntList.Nil => 0,
+        IntList.Cons(h, t) => h + list_sum(t),
+    }
+}
+
+pub abstraction list_map of lambda(xs: IntList) -> IntList {
+    match xs {
+        IntList.Nil => IntList.Nil,
+        IntList.Cons(h, t) => IntList.Cons(h * 2, list_map(t)),
+    }
+}
+
+pub abstraction main of lambda() -> Int32 {
+    bind mut failures: Int64 = 0
+    bind mut st: IntStack = stack_new()
+    st = stack_push(st, 10)
+    st = stack_push(st, 32)
+    match stack_peek(st) {
+        Some(v) => {
+            failures += failures_of(assert_eq_i64(v, 32, "peek"))
+        }
+        None => {
+            failures += 1
+        }
+    }
+    match stack_pop(inout st) {
+        Some(v) => {
+            failures += failures_of(assert_eq_i64(v, 32, "pop returns 32"))
+        }
+        None => {
+            failures += 1
+        }
+    }
+    match stack_pop(inout st) {
+        Some(v) => {
+            failures += failures_of(assert_eq_i64(v, 10, "pop returns 10"))
+        }
+        None => {
+            failures += 1
+        }
+    }
+    match stack_pop(inout st) {
+        Some(_) => {
+            failures += 1
+        }
+        None => {}
+    }
+    bind empty_map: SortedMap = SortedMap which { entries: vec_new() }
+    bind m1: SortedMap = map_put(empty_map, "b", 2)
+    bind m2: SortedMap = map_put(m1, "a", 1)
+    bind m3: SortedMap = map_put(m2, "b", 20)
+    match map_get(m3, "a") {
+        Some(v) => {
+            failures += failures_of(assert_eq_i64(v, 1, "map get a"))
+        }
+        None => {
+            failures += 1
+        }
+    }
+    match map_get(m3, "b") {
+        Some(v) => {
+            failures += failures_of(assert_eq_i64(v, 20, "map overwrite b"))
+        }
+        None => {
+            failures += 1
+        }
+    }
+    failures += failures_of(assert_true(m3.entries.length == 2, "map size"))
+    bind xs: IntList = IntList.Cons(1, IntList.Cons(2, IntList.Cons(3, IntList.Nil)))
+    failures += failures_of(assert_eq_i64(list_sum(xs), 6, "list sum"))
+    failures += failures_of(assert_eq_i64(list_sum(list_map(xs)), 12, "list map x2 sum"))
+    finish(failures)
+}
