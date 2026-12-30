@@ -133,8 +133,7 @@ non-owning locals is then trivially satisfied).
 `unsafe { … }` blocks and `*const T` / `*mut T` types exit this model:
 arbitrary aliasing, pointer arithmetic, uninitialised memory, and FFI calls live
 there and only there. Safe code cannot dereference raw pointers, forge references,
-or call `extern` functions. Every `unsafe` block is a named audit point: the
-compiler can list them (`hapl query unsafe`), and CI lints their size/count.
+or use volatile/inline-assembly intrinsics. Every `unsafe` block is a named audit point: `haplc query unsafe` lists them for audit.
 This section is the *entire* safety boundary story — if the analysis has a bug,
 it is in §5.3 disjointness or §5.1 liveness; both are local and test-heavy (§9).
 

@@ -8,7 +8,7 @@ What you could do **better** in HAPL:
 | ------------------------- | --------------------------------- |
 | Large-scale apps          | Rich type system                  |
 | Security-first operations | Verbose typing                    |
-| Optimized kernels         | Zig backend                       |
+| Optimized kernels         | C17 backend (freestanding/kernel-ready)                       |
 | Scripts                   | Piping syntax                     |
 | Learning something new    | Different approach to programming |
 

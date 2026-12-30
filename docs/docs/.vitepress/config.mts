@@ -246,7 +246,14 @@ export default defineConfig({
           { text: 'AI Prompt', link: '/future/prompt' }
         ]
       }
-    ],
+          {
+        text: 'Kernel Development',
+        collapsed: false,
+        items: [
+          { text: 'Kernel Development', link: '/kernel' }
+        ]
+      },
+],
 
     socialLinks: [
       { icon: 'github', link: 'https://github.com/yourusername/holy-apl' }

@@ -79,7 +79,7 @@ This directory introduces HAPL (HOLY Abstractive Programming Language) and its f
 |------|----------------|
 | Large-scale apps | Rich type system |
 | Security-first operations | Verbose typing |
-| Optimized kernels | Zig backend |
+| Optimized kernels | C17 backend (freestanding/kernel-ready) |
 | Scripts | Piping syntax |
 | Learning new paradigms | Different approach to programming |
 

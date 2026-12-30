@@ -7,7 +7,7 @@ declarations and imported by the referencing file are visible
 
 | Module | Contents |
 |---|---|
-| `core` | Error/option/result types, `Comparable`, `OrderedInt`, conversions |
+| `core` | Error/option/result types, `Comparable`, `OrderedInt`, `MemoryOrder`, `CompactPtr`, conversions |
 | `io` | `print`/`println`, UTF-8 validation/decode, `trim`, `split_lines`, `to_upper`/`to_lower`, numeric parsing/formatting |
 | `fs` | File read/write/exists returning `Result` values |
 | `env` | Program arguments, environment lookup |
@@ -22,7 +22,9 @@ declarations and imported by the referencing file are visible
 | `process` | Run-and-capture subprocesses, `cwd`, `exit_with` |
 | `net` | TCP listen/accept/read/write over the runtime sockets |
 | `alloc` | Allocation accounting (`total` bytes) on the hosted runtime |
-| `thread` | Thread spawn/join (`spawn_int`/`join_int`), `yield_now`, `current_thread_id` |
+| `thread` | Thread spawn/join (`spawn_int`/`join_int`), `yield_now`, `current_thread_id`, `cpu_id` (per-CPU index) |
+| `trap` | Configurable runtime trap handler (`set_trap_handler`) |
+| `datastack` | Explicit bump data stack over a caller buffer (`init_data_stack`, `ds_alloc`, `ds_mark`/`ds_rewind`) |
 | `json` | JSON value representation, parse and render |
 
 Exact signatures are normative in the module sources themselves;
