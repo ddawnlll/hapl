@@ -25,6 +25,51 @@ pub abstraction divide of lambda(a: Int64, b: Int64) -> Int64
   (the value being constructed/validated).
 - An optional message: `requires b != 0 else "denominator"` — string literal only.
 
+## 4.1a Allocation clauses (`allocation_free`, `alloc_budget`)
+
+Functions may carry two additional clauses (functions only in v1):
+
+```hapl
+pub abstraction checksum of lambda(xs: [Int64]) -> Int64
+    allocation_free
+{
+    xs[0] + xs[1]
+}
+
+pub abstraction build_state of lambda() -> Int64
+    alloc_budget: 2
+{
+    bind a: Vec[Int64] = vec![1]
+    bind b: Vec[Int64] = vec![2]
+    0
+}
+```
+
+- `allocation_free` asserts the function performs no allocation on any
+  path. The verifier (conservative, whole-program fixpoint over the
+  call graph) rejects every allocating site in the body with
+  `HAPL_ALLOC_IN_ALLOCATION_FREE`: string interpolation/concatenation
+  and other operations whose result type is `String`/`Vec`, `vec![...]`
+  literals, closure creation, calls to functions that are not
+  themselves allocation-free, method/unknown/extern calls, and calls
+  to `print`/`println` with non-`String` arguments (stringification
+  allocates). String literals, numeric conversion intrinsics,
+  indexing/slicing, and `print`/`println` of a `String` allocate
+  nothing and are permitted.
+- `alloc_budget: N` caps the *static allocation-site count* of the
+  body at N (`HAPL_ALLOC_BUDGET_EXCEEDED` above it). The count is over
+  allocating expressions in the function body; calls to
+  allocation-free functions contribute 0, other call sites contribute
+  1 each. It is a static site budget, not a dynamic allocation count.
+- The two clauses are mutually exclusive, may not be duplicated, and
+  `alloc_budget` requires a non-negative integer literal; violations
+  are `HAPL_ALLOC_BAD_CLAUSE`. Unknown is never silently accepted:
+  anything the verifier cannot prove allocation-free counts as
+  allocating.
+- Deterministic cleanup of the values such functions do handle is the
+  drop discipline of §5.2; allocation-freedom says nothing about
+  freeing, only about allocating.
+
 ## 4.2 The four states (normative)
 
 Every clause × site is classified **proven**, **disproven**, **unknown**, or

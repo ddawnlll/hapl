@@ -102,6 +102,19 @@ trap action still runs (hosted: message to stderr and abort;
 freestanding: halt loop), so handlers that must stop execution should
 not return (§5.5 handlers are not a recovery mechanism).
 
+## 5.5a Allocation-free verification
+
+The `allocation_free` / `alloc_budget` clauses (syntax and states in
+§4.1a) are verified against this memory model: every construct the
+model counts as allocating (owned string/vec buffer creation,
+concatenation/interpolation results, closure environments, calls into
+non-verified code) is an allocation site for the verifier. Because the
+verifier is conservative, some programs that would not allocate at
+run time are still rejected; the converse never happens — a function
+accepted as `allocation_free` performs no allocation on any path,
+including early returns and match exits (deterministic cleanup of its
+non-owning locals is then trivially satisfied).
+
 ## 5.6 Strings, slices, arrays
 
 - `String` is an owned UTF-8 buffer (ptr+len+capacity in its owning value).
