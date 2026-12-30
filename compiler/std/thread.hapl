@@ -23,3 +23,12 @@ pub abstraction c_thread_self of extern "hapl_thread_self" lambda() -> Int64
 pub abstraction current_thread_id of lambda() -> Int64 {
     c_thread_self()
 }
+
+pub abstraction c_cpu_id of extern "hapl_cpu_id" lambda() -> UIntSize
+
+# Current CPU id. Hosted builds report 0 (single-CPU view);
+# freestanding embedders override hapl_cpu_id (weak symbol where
+# supported) to report the real per-CPU index for per-CPU arrays.
+pub abstraction cpu_id of lambda() -> UIntSize {
+    c_cpu_id()
+}

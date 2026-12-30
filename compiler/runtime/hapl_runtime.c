@@ -1049,6 +1049,12 @@ int64_t hapl_thread_self(void) {
 #endif
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak)) uint64_t hapl_cpu_id(void) { return 0; }
+#else
+uint64_t hapl_cpu_id(void) { return 0; }
+#endif
+
 int64_t hapl_exit_app(int64_t code) {
 #ifndef HAPL_FREESTANDING
     exit((int)code);

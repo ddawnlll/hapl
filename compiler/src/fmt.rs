@@ -102,6 +102,9 @@ impl<'a> Printer<'a> {
 
     fn decl(&mut self, d: &Decl, ind: usize) {
         self.out.push_str(&indent_str(ind));
+        if d.thread_local {
+            self.out.push_str("thread_local ");
+        }
         if d.is_pub {
             self.out.push_str("pub ");
         }

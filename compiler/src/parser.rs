@@ -241,6 +241,9 @@ impl<'a> Parser<'a> {
                 })
             }
             TokenKind::Pub | TokenKind::Abstraction => self.parse_decl().map(Item::Decl),
+            TokenKind::Ident(sym) if self.interner.resolve(*sym) == Some("thread_local") => {
+                self.parse_decl().map(Item::Decl)
+            }
             _ => {
                 self.err_expected(
                     "a declaration ('abstraction …'), import ('from … use …'), or 'static_assert'",
@@ -306,6 +309,7 @@ impl<'a> Parser<'a> {
 
     fn parse_decl(&mut self) -> PResult<Decl> {
         let start_tok = self.peek_token().clone();
+        let thread_local = self.eat_contextual("thread_local");
         let is_pub = self.eat(&TokenKind::Pub);
         self.expect(&TokenKind::Abstraction, "'abstraction'")?;
         let (name, name_span) = self.expect_ident("declaration name after 'abstraction'")?;
@@ -386,6 +390,7 @@ impl<'a> Parser<'a> {
                 end: self.peek_token().span.start,
             },
             is_pub,
+            thread_local,
             name,
             name_span,
             type_params,

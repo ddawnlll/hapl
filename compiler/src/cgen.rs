@@ -224,7 +224,11 @@ fn emit_header(
         s.push('\n');
     }
     for g in &prog.globals {
-        s.push_str(&format!("extern {} {};\n", g.ty, g.c_name));
+        if g.thread_local {
+            s.push_str(&format!("extern _Thread_local {} {};\n", g.ty, g.c_name));
+        } else {
+            s.push_str(&format!("extern {} {};\n", g.ty, g.c_name));
+        }
     }
     for f in &prog.functions {
         // Functions already declared in hapl_runtime.h are not redeclared
@@ -253,6 +257,7 @@ fn emit_header(
             "hapl_run_capture",
             "hapl_thread_spawn",
             "hapl_thread_join",
+            "qsort",
             "hapl_set_trap_handler",
             "hapl_set_allocator",
             "hapl_reset_allocator",
@@ -326,8 +331,25 @@ fn emit_source_filtered(
         }
         emitted_global = true;
         match &g.init {
-            Some(init) => s.push_str(&format!("{} {} = {};\n", g.ty, g.c_name, em.expr(init))),
-            None => s.push_str(&format!("{} {};\n", g.ty, g.c_name)),
+            Some(init) => {
+                if g.thread_local {
+                    s.push_str(&format!(
+                        "_Thread_local {} {} = {};\n",
+                        g.ty,
+                        g.c_name,
+                        em.expr(init)
+                    ))
+                } else {
+                    s.push_str(&format!("{} {} = {};\n", g.ty, g.c_name, em.expr(init)))
+                }
+            }
+            None => {
+                if g.thread_local {
+                    s.push_str(&format!("_Thread_local {} {};\n", g.ty, g.c_name))
+                } else {
+                    s.push_str(&format!("{} {};\n", g.ty, g.c_name))
+                }
+            }
         }
     }
     if emitted_global {
@@ -700,7 +722,20 @@ impl<'a> Emitter<'a> {
                     Some(ev) => self.expr(ev),
                     None => "NULL".to_string(),
                 };
-                format!("(({closure_ty}){{ .env = {env_s}, .fn = {fn_name} }})")
+                // The generated lambda takes a typed env pointer while the
+                // closure typedef's .fn field is env-erased (void*): cast
+                // explicitly at initialization (capturing closures).
+                let fn_s = if env.is_some() {
+                    match self.typedefs.get(closure_ty) {
+                        Some(MirTypeKind::Closure { params, ret }) => {
+                            format!("(({} (*)({})){})", ret, params.join(", "), fn_name)
+                        }
+                        _ => fn_name.clone(),
+                    }
+                } else {
+                    fn_name.clone()
+                };
+                format!("(({closure_ty}){{ .env = {env_s}, .fn = {fn_s} }})")
             }
             MirExprKind::StringConcat { parts } => {
                 if parts.is_empty() {
@@ -768,6 +803,40 @@ impl<'a> Emitter<'a> {
                     )
                 }
             }
+            MirExprKind::Atomic {
+                kind,
+                ptr,
+                val,
+                expected,
+                order,
+            } => match kind {
+                crate::mlir::AtomicKind::Load => format!(
+                    "__atomic_load_n(({}), {})",
+                    self.expr(ptr.as_ref().unwrap()),
+                    order
+                ),
+                crate::mlir::AtomicKind::Store => format!(
+                    "__atomic_store_n(({}), ({}), {})",
+                    self.expr(ptr.as_ref().unwrap()),
+                    self.expr(val.as_ref().unwrap()),
+                    order
+                ),
+                crate::mlir::AtomicKind::Add => format!(
+                    "__atomic_fetch_add(({}), ({}), {})",
+                    self.expr(ptr.as_ref().unwrap()),
+                    self.expr(val.as_ref().unwrap()),
+                    order
+                ),
+                crate::mlir::AtomicKind::Cas => format!(
+                    "__atomic_compare_exchange_n(({}), &({}), ({}), 0, {}, {})",
+                    self.expr(ptr.as_ref().unwrap()),
+                    self.expr(expected.as_ref().unwrap()),
+                    self.expr(val.as_ref().unwrap()),
+                    order,
+                    order
+                ),
+                crate::mlir::AtomicKind::Fence => format!("__atomic_thread_fence({})", order),
+            },
             MirExprKind::AllocCopy { expr } => {
                 format!("hapl_copy_{}({})", sanitize(&expr.ty), self.expr(expr))
             }

@@ -161,6 +161,7 @@ int64_t hapl_thread_join(int64_t handle);
 void hapl_sleep_ms(int64_t ms);
 void hapl_thread_yield(void);
 int64_t hapl_thread_self(void);
+uint64_t hapl_cpu_id(void);
 int64_t hapl_exit_app(int64_t code);
 hapl_String hapl_cwd(void);
 hapl_F64Result hapl_parse_f64(hapl_String s);

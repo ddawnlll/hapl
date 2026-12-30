@@ -39,6 +39,7 @@ pub struct ImportDecl {
 pub struct Decl {
     pub span: Span,
     pub is_pub: bool,
+    pub thread_local: bool,
     pub name: Symbol,
     pub name_span: Span,
     pub type_params: Vec<TypeParam>,

@@ -51,3 +51,11 @@ pub abstraction OrderedInt of struct {
 pub abstraction Comparable[T] of interface {
     compare: lambda(lhs: T, rhs: T) -> Ordering,
 }
+
+pub abstraction MemoryOrder of enum {
+    Relaxed,
+    Acquire,
+    Release,
+    AcqRel,
+    SeqCst,
+}

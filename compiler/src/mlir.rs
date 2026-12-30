@@ -82,6 +82,7 @@ pub struct MirGlobal {
     pub c_name: String,
     pub ty: String,
     pub init: Option<MirExpr>,
+    pub thread_local: bool,
 }
 
 #[derive(Debug, Default)]
@@ -102,6 +103,15 @@ pub struct MirExpr {
     pub kind: MirExprKind,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AtomicKind {
+    Load,
+    Store,
+    Add,
+    Cas,
+    Fence,
+}
+
 #[derive(Debug, Clone)]
 pub enum MirExprKind {
     AddrOf(Box<MirExpr>),
@@ -116,6 +126,13 @@ pub enum MirExprKind {
     Asm {
         template: String,
         args: Vec<MirExpr>,
+    },
+    Atomic {
+        kind: AtomicKind,
+        ptr: Option<Box<MirExpr>>,
+        val: Option<Box<MirExpr>>,
+        expected: Option<Box<MirExpr>>,
+        order: String,
     },
     IntLit(String),
     FloatLit(String),
@@ -599,6 +616,7 @@ impl<'a> Lowerer<'a> {
                     self.scopes.pop();
                     let constish = self.is_const_expr(&init_expr);
                     self.globals.push(MirGlobal {
+                        thread_local: d.thread_local,
                         module: self.stem_for(d.span.file),
                         c_name: cname.clone(),
                         ty: ty_c.clone(),
@@ -2432,6 +2450,14 @@ impl<'a> Lowerer<'a> {
                 if let Some(sv) = self.lookup_scope(*sym) {
                     return self.access_expr(sv);
                 }
+                if let Some(decl) = self.decls_by_name.get(sym) {
+                    if matches!(decl.rhs, DeclRhs::Value { .. }) {
+                        return MirExpr {
+                            ty: self.expr_ty_c(e),
+                            kind: MirExprKind::Var(format!("hapl__{}", sanitize(&self.name(*sym)))),
+                        };
+                    }
+                }
                 let ty = self.expr_ty_c(e);
                 MirExpr {
                     ty,
@@ -3929,13 +3955,17 @@ impl<'a> Lowerer<'a> {
                     if !self.typedefs.contains_key(&closure_ty) {
                         self.typedefs.insert(
                             closure_ty.clone(),
-                            MirTypeKind::Closure { params: all, ret },
+                            MirTypeKind::Closure {
+                                params: all,
+                                ret: ret.clone(),
+                            },
                         );
                     }
+                    let fn_name = self.env_adapter_for(&fn_c, &ps, &ret);
                     return MirExpr {
                         ty: closure_ty.clone(),
                         kind: MirExprKind::ClosureInit {
-                            fn_name: fn_c,
+                            fn_name,
                             closure_ty,
                             env: None,
                         },
@@ -4471,6 +4501,164 @@ impl<'a> Lowerer<'a> {
         None
     }
 
+    fn env_adapter_for(&mut self, fn_c: &str, ps: &[String], ret: &str) -> String {
+        if ret.is_empty() {
+            return fn_c.to_string();
+        }
+        let adapter = format!("{fn_c}__env_adapter");
+        if self.fn_sigs.contains_key(&adapter) {
+            return adapter;
+        }
+        let mut params: Vec<(String, String)> = vec![("a_env".into(), "void*".into())];
+        for (i, ty) in ps.iter().enumerate() {
+            params.push((format!("a{i}"), ty.clone()));
+        }
+        let call_args: Vec<MirCallArg> = ps
+            .iter()
+            .enumerate()
+            .map(|(i, ty)| MirCallArg {
+                inout: false,
+                expr: MirExpr {
+                    ty: ty.clone(),
+                    kind: MirExprKind::Var(format!("a{i}")),
+                },
+            })
+            .collect();
+        self.functions.push(MirFn {
+            module: self.current_module.clone(),
+            c_name: adapter.clone(),
+            params: params.clone(),
+            ret: ret.to_string(),
+            body: vec![MirStmt::Return(Some(MirExpr {
+                ty: ret.to_string(),
+                kind: MirExprKind::CallFn {
+                    name: fn_c.to_string(),
+                    args: call_args,
+                },
+            }))],
+            is_extern: false,
+            extern_symbol: None,
+            comment: format!("env adapter for {fn_c}"),
+        });
+        let mut sig_params: Vec<String> = vec!["void*".into()];
+        sig_params.extend(ps.iter().cloned());
+        self.fn_sigs
+            .insert(adapter.clone(), (sig_params, ret.to_string()));
+        adapter
+    }
+
+    fn plain_adapter_for(
+        &mut self,
+        fn_name: &str,
+        arg_expr: &Expr,
+        is_lambda_literal: bool,
+    ) -> String {
+        let adapter = format!("{fn_name}__plain");
+        if self.fn_sigs.contains_key(&adapter) {
+            return adapter;
+        }
+        let (param_tys, ret_ty) = match self.expr_types.get(&arg_expr.id) {
+            Some(Type::Fn(ps, r)) => (ps.clone(), (**r).clone()),
+            _ => (Vec::new(), Type::Void),
+        };
+        let mut subst = self.subst_now();
+        let param_tys_c: Vec<String> = param_tys.iter().map(|pt| self.mt(pt, &mut subst)).collect();
+        let ret_c = self.mt(&ret_ty, &mut subst);
+        let params: Vec<(String, String)> = param_tys_c
+            .iter()
+            .enumerate()
+            .map(|(i, ty)| (format!("a{i}"), ty.clone()))
+            .collect();
+        let fn_sig_extra_env = matches!(
+            self.fn_sigs.get(fn_name),
+            Some((ps, _)) if ps.len() == param_tys.len() + 1
+        );
+        let needs_env_arg = is_lambda_literal || fn_sig_extra_env;
+        let mut call_args: Vec<MirCallArg> = Vec::new();
+        if needs_env_arg {
+            call_args.push(MirCallArg {
+                inout: false,
+                expr: MirExpr {
+                    ty: "void*".into(),
+                    kind: MirExprKind::ZeroInit,
+                },
+            });
+        }
+        for (pname, pty) in &params {
+            call_args.push(MirCallArg {
+                inout: false,
+                expr: MirExpr {
+                    ty: pty.clone(),
+                    kind: MirExprKind::Var(pname.clone()),
+                },
+            });
+        }
+        self.functions.push(MirFn {
+            module: self.current_module.clone(),
+            c_name: adapter.clone(),
+            params: params.clone(),
+            ret: ret_c.clone(),
+            body: vec![MirStmt::Return(Some(MirExpr {
+                ty: ret_c.clone(),
+                kind: MirExprKind::CallFn {
+                    name: fn_name.to_string(),
+                    args: call_args,
+                },
+            }))],
+            is_extern: false,
+            extern_symbol: None,
+            comment: format!("plain callback adapter for {fn_name}"),
+        });
+        self.fn_sigs.insert(adapter.clone(), (param_tys_c, ret_c));
+        adapter
+    }
+
+    fn spawn_plain_adapter(&mut self, fn_name: &str) -> String {
+        let adapter = format!("{fn_name}__spawn_plain");
+        if self.fn_sigs.contains_key(&adapter) {
+            return adapter;
+        }
+        let ret_c = self
+            .fn_sigs
+            .get(fn_name)
+            .map(|(_, r)| r.clone())
+            .unwrap_or_else(|| "int64_t".into());
+        self.functions.push(MirFn {
+            module: self.current_module.clone(),
+            c_name: adapter.clone(),
+            params: vec![("a_env".into(), "void*".into())],
+            ret: ret_c.clone(),
+            body: vec![MirStmt::Return(Some(MirExpr {
+                ty: ret_c.clone(),
+                kind: MirExprKind::CallFn {
+                    name: fn_name.to_string(),
+                    args: vec![],
+                },
+            }))],
+            is_extern: false,
+            extern_symbol: None,
+            comment: format!("spawn adapter for {fn_name}"),
+        });
+        self.fn_sigs
+            .insert(adapter.clone(), (vec!["void*".into()], ret_c));
+        adapter
+    }
+
+    fn atomic_order(&self, e: &Expr) -> String {
+        let vname = match &e.kind {
+            ExprKind::Member { name, .. } => self.name(*name),
+            ExprKind::Ident(s) => self.name(*s),
+            _ => String::new(),
+        };
+        match vname.as_str() {
+            "Relaxed" => "__ATOMIC_RELAXED".into(),
+            "Acquire" => "__ATOMIC_ACQUIRE".into(),
+            "Release" => "__ATOMIC_RELEASE".into(),
+            "AcqRel" => "__ATOMIC_ACQREL".into(),
+            _ => "__ATOMIC_SEQ_CST".into(),
+        }
+    }
+
     fn checked_binop_expr(&mut self, op: BinOp, l: MirExpr, r: MirExpr, span: Span) -> MirExpr {
         if l.ty.ends_with('*') || r.ty.ends_with('*') {
             // Raw pointer arithmetic (checker-gated to unsafe blocks):
@@ -4813,6 +5001,90 @@ impl<'a> Lowerer<'a> {
                         },
                     };
                 }
+                "ptr_cast" => {
+                    let v = args
+                        .first()
+                        .map(|a| self.lower_value_expr(&a.expr))
+                        .unwrap_or(MirExpr {
+                            ty: "void*".into(),
+                            kind: MirExprKind::ZeroInit,
+                        });
+                    return MirExpr {
+                        ty: self.expr_ty_c(e),
+                        kind: MirExprKind::Cast {
+                            expr: Box::new(v),
+                            to: self.expr_ty_c(e),
+                        },
+                    };
+                }
+                "atomic_load" => {
+                    let ptr = self.lower_value_expr(&args[0].expr);
+                    return MirExpr {
+                        ty: self.expr_ty_c(e),
+                        kind: MirExprKind::Atomic {
+                            kind: AtomicKind::Load,
+                            ptr: Some(Box::new(ptr)),
+                            val: None,
+                            expected: None,
+                            order: self.atomic_order(&args[1].expr),
+                        },
+                    };
+                }
+                "atomic_store" => {
+                    let ptr = self.lower_value_expr(&args[0].expr);
+                    let val = self.lower_value_expr(&args[1].expr);
+                    return MirExpr {
+                        ty: "void".into(),
+                        kind: MirExprKind::Atomic {
+                            kind: AtomicKind::Store,
+                            ptr: Some(Box::new(ptr)),
+                            val: Some(Box::new(val)),
+                            expected: None,
+                            order: self.atomic_order(&args[2].expr),
+                        },
+                    };
+                }
+                "atomic_add" => {
+                    let ptr = self.lower_value_expr(&args[0].expr);
+                    let val = self.lower_value_expr(&args[1].expr);
+                    return MirExpr {
+                        ty: self.expr_ty_c(e),
+                        kind: MirExprKind::Atomic {
+                            kind: AtomicKind::Add,
+                            ptr: Some(Box::new(ptr)),
+                            val: Some(Box::new(val)),
+                            expected: None,
+                            order: self.atomic_order(&args[2].expr),
+                        },
+                    };
+                }
+                "atomic_compare_exchange" => {
+                    let ptr = self.lower_value_expr(&args[0].expr);
+                    let expected = self.lower_place(&args[1].expr);
+                    let val = self.lower_value_expr(&args[2].expr);
+                    return MirExpr {
+                        ty: self.expr_ty_c(e),
+                        kind: MirExprKind::Atomic {
+                            kind: AtomicKind::Cas,
+                            ptr: Some(Box::new(ptr)),
+                            val: Some(Box::new(val)),
+                            expected: Some(Box::new(expected)),
+                            order: self.atomic_order(&args[3].expr),
+                        },
+                    };
+                }
+                "atomic_thread_fence" => {
+                    return MirExpr {
+                        ty: "void".into(),
+                        kind: MirExprKind::Atomic {
+                            kind: AtomicKind::Fence,
+                            ptr: None,
+                            val: None,
+                            expected: None,
+                            order: self.atomic_order(&args[0].expr),
+                        },
+                    };
+                }
                 "vec_new" => {
                     let vec_ty_c = ty_c.clone();
                     return MirExpr {
@@ -4954,12 +5226,43 @@ impl<'a> Lowerer<'a> {
                                     field: "env".into(),
                                 },
                             };
-                            let fn_m = MirExpr {
-                                ty: closure_m.ty.clone(),
-                                kind: MirExprKind::Member {
-                                    base: Box::new(closure_m),
-                                    field: "fn".into(),
-                                },
+                            let fn_var_name = match &closure_m.kind {
+                                MirExprKind::ClosureInit { fn_name, .. } => Some(fn_name.clone()),
+                                MirExprKind::StructInit { fields, .. } => fields
+                                    .iter()
+                                    .find(|(n, _)| n == "fn")
+                                    .and_then(|(_, v)| match &v.kind {
+                                        MirExprKind::Var(n) => Some(n.clone()),
+                                        _ => None,
+                                    }),
+                                _ => None,
+                            };
+                            let plain_fn = fn_var_name
+                                .as_ref()
+                                .filter(|n| {
+                                    matches!(self.fn_sigs.get(*n), Some((ps, _)) if ps.is_empty())
+                                })
+                                .cloned();
+                            let fn_m = if let Some(fname) = plain_fn {
+                                let adapter = self.spawn_plain_adapter(&fname);
+                                MirExpr {
+                                    ty: "int64_t (*)(void*)".into(),
+                                    kind: MirExprKind::Var(adapter),
+                                }
+                            } else {
+                                MirExpr {
+                                    ty: "int64_t (*)(void*)".into(),
+                                    kind: MirExprKind::Cast {
+                                        expr: Box::new(MirExpr {
+                                            ty: closure_m.ty.clone(),
+                                            kind: MirExprKind::Member {
+                                                base: Box::new(closure_m),
+                                                field: "fn".into(),
+                                            },
+                                        }),
+                                        to: "int64_t (*)(void*)".into(),
+                                    },
+                                }
                             };
                             return MirExpr {
                                 ty: ty_c.clone(),
@@ -4996,10 +5299,16 @@ impl<'a> Lowerer<'a> {
                                 },
                             };
                             let fn_m = MirExpr {
-                                ty: closure_m.ty.clone(),
-                                kind: MirExprKind::Member {
-                                    base: Box::new(closure_m),
-                                    field: "fn".into(),
+                                ty: "void (*)(void*, hapl_String)".into(),
+                                kind: MirExprKind::Cast {
+                                    expr: Box::new(MirExpr {
+                                        ty: closure_m.ty.clone(),
+                                        kind: MirExprKind::Member {
+                                            base: Box::new(closure_m),
+                                            field: "fn".into(),
+                                        },
+                                    }),
+                                    to: "void (*)(void*, hapl_String)".into(),
                                 },
                             };
                             return MirExpr {
@@ -5016,6 +5325,84 @@ impl<'a> Lowerer<'a> {
                                             expr: env_m,
                                         },
                                     ],
+                                },
+                            };
+                        }
+                    }
+                    // Generic plain-callback adaptation: capture-free function
+                    // values passed to externs expecting function types go
+                    // through a generated plain adapter with the exact HAPL
+                    // signature (no env parameter), because closure .fn
+                    // fields carry an env-first convention. Capturing
+                    // closures are rejected here; use an env-first extern
+                    // convention for those (see thread spawn / trap handler).
+                    if symbol != "hapl_set_trap_handler" {
+                        let mut margs: Vec<MirCallArg> = Vec::new();
+                        let mut any_fn = false;
+                        let mut capture_error: Option<Span> = None;
+                        for a in args {
+                            let is_fn_arg =
+                                matches!(self.expr_types.get(&a.expr.id), Some(Type::Fn(..)));
+                            if !is_fn_arg {
+                                margs.push(self.lower_call_arg(a));
+                                continue;
+                            }
+                            any_fn = true;
+                            let closure_m = self.lower_value_expr(&a.expr);
+                            let env_is_zero = match &closure_m.kind {
+                                MirExprKind::StructInit { fields, .. } => fields
+                                    .iter()
+                                    .find(|(n, _)| n == "env")
+                                    .map(|(_, v)| {
+                                        matches!(v.kind, MirExprKind::ZeroInit)
+                                            || matches!(&v.kind, MirExprKind::StructInit { fields: f2, .. } if f2.is_empty())
+                                    })
+                                    .unwrap_or(true),
+                                _ => true,
+                            };
+                            let fn_name = match &closure_m.kind {
+                                MirExprKind::ClosureInit { fn_name, .. } => Some(fn_name.clone()),
+                                MirExprKind::StructInit { fields, .. } => fields
+                                    .iter()
+                                    .find(|(n, _)| n == "fn")
+                                    .and_then(|(_, v)| match &v.kind {
+                                        MirExprKind::Var(n) => Some(n.clone()),
+                                        _ => None,
+                                    }),
+                                _ => None,
+                            };
+                            if !env_is_zero || fn_name.is_none() {
+                                capture_error = Some(a.expr.span);
+                                break;
+                            }
+                            let fn_name = fn_name.unwrap();
+                            let is_lambda_literal = matches!(a.expr.kind, ExprKind::Lambda { .. });
+                            let adapter =
+                                self.plain_adapter_for(&fn_name, &a.expr, is_lambda_literal);
+                            margs.push(MirCallArg {
+                                inout: false,
+                                expr: MirExpr {
+                                    ty: "void*".into(),
+                                    kind: MirExprKind::Var(adapter),
+                                },
+                            });
+                        }
+                        if let Some(span) = capture_error {
+                            self.unsupported(
+                                "capturing closure passed to extern callback: plain C callbacks cannot carry captures (use an env-first extern convention)".to_string(),
+                                span,
+                            );
+                            return MirExpr {
+                                ty: ty_c.clone(),
+                                kind: MirExprKind::ZeroInit,
+                            };
+                        }
+                        if any_fn {
+                            return MirExpr {
+                                ty: ty_c.clone(),
+                                kind: MirExprKind::CallFn {
+                                    name: symbol.clone(),
+                                    args: margs,
                                 },
                             };
                         }

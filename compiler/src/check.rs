@@ -865,6 +865,13 @@ impl<'a> Checker<'a> {
     }
 
     fn check_decl_body(&mut self, d: &Decl) {
+        if d.thread_local && !matches!(d.rhs, DeclRhs::Value { .. }) {
+            self.err(
+                "HAPL_TLS_BAD_DECLARATION",
+                "thread_local is only supported on value declarations in v1",
+                d.span,
+            );
+        }
         let saved_module = self.current_module;
         self.current_module = Some(d.span.file);
         let saved_params = std::mem::replace(
@@ -2064,6 +2071,239 @@ impl<'a> Checker<'a> {
             }
         }
 
+        // Atomic intrinsics (kernel foundation): raw-pointer atomics via
+        // GCC/Clang __atomic builtins in codegen (documented MSVC limit).
+        if let ExprKind::Ident(fsym) = &callee.kind {
+            let aname = self.name(*fsym);
+            if matches!(
+                aname.as_str(),
+                "atomic_load"
+                    | "atomic_store"
+                    | "atomic_add"
+                    | "atomic_compare_exchange"
+                    | "atomic_thread_fence"
+                    | "ptr_cast"
+            ) {
+                if aname == "ptr_cast" {
+                    if args.len() != 1 {
+                        self.err(
+                            "HAPL_TYPE_ARG_COUNT",
+                            format!("'ptr_cast' expects 1 argument, found {}", args.len()),
+                            expr.span,
+                        );
+                        return Type::Error;
+                    }
+                    if self.unsafe_depth == 0 {
+                        self.err(
+                            "HAPL_TYPE_UNSAFE_REQUIRED",
+                            "'ptr_cast' requires an 'unsafe' block",
+                            callee.span,
+                        );
+                    }
+                    let t = self.check_expr(&args[0].expr, None);
+                    if !matches!(self.prune(&t), Type::Ptr { .. }) {
+                        self.err(
+                            "HAPL_TYPE_BAD_POINTER_OPERAND",
+                            "'ptr_cast' requires a raw pointer argument",
+                            args[0].expr.span,
+                        );
+                        return Type::Error;
+                    }
+                    return if matches!(expected.as_ref(), Some(Type::Ptr { .. })) {
+                        self.prune(expected.as_ref().unwrap())
+                    } else {
+                        self.err(
+                            "HAPL_TYPE_BAD_POINTER_OPERAND",
+                            "'ptr_cast' requires a pointer target type from context (e.g. a bind annotation)",
+                            expr.span,
+                        );
+                        Type::Error
+                    };
+                }
+                let order_name = args
+                    .last()
+                    .map(|a| match &a.expr.kind {
+                        ExprKind::Member { name, .. } => self.name(*name),
+                        ExprKind::Ident(s) => self.name(*s),
+                        _ => String::new(),
+                    })
+                    .unwrap_or_default();
+                if !matches!(
+                    order_name.as_str(),
+                    "Relaxed" | "Acquire" | "Release" | "AcqRel" | "SeqCst"
+                ) {
+                    self.err(
+                        "HAPL_ATOMIC_BAD_ORDER",
+                        format!("'{aname}' requires a MemoryOrder ordering argument (Relaxed/Acquire/Release/AcqRel/SeqCst)"),
+                        args.last().map(|a| a.expr.span).unwrap_or(expr.span),
+                    );
+                    return Type::Error;
+                }
+                if aname != "atomic_thread_fence" && self.unsafe_depth == 0 {
+                    self.err(
+                        "HAPL_TYPE_UNSAFE_REQUIRED",
+                        format!("'{aname}' requires an 'unsafe' block"),
+                        callee.span,
+                    );
+                }
+                match aname.as_str() {
+                    "atomic_thread_fence" => {
+                        if args.len() != 1 {
+                            self.err(
+                                "HAPL_TYPE_ARG_COUNT",
+                                format!(
+                                    "'atomic_thread_fence' expects 1 argument, found {}",
+                                    args.len()
+                                ),
+                                expr.span,
+                            );
+                        }
+                        if let Some(a0) = args.first() {
+                            let _ = self.check_expr(&a0.expr, None);
+                        }
+                        return Type::Void;
+                    }
+                    "atomic_load" => {
+                        if args.len() != 2 {
+                            self.err(
+                                "HAPL_TYPE_ARG_COUNT",
+                                format!("'atomic_load' expects 2 arguments, found {}", args.len()),
+                                expr.span,
+                            );
+                            return Type::Error;
+                        }
+                        let t = self.check_expr(&args[0].expr, None);
+                        let _ = self.check_expr(&args[1].expr, None);
+                        return match self.prune(&t) {
+                            Type::Ptr { inner, .. } => *inner,
+                            other => {
+                                self.err(
+                                    "HAPL_TYPE_BAD_POINTER_OPERAND",
+                                    format!(
+                                        "'atomic_load' requires a raw pointer argument, found {}",
+                                        self.type_name(&other)
+                                    ),
+                                    args[0].expr.span,
+                                );
+                                Type::Error
+                            }
+                        };
+                    }
+                    "atomic_store" => {
+                        if args.len() != 3 {
+                            self.err(
+                                "HAPL_TYPE_ARG_COUNT",
+                                format!("'atomic_store' expects 3 arguments, found {}", args.len()),
+                                expr.span,
+                            );
+                            return Type::Error;
+                        }
+                        let t = self.check_expr(&args[0].expr, None);
+                        let inner = match self.prune(&t) {
+                            Type::Ptr {
+                                mutable: true,
+                                inner,
+                            } => *inner,
+                            _ => {
+                                self.err(
+                                    "HAPL_ATOMIC_BAD_OPERAND",
+                                    "'atomic_store' requires a *mut pointer",
+                                    args[0].expr.span,
+                                );
+                                return Type::Error;
+                            }
+                        };
+                        let vt = self.check_expr(&args[1].expr, Some(inner.clone()));
+                        self.unify_ctx(&inner, &vt, args[1].expr.span, "stored value type");
+                        let _ = self.check_expr(&args[2].expr, None);
+                        return Type::Void;
+                    }
+                    "atomic_add" => {
+                        if args.len() != 3 {
+                            self.err(
+                                "HAPL_TYPE_ARG_COUNT",
+                                format!("'atomic_add' expects 3 arguments, found {}", args.len()),
+                                expr.span,
+                            );
+                            return Type::Error;
+                        }
+                        let t = self.check_expr(&args[0].expr, None);
+                        let inner = match self.prune(&t) {
+                            Type::Ptr {
+                                mutable: true,
+                                inner,
+                            } => *inner,
+                            _ => {
+                                self.err(
+                                    "HAPL_ATOMIC_BAD_OPERAND",
+                                    "'atomic_add' requires a *mut pointer",
+                                    args[0].expr.span,
+                                );
+                                return Type::Error;
+                            }
+                        };
+                        if !matches!(inner, Type::Int(_)) {
+                            self.err(
+                                "HAPL_ATOMIC_BAD_TYPE",
+                                format!(
+                                    "'atomic_add' requires an integer target, found {}",
+                                    self.type_name(&inner)
+                                ),
+                                args[0].expr.span,
+                            );
+                            return Type::Error;
+                        }
+                        let vt = self.check_expr(&args[1].expr, Some(inner.clone()));
+                        self.unify_ctx(&inner, &vt, args[1].expr.span, "atomic_add delta type");
+                        let _ = self.check_expr(&args[2].expr, None);
+                        return inner;
+                    }
+                    "atomic_compare_exchange" => {
+                        if args.len() != 4 {
+                            self.err(
+                                "HAPL_TYPE_ARG_COUNT",
+                                format!(
+                                    "'atomic_compare_exchange' expects 4 arguments, found {}",
+                                    args.len()
+                                ),
+                                expr.span,
+                            );
+                            return Type::Error;
+                        }
+                        if !args[1].inout {
+                            self.err(
+                                "HAPL_ATOMIC_BAD_OPERAND",
+                                "'atomic_compare_exchange' expected value must be passed inout",
+                                args[1].expr.span,
+                            );
+                            return Type::Error;
+                        }
+                        let t = self.check_expr(&args[0].expr, None);
+                        let inner = match self.prune(&t) {
+                            Type::Ptr {
+                                mutable: true,
+                                inner,
+                            } => *inner,
+                            _ => {
+                                self.err(
+                                    "HAPL_ATOMIC_BAD_OPERAND",
+                                    "'atomic_compare_exchange' requires a *mut pointer",
+                                    args[0].expr.span,
+                                );
+                                return Type::Error;
+                            }
+                        };
+                        let et = self.check_expr(&args[1].expr, Some(inner.clone()));
+                        self.unify_ctx(&inner, &et, args[1].expr.span, "expected value type");
+                        let dt = self.check_expr(&args[2].expr, Some(inner.clone()));
+                        self.unify_ctx(&inner, &dt, args[2].expr.span, "desired value type");
+                        let _ = self.check_expr(&args[3].expr, None);
+                        return Type::Bool;
+                    }
+                    _ => unreachable!(),
+                }
+            }
+        }
         // Raw-pointer / volatile / inline-asm intrinsics (kernel foundation).
         if let ExprKind::Ident(fsym) = &callee.kind {
             let cname = self.name(*fsym);
