@@ -67,10 +67,16 @@ fn freestanding_runtime_object_has_no_hosted_symbols() {
     let allowed = ["memcpy", "memmove", "memset", "strlen", "bzero", "memcmp"];
     let mut unexpected: Vec<String> = Vec::new();
     for line in text.lines() {
-        let Some(sym) = line.split_whitespace().last() else {
+        let toks: Vec<&str> = line.split_whitespace().collect();
+        // Only undefined (U) symbols count: PE nm -u also lists weak
+        // definitions (w), which are our intentional weak stubs.
+        if toks.len() < 2 || toks[toks.len() - 2] != "U" {
             continue;
-        };
-        let bare = sym.trim_start_matches('_');
+        }
+        let sym = toks[toks.len() - 1];
+        let bare = sym.split('@').next().unwrap_or(sym);
+        let bare = bare.trim_start_matches('_');
+        let bare = bare.strip_prefix("imp_").unwrap_or(bare);
         if !allowed.contains(&bare) {
             unexpected.push(sym.to_string());
         }
@@ -220,6 +226,11 @@ int main(void) {
         .arg(&exe)
         .arg("-lm")
         .arg("-pthread")
+        .args(if cfg!(windows) {
+            &["-lws2_32"][..]
+        } else {
+            &[][..]
+        })
         .output()
         .expect("cc harness");
     assert!(
@@ -876,6 +887,11 @@ fn exported_abi_c_harness() {
         .arg(&hexe)
         .arg("-lm")
         .arg("-pthread")
+        .args(if cfg!(windows) {
+            &["-lws2_32"][..]
+        } else {
+            &[][..]
+        })
         .output()
         .expect("cc harness");
     assert!(
