@@ -92,6 +92,15 @@ where the embedder supplies the entry point and linking is driven from
 the emitted C (`--emit-c`) or a custom link step; it skips `-lm` and
 `-pthread` on the gcc path.
 
+Pointer/volatile/asm lowering (inside `unsafe` only, spec §5.7a):
+`&place`/`&mut place` emit `&(place)`; plain deref loads emit `(*p)`;
+stores emit `(*p = v)`; volatile accesses emit
+`(*(volatile T*)p)` / `(*(volatile T*)p = v)` so optimisers cannot
+elide or merge MMIO; pointer arithmetic emits plain C pointer
+arithmetic (element scaling is C's). Inline assembly emits GNU-style
+`__asm__ volatile("..." :: "r"(...) : "memory")` — gcc/clang targets
+only; MSVC `cl` accepts the surrounding C but not GNU asm syntax.
+
 ## 8.5 Implementation-defined behaviour (honest list)
 
 Struct passing/return conventions and `long` width vary by ABI — mitigated by

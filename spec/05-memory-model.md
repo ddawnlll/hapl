@@ -137,3 +137,34 @@ or call `extern` functions. Every `unsafe` block is a named audit point: the
 compiler can list them (`hapl query unsafe`), and CI lints their size/count.
 This section is the *entire* safety boundary story — if the analysis has a bug,
 it is in §5.3 disjointness or §5.1 liveness; both are local and test-heavy (§9).
+
+## 5.7a Raw-pointer surface, volatile MMIO, inline assembly
+
+The raw-pointer surface (all of it gated by `unsafe` where it can
+dereference, write, or compute addresses unsafely):
+
+- `&place` produces `*const T` and `&mut place` produces `*mut T`
+  (desugared `addr_of` / `addr_of_mut` intrinsics; the operand must be
+  a place: local, field, or index). `&` alone is safe; `&mut` requires
+  `unsafe`.
+- `*ptr` reads through a raw pointer (desugared `read_ptr`);
+  `write_ptr(ptr, value)` stores through a `*mut`. Both require
+  `unsafe`. Field access through a pointer (`ptr.field`) is likewise
+  `unsafe`-gated.
+- Pointer arithmetic: `ptr + int` / `ptr - int` / `int + ptr` yield the
+  pointer type; `ptr - ptr` yields `Int64` element count. All require
+  `unsafe`; other shapes are `HAPL_TYPE_BAD_POINTER_OPERAND`.
+- Volatile MMIO: `volatile_write(ptr, value)` / `volatile_read(ptr)`
+  generate genuinely volatile C accesses (`(*(volatile T*)p)`), never
+  elided or merged by the optimiser, and require `unsafe`.
+- Inline assembly: `asm("template", operands...)` requires `unsafe`
+  and a string-literal template (`HAPL_ASM_TEMPLATE_NOT_LITERAL`);
+  remaining operands must be scalar or raw-pointer values
+  (`HAPL_ASM_BAD_OPERAND`) and are passed as `"r"`-constraint inputs
+  (`%0`, `%1`, … in the template) with an implicit `"memory"` clobber.
+  Output operands are not supported in v1. GNU-style
+  `__asm__ volatile` is emitted, so inline assembly is supported on
+  gcc/clang targets; MSVC `cl` builds using `asm` fail at the C
+  compile step (documented limitation).
+- Audit: `haplc query unsafe <file>` lists every `unsafe` block with
+  file:line:col and enclosing declaration.
