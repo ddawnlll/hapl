@@ -901,7 +901,8 @@ fn exported_abi_c_harness() {
     );
     let run = Command::new(&hexe).output().expect("run harness");
     assert_eq!(run.status.code(), Some(0));
-    assert_eq!(String::from_utf8_lossy(&run.stdout).to_string(), "42\n");
+    let harness_out = String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n");
+    assert_eq!(harness_out, "42\n");
 }
 
 #[test]
