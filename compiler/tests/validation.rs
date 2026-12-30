@@ -123,7 +123,9 @@ fn build_example(name: &str) -> (PathBuf, PathBuf) {
     std::fs::write(dir.join("hapl_runtime.h"), RUNTIME_H).unwrap();
     std::fs::write(dir.join("hapl_runtime.c"), RUNTIME_C).unwrap();
     let exe = dir.join("prog");
-    let comp = Command::new("cc")
+    let mut comp_cmd = Command::new("cc");
+    if cfg!(windows) { comp_cmd.arg("-lws2_32"); }
+    let comp = comp_cmd
         .arg("-std=c17")
         .arg("-O2")
         .arg("-Wall")
@@ -275,7 +277,9 @@ fn freestanding_example_compiles_freestanding() {
     std::fs::write(dir.join("hapl_runtime.h"), RUNTIME_H).unwrap();
     std::fs::write(dir.join("hapl_runtime.c"), RUNTIME_C).unwrap();
     for src in ["prog.c", "hapl_runtime.c"] {
-        let comp = Command::new("cc")
+        let mut comp_cmd = Command::new("cc");
+    if cfg!(windows) { comp_cmd.arg("-lws2_32"); }
+    let comp = comp_cmd
             .arg("-std=c17")
             .arg("-O2")
             .arg("-Wall")
@@ -297,7 +301,9 @@ fn freestanding_example_compiles_freestanding() {
     }
     // hosted link+run sanity: main returns 0 when fib(20)==6765
     let exe = dir.join("prog");
-    let comp = Command::new("cc")
+    let mut comp_cmd = Command::new("cc");
+    if cfg!(windows) { comp_cmd.arg("-lws2_32"); }
+    let comp = comp_cmd
         .arg("-std=c17")
         .arg("-O2")
         .arg("-o")
@@ -416,7 +422,9 @@ fn bench_hapl_matches_c_baseline() {
     let dir = temp_dir("benchc");
     let baseline_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../benchmarks/baseline.c");
     let base_exe = dir.join("bench_c");
-    let comp = Command::new("cc")
+    let mut comp_cmd = Command::new("cc");
+    if cfg!(windows) { comp_cmd.arg("-lws2_32"); }
+    let comp = comp_cmd
         .arg("-std=c17")
         .arg("-O2")
         .arg("-o")

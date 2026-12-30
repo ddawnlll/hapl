@@ -498,7 +498,7 @@ fn build_exe(
         if !freestanding {
             cmd.arg("-pthread");
         }
-        if cc.contains("mingw") {
+        if cc.contains("mingw") || cfg!(windows) {
             cmd.arg("-lws2_32");
         }
     }

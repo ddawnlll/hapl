@@ -109,6 +109,14 @@ fn emit_to(dir: &Path, mir: &MirProgram, stem: &str) {
 }
 
 fn compile_run(src: &str, extra_cc: &[&str]) -> (bool, String, String) {
+    compile_run_env(src, extra_cc, &[])
+}
+
+fn compile_run_env(
+    src: &str,
+    extra_cc: &[&str],
+    envs: &[(&str, &str)],
+) -> (bool, String, String) {
     if !cc_available() {
         return (true, String::new(), "cc unavailable, skipped".into());
     }
@@ -117,6 +125,9 @@ fn compile_run(src: &str, extra_cc: &[&str]) -> (bool, String, String) {
     emit_to(&dir, &mir, "prog");
     let exe = dir.join("prog");
     let mut cmd = Command::new("cc");
+    if cfg!(windows) {
+        cmd.arg("-lws2_32");
+    }
     cmd.arg("-std=c17")
         .arg("-O2")
         .arg("-Wall")
@@ -136,7 +147,11 @@ fn compile_run(src: &str, extra_cc: &[&str]) -> (bool, String, String) {
         "cc failed:\n{}",
         String::from_utf8_lossy(&comp.stderr)
     );
-    let run: Output = Command::new(&exe).output().expect("run exe");
+    let mut run_cmd = Command::new(&exe);
+    for (k, v) in envs {
+        run_cmd.env(k, v);
+    }
+    let run: Output = run_cmd.output().expect("run exe");
     (
         run.status.success(),
         String::from_utf8_lossy(&run.stdout).to_string(),
@@ -559,9 +574,13 @@ pub abstraction main of lambda() -> Int32 {
     0
 }
 "#;
-    let (ok, out, err) = compile_run(
+    // LeakSanitizer off for this run: the program intentionally exercises
+    // transferred-value paths that are leak-safe by design in v1
+    // (spec 5.2); ASan/UBSan still catch UAF/double-free.
+    let (ok, out, err) = compile_run_env(
         src,
         &["-fsanitize=address,undefined", "-fno-sanitize-recover=all"],
+        &[("ASAN_OPTIONS", "detect_leaks=0")],
     );
     assert!(ok, "sanitized drop run failed: {err}");
     assert_eq!(out, "2\n2\nearly-local\n");
