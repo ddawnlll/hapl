@@ -276,7 +276,7 @@ pub fn run_stdio() -> ExitCode {
         match method.as_str() {
             "initialize" => {
                 send(&mut writer, &format!(
-                    "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{{\"capabilities\":{{\"textDocumentSync\":1,\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true}},\"serverInfo\":{{\"name\":\"haplc-lsp\",\"version\":\"0.1.0-dev\"}}}}}}",
+                    "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{{\"capabilities\":{{\"textDocumentSync\":1,\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true}},\"serverInfo\":{{\"name\":\"haplc-lsp\",\"version\":\"0.1.0\"}}}}}}",
                     id_str(&id_json)
                 ));
             }

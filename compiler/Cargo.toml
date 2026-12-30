@@ -1,6 +1,6 @@
 [package]
 name = "haplc"
-version = "0.1.0-dev"
+version = "0.1.0"
 edition = "2021"
 rust-version = "1.74"
 description = "HAPL compiler (Rust frontend/backend; emits portable C). Legacy OCaml compiler lives under lib/+bin/ until the Rust compiler passes the spec corpus — see ../rfcs/0007-repository-layout.md."

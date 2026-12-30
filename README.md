@@ -6,13 +6,15 @@ compiler checks, compiled by a Rust compiler to portable C17 and then
 to native executables with stock C toolchains. HAPL is designed for
 both human developers and autonomous AI coding agents.
 
-> **Status:** `0.1.0-dev` — a working Rust compiler (frontend → MLIR →
+> **Status:** `0.1.0` (released 2026-12-29) — a working Rust compiler (frontend → MLIR →
 > C17), HAPL standard library, toolchain (build/run/test/fmt/query/
 > fix/doc/LSP), and validated example programs. The previous
 > OCaml→Zig compiler (v0.2.0) is preserved under
 > [`compiler/legacy/ocaml/`](compiler/legacy/ocaml/) for reference and
 > is no longer built. APIs/syntax may still change; see
 > [`PLAN.md`](PLAN.md) for the honest limitation list.
+
+[![CI](https://github.com/ddawnlll/hapl/actions/workflows/rust.yml/badge.svg)](https://github.com/ddawnlll/hapl/actions/workflows/rust.yml)
 
 ## Example
 
