@@ -440,6 +440,10 @@ impl<'a> Emitter<'a> {
                 );
             }
             MirStmt::Return(v) => match v {
+                Some(e) if matches!(e.kind, MirExprKind::Asm { .. }) => {
+                    self.line(indent, &format!("{};", self.expr(e)), out);
+                    self.line(indent, "return;", out);
+                }
                 Some(e) => self.line(indent, &format!("return {};", self.expr(e)), out),
                 None => self.line(indent, "return;", out),
             },
@@ -472,7 +476,11 @@ impl<'a> Emitter<'a> {
             MirStmt::Break => self.line(indent, "break;", out),
             MirStmt::Continue => self.line(indent, "continue;", out),
             MirStmt::Expr(e) => {
-                self.line(indent, &format!("(void)({});", self.expr(e)), out);
+                if matches!(e.kind, MirExprKind::Asm { .. }) {
+                    self.line(indent, &format!("{};", self.expr(e)), out);
+                } else {
+                    self.line(indent, &format!("(void)({});", self.expr(e)), out);
+                }
             }
             MirStmt::Block(body) => {
                 self.line(indent, "{", out);
@@ -729,6 +737,37 @@ impl<'a> Emitter<'a> {
                 self.expr(then_expr),
                 self.expr(else_expr)
             ),
+            MirExprKind::AddrOf(place) => format!("&({})", self.expr(place)),
+            MirExprKind::VolatileDeref { ptr } => {
+                format!("(*(volatile {}*)({}))", e.ty, self.expr(ptr))
+            }
+            MirExprKind::WritePtr { ptr, val, volatile } => {
+                if *volatile {
+                    format!(
+                        "(*(volatile {}*)({}) = {})",
+                        val.ty,
+                        self.expr(ptr),
+                        self.expr(val)
+                    )
+                } else {
+                    format!("(*({}) = {})", self.expr(ptr), self.expr(val))
+                }
+            }
+            MirExprKind::Asm { template, args } => {
+                if args.is_empty() {
+                    format!("__asm__ volatile({} ::: \"memory\")", c_string(template))
+                } else {
+                    let ops: Vec<String> = args
+                        .iter()
+                        .map(|a| format!("\"r\"({})", self.expr(a)))
+                        .collect();
+                    format!(
+                        "__asm__ volatile({} :: {} : \"memory\")",
+                        c_string(template),
+                        ops.join(", ")
+                    )
+                }
+            }
             MirExprKind::AllocCopy { expr } => {
                 format!("hapl_copy_{}({})", sanitize(&expr.ty), self.expr(expr))
             }

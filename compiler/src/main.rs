@@ -922,6 +922,26 @@ fn parse_file_byte(arg: &str) -> Option<(String, u32)> {
 }
 
 fn cmd_query(args: &[String]) -> ExitCode {
+    if args.first().map(|s| s.as_str()) == Some("unsafe") {
+        let file = args.iter().skip(1).find(|a| !a.starts_with('-'));
+        let Some(path) = file else {
+            eprintln!("error[HAPL_CLI_USAGE]: query unsafe requires a <file.hapl> argument");
+            return ExitCode::FAILURE;
+        };
+        let mut sources = haplc::span::SourceMap::new();
+        let full = haplc::pipeline::run_pipeline_full(path, &mut sources);
+        let Some(program) = &full.program else {
+            return ExitCode::FAILURE;
+        };
+        let fallback = haplc::interner::Interner::new();
+        let interner = full.interner.as_ref().unwrap_or(&fallback);
+        let hits = collect_unsafe_program(program, interner, &sources);
+        for h in &hits {
+            println!("{h}");
+        }
+        println!("{{\"unsafe_blocks\":{}}}", hits.len());
+        return ExitCode::SUCCESS;
+    }
     let json = args.iter().any(|a| a == "--json");
     let positional: Vec<String> = args
         .iter()
@@ -1157,6 +1177,10 @@ fn explain_code(code: &str) -> Option<&'static str> {
         "HAPL_ALLOC_IN_ALLOCATION_FREE" => "Allocating expression inside a function designated allocation_free. Remove the allocation or drop the clause.",
         "HAPL_ALLOC_BUDGET_EXCEEDED" => "Static allocation-site count exceeds the function's alloc_budget clause.",
         "HAPL_ALLOC_BAD_CLAUSE" => "allocation_free and alloc_budget clauses conflict, are duplicated, or alloc_budget is not a non-negative integer literal.",
+        "HAPL_TYPE_UNSAFE_REQUIRED" => "This operation requires an 'unsafe' block: raw-pointer dereference or arithmetic, address-of-mut, volatile access, or inline assembly.",
+        "HAPL_TYPE_BAD_POINTER_OPERAND" => "Raw-pointer operand has the wrong shape for this operation (e.g. writing through a *const pointer, adding two pointers, address-of a non-place).",
+        "HAPL_ASM_TEMPLATE_NOT_LITERAL" => "The inline-assembly template must be a string literal.",
+        "HAPL_ASM_BAD_OPERAND" => "Inline-assembly operands must be scalar (integer/float/bool/char) or raw-pointer values.",
         "HAPL_MEMORY_ASSIGN_IMMUTABLE" => "Assignment requires a `mut` binding or an `inout` parameter projection. Bindings are immutable by default.",
         "HAPL_MEMORY_INOUT_OVERLAP" => "Two inout projections in one call overlap (same place or one contains the other). Project disjoint places.",
         "HAPL_MEMORY_REGION_ESCAPE" => "A value or closure captures a binding from a region and escapes that region. Return owned values or read-only projections of parameters instead.",
@@ -1566,5 +1590,241 @@ fn update_lockfile(entry: &Path, sources: &SourceMap) {
         );
         d.severity = Severity::Warning;
         eprintln!("{}", d.to_human(sources));
+    }
+}
+
+// ---------- query unsafe: list unsafe blocks (audit points, spec 5.7) ----------
+
+fn unsafe_hit(sources: &haplc::span::SourceMap, span: haplc::span::Span, ctx: &str) -> String {
+    let Some(file) = sources.get(span.file) else {
+        return format!("<unknown>: unsafe block in {ctx}");
+    };
+    let offset = (span.start as usize).min(file.text.len());
+    let mut line = 1usize;
+    let mut line_start = 0usize;
+    for (i, b) in file.text.bytes().enumerate() {
+        if i >= offset {
+            break;
+        }
+        if b == b'\n' {
+            line += 1;
+            line_start = i + 1;
+        }
+    }
+    format!(
+        "{}:{}:{}: unsafe block in {ctx}",
+        file.path,
+        line,
+        offset - line_start + 1
+    )
+}
+
+fn collect_unsafe_program(
+    program: &haplc::ast::Program,
+    interner: &haplc::interner::Interner,
+    sources: &haplc::span::SourceMap,
+) -> Vec<String> {
+    let mut hits = Vec::new();
+    for item in &program.items {
+        match item {
+            haplc::ast::Item::Decl(d) => collect_unsafe_decl(d, interner, sources, &mut hits),
+            haplc::ast::Item::StaticAssert { expr, .. } => {
+                collect_unsafe_expr(expr, sources, "static_assert", &mut hits)
+            }
+            haplc::ast::Item::Import(_) => {}
+        }
+    }
+    hits
+}
+
+fn collect_unsafe_decl(
+    d: &haplc::ast::Decl,
+    interner: &haplc::interner::Interner,
+    sources: &haplc::span::SourceMap,
+    hits: &mut Vec<String>,
+) {
+    use haplc::ast::DeclRhs;
+    let ctx = interner.resolve(d.name).unwrap_or("?").to_string();
+    match &d.rhs {
+        DeclRhs::Function {
+            contracts, body, ..
+        } => {
+            for c in contracts {
+                collect_unsafe_expr(&c.expr, sources, &ctx, hits);
+            }
+            collect_unsafe_block(body, sources, &ctx, hits);
+        }
+        DeclRhs::Value { value, .. } => collect_unsafe_expr(value, sources, &ctx, hits),
+        DeclRhs::Opaque {
+            operators,
+            contracts,
+            ..
+        } => {
+            for op in operators {
+                if let Some(e) = &op.implementation {
+                    collect_unsafe_expr(e, sources, &ctx, hits);
+                }
+            }
+            for c in contracts {
+                collect_unsafe_expr(&c.expr, sources, &ctx, hits);
+            }
+        }
+        DeclRhs::Struct { contracts, .. } | DeclRhs::Enum { contracts, .. } => {
+            for c in contracts {
+                collect_unsafe_expr(&c.expr, sources, &ctx, hits);
+            }
+        }
+        DeclRhs::Interface { .. } | DeclRhs::Extern { .. } => {}
+    }
+    for m in &d.methods {
+        let mctx = format!("{ctx}.{}", interner.resolve(m.name).unwrap_or("?"));
+        match &m.body {
+            haplc::ast::LambdaBody::Expr(e) => collect_unsafe_expr(e, sources, &mctx, hits),
+            haplc::ast::LambdaBody::Block(b) => collect_unsafe_block(b, sources, &mctx, hits),
+        }
+    }
+}
+
+fn collect_unsafe_block(
+    b: &haplc::ast::Block,
+    sources: &haplc::span::SourceMap,
+    ctx: &str,
+    hits: &mut Vec<String>,
+) {
+    for stmt in &b.stmts {
+        collect_unsafe_stmt(stmt, sources, ctx, hits);
+    }
+    if let Some(fe) = &b.final_expr {
+        collect_unsafe_expr(fe, sources, ctx, hits);
+    }
+}
+
+fn collect_unsafe_stmt(
+    stmt: &haplc::ast::Stmt,
+    sources: &haplc::span::SourceMap,
+    ctx: &str,
+    hits: &mut Vec<String>,
+) {
+    use haplc::ast::Stmt;
+    match stmt {
+        Stmt::Bind { value, .. } => collect_unsafe_expr(value, sources, ctx, hits),
+        Stmt::Assign { target, value, .. } => {
+            collect_unsafe_expr(target, sources, ctx, hits);
+            collect_unsafe_expr(value, sources, ctx, hits);
+        }
+        Stmt::Return { value, .. } => {
+            if let Some(v) = value {
+                collect_unsafe_expr(v, sources, ctx, hits);
+            }
+        }
+        Stmt::Expr(e) => collect_unsafe_expr(e, sources, ctx, hits),
+        Stmt::Break { .. } | Stmt::Continue { .. } => {}
+    }
+}
+
+fn collect_unsafe_expr(
+    e: &haplc::ast::Expr,
+    sources: &haplc::span::SourceMap,
+    ctx: &str,
+    hits: &mut Vec<String>,
+) {
+    use haplc::ast::{ExprKind, LambdaBody};
+    match &e.kind {
+        ExprKind::IntLit(_)
+        | ExprKind::FloatLit(_)
+        | ExprKind::StrLit(_)
+        | ExprKind::CharLit(_)
+        | ExprKind::BoolLit(_)
+        | ExprKind::Ident(_) => {}
+        ExprKind::Unsafe(b) => {
+            hits.push(unsafe_hit(sources, e.span, ctx));
+            collect_unsafe_block(b, sources, ctx, hits);
+        }
+        ExprKind::Interp(parts) => {
+            for p in parts {
+                if let haplc::ast::StrPartKind::Expr(ex) = &p.kind {
+                    collect_unsafe_expr(ex, sources, ctx, hits);
+                }
+            }
+        }
+        ExprKind::Tuple(es) | ExprKind::Array(es) | ExprKind::VecLit(es) => {
+            for x in es {
+                collect_unsafe_expr(x, sources, ctx, hits);
+            }
+        }
+        ExprKind::Lambda { body, .. } => match body {
+            LambdaBody::Expr(ex) => collect_unsafe_expr(ex, sources, ctx, hits),
+            LambdaBody::Block(b) => collect_unsafe_block(b, sources, ctx, hits),
+        },
+        ExprKind::If {
+            cond,
+            then_block,
+            else_expr,
+        } => {
+            collect_unsafe_expr(cond, sources, ctx, hits);
+            collect_unsafe_block(then_block, sources, ctx, hits);
+            if let Some(el) = else_expr {
+                collect_unsafe_expr(el, sources, ctx, hits);
+            }
+        }
+        ExprKind::Match { scrutinee, arms } => {
+            collect_unsafe_expr(scrutinee, sources, ctx, hits);
+            for arm in arms {
+                if let Some(g) = &arm.guard {
+                    collect_unsafe_expr(g, sources, ctx, hits);
+                }
+                collect_unsafe_expr(&arm.expr, sources, ctx, hits);
+            }
+        }
+        ExprKind::While { cond, body } => {
+            collect_unsafe_expr(cond, sources, ctx, hits);
+            collect_unsafe_block(body, sources, ctx, hits);
+        }
+        ExprKind::For { iter, body, .. } => {
+            collect_unsafe_expr(iter, sources, ctx, hits);
+            collect_unsafe_block(body, sources, ctx, hits);
+        }
+        ExprKind::Region(b) | ExprKind::Block(b) => {
+            collect_unsafe_block(b, sources, ctx, hits);
+        }
+        ExprKind::Comptime(inner) | ExprKind::Try(inner) => {
+            collect_unsafe_expr(inner, sources, ctx, hits)
+        }
+        ExprKind::Call { callee, args } => {
+            collect_unsafe_expr(callee, sources, ctx, hits);
+            for a in args {
+                collect_unsafe_expr(&a.expr, sources, ctx, hits);
+            }
+        }
+        ExprKind::Index { base, index } => {
+            collect_unsafe_expr(base, sources, ctx, hits);
+            collect_unsafe_expr(index, sources, ctx, hits);
+        }
+        ExprKind::SliceRange { base, lo, hi } => {
+            collect_unsafe_expr(base, sources, ctx, hits);
+            collect_unsafe_expr(lo, sources, ctx, hits);
+            collect_unsafe_expr(hi, sources, ctx, hits);
+        }
+        ExprKind::Member { base, .. } => collect_unsafe_expr(base, sources, ctx, hits),
+        ExprKind::With { base, fields } => {
+            collect_unsafe_expr(base, sources, ctx, hits);
+            for f in fields {
+                collect_unsafe_expr(&f.value, sources, ctx, hits);
+            }
+        }
+        ExprKind::Construct { fields, .. } => {
+            for f in fields {
+                collect_unsafe_expr(&f.value, sources, ctx, hits);
+            }
+        }
+        ExprKind::Unop { expr, .. } => collect_unsafe_expr(expr, sources, ctx, hits),
+        ExprKind::BinOp { left, right, .. } => {
+            collect_unsafe_expr(left, sources, ctx, hits);
+            collect_unsafe_expr(right, sources, ctx, hits);
+        }
+        ExprKind::Assign { target, value, .. } => {
+            collect_unsafe_expr(target, sources, ctx, hits);
+            collect_unsafe_expr(value, sources, ctx, hits);
+        }
     }
 }

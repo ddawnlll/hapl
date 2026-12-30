@@ -104,6 +104,19 @@ pub struct MirExpr {
 
 #[derive(Debug, Clone)]
 pub enum MirExprKind {
+    AddrOf(Box<MirExpr>),
+    VolatileDeref {
+        ptr: Box<MirExpr>,
+    },
+    WritePtr {
+        ptr: Box<MirExpr>,
+        val: Box<MirExpr>,
+        volatile: bool,
+    },
+    Asm {
+        template: String,
+        args: Vec<MirExpr>,
+    },
     IntLit(String),
     FloatLit(String),
     BoolLit(bool),
@@ -4459,6 +4472,25 @@ impl<'a> Lowerer<'a> {
     }
 
     fn checked_binop_expr(&mut self, op: BinOp, l: MirExpr, r: MirExpr, span: Span) -> MirExpr {
+        if l.ty.ends_with('*') || r.ty.ends_with('*') {
+            // Raw pointer arithmetic (checker-gated to unsafe blocks):
+            // plain C pointer arithmetic; element scaling is C's job.
+            let out_ty = if l.ty.ends_with('*') && r.ty.ends_with('*') {
+                "int64_t".to_string()
+            } else if l.ty.ends_with('*') {
+                l.ty.clone()
+            } else {
+                r.ty.clone()
+            };
+            return MirExpr {
+                ty: out_ty,
+                kind: MirExprKind::RawBinOp {
+                    op: binop_str(op).into(),
+                    left: Box::new(l),
+                    right: Box::new(r),
+                },
+            };
+        }
         let op_s = binop_str(op);
         let ty = l.ty.clone();
         match ty.as_str() {
@@ -4710,6 +4742,74 @@ impl<'a> Lowerer<'a> {
                         kind: MirExprKind::Cast {
                             expr: Box::new(inner),
                             to: target_c.to_string(),
+                        },
+                    };
+                }
+                "addr_of" | "addr_of_mut" => {
+                    let place =
+                        args.first()
+                            .map(|a| self.lower_place(&a.expr))
+                            .unwrap_or(MirExpr {
+                                ty: "void*".into(),
+                                kind: MirExprKind::ZeroInit,
+                            });
+                    return MirExpr {
+                        ty: self.expr_ty_c(e),
+                        kind: MirExprKind::AddrOf(Box::new(place)),
+                    };
+                }
+                "read_ptr" | "volatile_read" => {
+                    let ptr = args
+                        .first()
+                        .map(|a| self.lower_value_expr(&a.expr))
+                        .unwrap_or(MirExpr {
+                            ty: "void*".into(),
+                            kind: MirExprKind::ZeroInit,
+                        });
+                    return MirExpr {
+                        ty: self.expr_ty_c(e),
+                        kind: if fname == "volatile_read" {
+                            MirExprKind::VolatileDeref { ptr: Box::new(ptr) }
+                        } else {
+                            MirExprKind::Deref {
+                                expr: Box::new(ptr),
+                            }
+                        },
+                    };
+                }
+                "write_ptr" | "volatile_write" => {
+                    let ptr = args.first().map(|a| self.lower_value_expr(&a.expr));
+                    let val = args.get(1).map(|a| self.lower_value_expr(&a.expr));
+                    if let (Some(ptr), Some(val)) = (ptr, val) {
+                        return MirExpr {
+                            ty: "void".into(),
+                            kind: MirExprKind::WritePtr {
+                                ptr: Box::new(ptr),
+                                val: Box::new(val),
+                                volatile: fname == "volatile_write",
+                            },
+                        };
+                    }
+                    return MirExpr {
+                        ty: "void".into(),
+                        kind: MirExprKind::ZeroInit,
+                    };
+                }
+                "asm" => {
+                    let template = match args.first().map(|a| &a.expr.kind) {
+                        Some(ExprKind::StrLit(s)) => s.clone(),
+                        _ => String::new(),
+                    };
+                    let ops: Vec<MirExpr> = args
+                        .iter()
+                        .skip(1)
+                        .map(|a| self.lower_value_expr(&a.expr))
+                        .collect();
+                    return MirExpr {
+                        ty: "void".into(),
+                        kind: MirExprKind::Asm {
+                            template,
+                            args: ops,
                         },
                     };
                 }

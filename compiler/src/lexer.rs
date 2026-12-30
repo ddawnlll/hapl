@@ -72,6 +72,7 @@ pub enum TokenKind {
     Gt,
     GtEq,
     AndAnd,
+    Amp,
     OrOr,
     Bang,
     Assign,
@@ -156,6 +157,7 @@ impl TokenKind {
             TokenKind::Gt => "'>'".into(),
             TokenKind::GtEq => "'>='".into(),
             TokenKind::AndAnd => "'&&'".into(),
+            TokenKind::Amp => "'&'".into(),
             TokenKind::OrOr => "'||'".into(),
             TokenKind::Bang => "'!'".into(),
             TokenKind::Assign => "'='".into(),
@@ -543,13 +545,7 @@ impl<'a> Lexer<'a> {
                     self.pos += 1;
                     TokenKind::AndAnd
                 } else {
-                    self.err(
-                        "HAPL_LEX_UNEXPECTED_CHAR",
-                        "unexpected character '&' (did you mean '&&'?)",
-                        start,
-                        self.pos,
-                    );
-                    TokenKind::AndAnd
+                    TokenKind::Amp
                 }
             }
             '|' => {

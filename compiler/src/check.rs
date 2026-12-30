@@ -2064,6 +2064,173 @@ impl<'a> Checker<'a> {
             }
         }
 
+        // Raw-pointer / volatile / inline-asm intrinsics (kernel foundation).
+        if let ExprKind::Ident(fsym) = &callee.kind {
+            let cname = self.name(*fsym);
+            match cname.as_str() {
+                "addr_of" | "addr_of_mut" => {
+                    if args.len() != 1 {
+                        self.err(
+                            "HAPL_TYPE_ARG_COUNT",
+                            format!("'{cname}' expects 1 argument, found {}", args.len()),
+                            expr.span,
+                        );
+                        return Type::Error;
+                    }
+                    if cname == "addr_of_mut" && self.unsafe_depth == 0 {
+                        self.err(
+                            "HAPL_TYPE_UNSAFE_REQUIRED",
+                            "'addr_of_mut' requires an 'unsafe' block",
+                            callee.span,
+                        );
+                    }
+                    let t = self.check_expr(&args[0].expr, None);
+                    match &args[0].expr.kind {
+                        ExprKind::Ident(_) | ExprKind::Member { .. } | ExprKind::Index { .. } => {}
+                        _ => self.err(
+                            "HAPL_TYPE_BAD_POINTER_OPERAND",
+                            format!(
+                                "'{cname}' requires a place expression (local, field, or index)"
+                            ),
+                            args[0].expr.span,
+                        ),
+                    }
+                    let pt = self.prune(&t);
+                    return Type::Ptr {
+                        mutable: cname == "addr_of_mut",
+                        inner: Box::new(pt),
+                    };
+                }
+                "read_ptr" | "volatile_read" => {
+                    if args.len() != 1 {
+                        self.err(
+                            "HAPL_TYPE_ARG_COUNT",
+                            format!("'{cname}' expects 1 argument, found {}", args.len()),
+                            expr.span,
+                        );
+                        return Type::Error;
+                    }
+                    if self.unsafe_depth == 0 {
+                        self.err(
+                            "HAPL_TYPE_UNSAFE_REQUIRED",
+                            format!("'{cname}' requires an 'unsafe' block"),
+                            callee.span,
+                        );
+                    }
+                    let t = self.check_expr(&args[0].expr, None);
+                    return match self.prune(&t) {
+                        Type::Ptr { inner, .. } => *inner,
+                        other => {
+                            self.err(
+                                "HAPL_TYPE_BAD_POINTER_OPERAND",
+                                format!(
+                                    "'{cname}' requires a raw pointer argument, found {}",
+                                    self.type_name(&other)
+                                ),
+                                args[0].expr.span,
+                            );
+                            Type::Error
+                        }
+                    };
+                }
+                "write_ptr" | "volatile_write" => {
+                    if args.len() != 2 {
+                        self.err(
+                            "HAPL_TYPE_ARG_COUNT",
+                            format!("'{cname}' expects 2 arguments, found {}", args.len()),
+                            expr.span,
+                        );
+                        return Type::Error;
+                    }
+                    if self.unsafe_depth == 0 {
+                        self.err(
+                            "HAPL_TYPE_UNSAFE_REQUIRED",
+                            format!("'{cname}' requires an 'unsafe' block"),
+                            callee.span,
+                        );
+                    }
+                    let t = self.check_expr(&args[0].expr, None);
+                    let inner = match self.prune(&t) {
+                        Type::Ptr {
+                            mutable: true,
+                            inner,
+                        } => *inner,
+                        Type::Ptr { .. } => {
+                            self.err(
+                                "HAPL_TYPE_BAD_POINTER_OPERAND",
+                                format!("'{cname}' requires a *mut pointer"),
+                                args[0].expr.span,
+                            );
+                            return Type::Error;
+                        }
+                        other => {
+                            self.err(
+                                "HAPL_TYPE_BAD_POINTER_OPERAND",
+                                format!(
+                                    "'{cname}' requires a raw pointer argument, found {}",
+                                    self.type_name(&other)
+                                ),
+                                args[0].expr.span,
+                            );
+                            return Type::Error;
+                        }
+                    };
+                    let vt = self.check_expr(&args[1].expr, Some(inner.clone()));
+                    self.unify_ctx(&inner, &vt, args[1].expr.span, "written value type");
+                    return Type::Void;
+                }
+                "asm" => {
+                    if self.unsafe_depth == 0 {
+                        self.err(
+                            "HAPL_TYPE_UNSAFE_REQUIRED",
+                            "'asm' requires an 'unsafe' block",
+                            callee.span,
+                        );
+                    }
+                    if args.is_empty() {
+                        self.err(
+                            "HAPL_TYPE_ARG_COUNT",
+                            "'asm' expects at least a template argument",
+                            expr.span,
+                        );
+                        return Type::Void;
+                    }
+                    if !matches!(&args[0].expr.kind, ExprKind::StrLit(_)) {
+                        self.err(
+                            "HAPL_ASM_TEMPLATE_NOT_LITERAL",
+                            "'asm' template must be a string literal",
+                            args[0].expr.span,
+                        );
+                    }
+                    for a in &args[1..] {
+                        let t = self.check_expr(&a.expr, None);
+                        let pt = self.prune(&t);
+                        let ok = matches!(
+                            pt,
+                            Type::Int(_)
+                                | Type::Float(_)
+                                | Type::Bool
+                                | Type::Char
+                                | Type::Ptr { .. }
+                                | Type::Var(_)
+                                | Type::Error
+                        );
+                        if !ok {
+                            self.err(
+                                "HAPL_ASM_BAD_OPERAND",
+                                format!(
+                                    "'asm' operand has unsupported type {}",
+                                    self.type_name(&pt)
+                                ),
+                                a.expr.span,
+                            );
+                        }
+                    }
+                    return Type::Void;
+                }
+                _ => {}
+            }
+        }
         // Intrinsic numeric conversions to_i64/to_u64/... (wrapping C-cast semantics).
         if let ExprKind::Ident(fsym) = &callee.kind {
             let cname = self.name(*fsym);
@@ -2989,8 +3156,45 @@ impl<'a> Checker<'a> {
                             "pointer arithmetic requires an 'unsafe' block",
                             span,
                         );
+                        return Type::Error;
                     }
-                    return Type::Error;
+                    let ptr_l = matches!(lt, Type::Ptr { .. });
+                    let ptr_r = matches!(rt, Type::Ptr { .. });
+                    if ptr_l && ptr_r {
+                        if op == BinOp::Sub {
+                            return Type::Int(IntKind::I64);
+                        }
+                        self.err(
+                            "HAPL_TYPE_BAD_POINTER_OPERAND",
+                            "cannot add two raw pointers",
+                            span,
+                        );
+                        return Type::Error;
+                    }
+                    if matches!(op, BinOp::Mul | BinOp::Div | BinOp::Mod) {
+                        self.err(
+                            "HAPL_TYPE_BAD_POINTER_OPERAND",
+                            "pointer arithmetic supports only + and - with an integer",
+                            span,
+                        );
+                        return Type::Error;
+                    }
+                    let (pty, oty) = if ptr_l {
+                        (lt.clone(), rt.clone())
+                    } else {
+                        (rt.clone(), lt.clone())
+                    };
+                    let op_pruned = self.prune(&oty);
+                    if !(op_pruned.is_numeric() || matches!(op_pruned, Type::Var(_) | Type::Error))
+                    {
+                        self.err(
+                            "HAPL_TYPE_BAD_POINTER_OPERAND",
+                            "pointer arithmetic requires an integer operand",
+                            span,
+                        );
+                        return Type::Error;
+                    }
+                    return self.prune(&pty);
                 }
                 if lt.is_numeric() || matches!(lt, Type::Var(_)) || matches!(lt, Type::Error) {
                     let l = lt.clone();

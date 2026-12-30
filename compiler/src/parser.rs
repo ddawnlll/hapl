@@ -1336,6 +1336,51 @@ impl<'a> Parser<'a> {
                     },
                 ))
             }
+            TokenKind::Star => {
+                let t = self.bump();
+                let e = self.parse_unary()?;
+                let span = Span {
+                    file: t.span.file,
+                    start: t.span.start,
+                    end: e.span.end,
+                };
+                let sym = self.interner.intern("read_ptr");
+                let callee = Box::new(self.mk_expr(t.span, ExprKind::Ident(sym)));
+                Some(self.mk_expr(
+                    span,
+                    ExprKind::Call {
+                        callee,
+                        args: vec![CallArg {
+                            inout: false,
+                            expr: Box::new(e),
+                        }],
+                    },
+                ))
+            }
+            TokenKind::Amp => {
+                let t = self.bump();
+                let mutable = self.eat(&TokenKind::Mut);
+                let e = self.parse_unary()?;
+                let span = Span {
+                    file: t.span.file,
+                    start: t.span.start,
+                    end: e.span.end,
+                };
+                let sym = self
+                    .interner
+                    .intern(if mutable { "addr_of_mut" } else { "addr_of" });
+                let callee = Box::new(self.mk_expr(t.span, ExprKind::Ident(sym)));
+                Some(self.mk_expr(
+                    span,
+                    ExprKind::Call {
+                        callee,
+                        args: vec![CallArg {
+                            inout: false,
+                            expr: Box::new(e),
+                        }],
+                    },
+                ))
+            }
             _ => self.parse_postfix(),
         }
     }
