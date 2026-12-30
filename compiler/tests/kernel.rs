@@ -883,3 +883,164 @@ fn exported_abi_c_harness() {
     assert_eq!(run.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&run.stdout).to_string(), "42\n");
 }
+
+#[test]
+fn stack_query_reports_frames_and_worst_case() {
+    let dir = temp_dir("stackq");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        "pub abstraction leaf of lambda(a: Int64, b: Int64) -> Int64 {\n    bind x: Int64 = a\n    bind y: Int64 = b\n    x + y\n}\npub abstraction caller of lambda() -> Int64 {\n    bind r: Int64 = leaf(1, 2)\n    r\n}\npub abstraction main of lambda() -> Int32 {\n    bind v: Int64 = caller()\n    0\n}\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("query")
+        .arg("stack")
+        .arg(&src_path)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc query stack");
+    assert!(
+        out.status.success(),
+        "query stack failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(text.contains("leaf: frame=32"), "out:\n{text}");
+    assert!(text.contains("caller: frame=8"), "out:\n{text}");
+    assert!(
+        text.contains("worst_case_stack: 48 bytes via main -> caller -> leaf"),
+        "out:\n{text}"
+    );
+}
+
+#[test]
+fn stack_query_reports_recursion_cycle() {
+    let dir = temp_dir("stackcycle");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        "pub abstraction fact of lambda(n: Int64) -> Int64 {\n    if n <= 1 {\n        1\n    } else {\n        n * fact(n - 1)\n    }\n}\npub abstraction main of lambda() -> Int32 {\n    bind r: Int64 = fact(5)\n    0\n}\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("query")
+        .arg("stack")
+        .arg(&src_path)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc query stack");
+    assert!(
+        out.status.success(),
+        "query stack failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(text.contains("fact: frame="), "out:\n{text}");
+    assert!(text.contains("unbounded"), "out:\n{text}");
+    assert!(text.contains("fact"), "out:\n{text}");
+}
+
+#[test]
+fn compact_ptr_roundtrip() {
+    if !cc_available() {
+        return;
+    }
+    let dir = temp_dir("compact");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        "from \"std/io\" use println\nfrom \"std/core\" use CompactPtr, set_compact_base\npub abstraction main of lambda() -> Int32 {\n    bind mut buf: [UInt8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]\n    unsafe {\n        set_compact_base(ptr_cast(&mut buf))\n        bind p: *mut UInt8 = ptr_cast(&mut buf)\n        bind cp: CompactPtr[UInt8] = compact_from_ptr(p)\n        println(sizeof(cp))\n        bind mp: *mut UInt8 = compact_to_mut_ptr(cp)\n        write_ptr(mp, 65)\n        println(read_ptr(mp))\n    }\n    println(buf[0])\n    0\n}\n",
+    )
+    .unwrap();
+    let exe = dir.join("prog");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("build")
+        .arg(&src_path)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build");
+    assert!(
+        build.status.success(),
+        "build failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&exe).output().expect("run exe");
+    assert!(run.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout).to_string(),
+        "4\n65\n65\n"
+    );
+}
+
+#[test]
+fn datastack_alloc_mark_rewind() {
+    if !cc_available() {
+        return;
+    }
+    let dir = temp_dir("datastack");
+    let src_path = dir.join("prog.hapl");
+    let zeros = vec!["0"; 64].join(", ");
+    let src = format!(
+        "from \"std/io\" use println\nfrom \"std/datastack\" use init_data_stack, ds_alloc, ds_mark, ds_rewind, ds_used\npub abstraction main of lambda() -> Int32 {{\n    bind mut buf: [UInt8; 64] = [{}]\n    unsafe {{\n        init_data_stack(ptr_cast(&mut buf), 64)\n        bind m0: UIntSize = ds_mark()\n        println(m0)\n        bind p1: *mut UInt8 = ds_alloc(8, 8)\n        write_ptr(p1, 65)\n        bind m1: UIntSize = ds_mark()\n        bind p2: *mut UInt8 = ds_alloc(8, 8)\n        println(read_ptr(p2) == 0)\n        ds_rewind(m1)\n        bind p3: *mut UInt8 = ds_alloc(8, 8)\n        write_ptr(p3, 66)\n        println(buf[8])\n        println(ds_used())\n    }}\n    0\n}}\n",
+        zeros
+    );
+    std::fs::write(&src_path, src).unwrap();
+    let exe = dir.join("prog");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("build")
+        .arg(&src_path)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build");
+    assert!(
+        build.status.success(),
+        "build failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&exe).output().expect("run exe");
+    assert!(run.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout).to_string(),
+        "0\ntrue\n66\n16\n"
+    );
+}
+
+#[test]
+fn datastack_overflow_traps() {
+    if !cc_available() {
+        return;
+    }
+    let dir = temp_dir("dsoverflow");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        "from \"std/io\" use println\nfrom \"std/trap\" use set_trap_handler\nfrom \"std/process\" use exit_with\nfrom \"std/datastack\" use init_data_stack, ds_alloc\npub abstraction main of lambda() -> Int32 {\n    set_trap_handler(lambda(message: String) -> Void {\n        println(\"trapped\")\n        exit_with(9)\n        println(\"\")\n    })\n    bind mut buf: [UInt8; 8] = [0, 0, 0, 0, 0, 0, 0, 0]\n    unsafe {\n        init_data_stack(ptr_cast(&mut buf), 8)\n        bind p: *mut UInt8 = ds_alloc(16, 8)\n        println(read_ptr(p))\n    }\n    0\n}\n",
+    )
+    .unwrap();
+    let exe = dir.join("prog");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("build")
+        .arg(&src_path)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build");
+    assert!(
+        build.status.success(),
+        "build failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&exe).output().expect("run exe");
+    assert_eq!(run.status.code(), Some(9));
+    assert!(
+        String::from_utf8_lossy(&run.stdout).contains("trapped"),
+        "stdout: {}",
+        String::from_utf8_lossy(&run.stdout)
+    );
+}
