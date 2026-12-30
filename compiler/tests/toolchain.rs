@@ -9,6 +9,16 @@ static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 fn temp_dir(tag: &str) -> PathBuf {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let tag: String = tag
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     let dir = std::env::temp_dir().join(format!("hapl_tc_{}_{}_{}", std::process::id(), tag, n));
     std::fs::create_dir_all(&dir).unwrap();
     dir
