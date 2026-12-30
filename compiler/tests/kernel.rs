@@ -241,3 +241,107 @@ int main(void) {
         String::from_utf8_lossy(&run.stderr)
     );
 }
+
+fn driver_check(src: &str) -> (bool, String) {
+    let dir = temp_dir("alloccheck");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(&src_path, src).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("check")
+        .arg(&src_path)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc check");
+    let mut text = String::from_utf8_lossy(&out.stdout).to_string();
+    text.push_str(&String::from_utf8_lossy(&out.stderr));
+    (out.status.success(), text)
+}
+
+#[test]
+fn allocation_clauses_end_to_end() {
+    // Positive: pure arithmetic under allocation_free.
+    let (ok, out) = driver_check(
+        "pub abstraction add_free of lambda(a: Int64, b: Int64) -> Int64\n    allocation_free\n{\n    a + b\n}\npub abstraction main of lambda() -> Int32 {\n    bind r: Int64 = add_free(1, 2)\n    0\n}\n",
+    );
+    assert!(ok, "positive case must check clean:\n{out}");
+
+    // Negative (direct): VecLit inside allocation_free.
+    let (ok, out) = driver_check(
+        "pub abstraction bad of lambda() -> Int64\n    allocation_free\n{\n    bind v: Vec[Int64] = vec![1, 2]\n    0\n}\npub abstraction main of lambda() -> Int32 { 0 }\n",
+    );
+    assert!(!ok, "direct allocation must be rejected");
+    assert!(out.contains("HAPL_ALLOC_IN_ALLOCATION_FREE"), "out:\n{out}");
+
+    // Negative (indirect): allocation-free caller of an allocating helper.
+    let (ok, out) = driver_check(
+        "pub abstraction helper of lambda() -> Vec[Int64] { vec![7] }\npub abstraction bad2 of lambda() -> Int64\n    allocation_free\n{\n    bind v: Vec[Int64] = helper()\n    0\n}\npub abstraction main of lambda() -> Int32 { 0 }\n",
+    );
+    assert!(!ok, "indirect allocation must be rejected");
+    assert!(out.contains("HAPL_ALLOC_IN_ALLOCATION_FREE"), "out:\n{out}");
+
+    // Budget pass: two VecLit sites under alloc_budget: 2.
+    let (ok, out) = driver_check(
+        "pub abstraction within of lambda() -> Int64\n    alloc_budget: 2\n{\n    bind a: Vec[Int64] = vec![1]\n    bind b: Vec[Int64] = vec![2]\n    0\n}\npub abstraction main of lambda() -> Int32 { 0 }\n",
+    );
+    assert!(ok, "budget-pass case must check clean:\n{out}");
+
+    // Budget exceeded: same body under alloc_budget: 1.
+    let (ok, out) = driver_check(
+        "pub abstraction over of lambda() -> Int64\n    alloc_budget: 1\n{\n    bind a: Vec[Int64] = vec![1]\n    bind b: Vec[Int64] = vec![2]\n    0\n}\npub abstraction main of lambda() -> Int32 { 0 }\n",
+    );
+    assert!(!ok, "budget-exceeded case must be rejected");
+    assert!(out.contains("HAPL_ALLOC_BUDGET_EXCEEDED"), "out:\n{out}");
+
+    // Both clauses together are malformed.
+    let (ok, out) = driver_check(
+        "pub abstraction bothbad of lambda() -> Int64\n    allocation_free\n    alloc_budget: 0\n{\n    0\n}\npub abstraction main of lambda() -> Int32 { 0 }\n",
+    );
+    assert!(!ok, "conflicting clauses must be rejected");
+    assert!(out.contains("HAPL_ALLOC_BAD_CLAUSE"), "out:\n{out}");
+}
+
+#[test]
+fn cleanup_match_exit_paths() {
+    if !cc_available() {
+        return;
+    }
+    let dir = temp_dir("cleanup");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        r#"
+from "std/io" use println, to_upper
+pub abstraction pick of lambda(n: Int64) -> String {
+    bind a: String = to_upper("aa")
+    bind b: String = to_upper("bb")
+    match n {
+        0 => a,
+        _ => b,
+    }
+}
+pub abstraction main of lambda() -> Int32 {
+    println(pick(0))
+    println(pick(1))
+    0
+}
+"#,
+    )
+    .unwrap();
+    let exe = dir.join("prog");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("build")
+        .arg(&src_path)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build");
+    assert!(
+        build.status.success(),
+        "build failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&exe).output().expect("run exe");
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout).to_string(), "AA\nBB\n");
+}
