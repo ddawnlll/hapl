@@ -178,7 +178,7 @@ def main():
     lines.append("Token estimate = context_bytes/4 (rough proxy, recorded raw bytes are authoritative).")
     lines.append("Span exact compares the first expected-code diagnostic's primary byte span to the needle-derived span in the broken file.")
     out_path = os.path.join(out_dir, "results.md")
-    open(out_path, "w").write("\n".join(lines) + "\n")
+    open(out_path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
     print(f"results written to {out_path}")
     return 0 if all_ok else 1
 
