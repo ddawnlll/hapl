@@ -66,6 +66,32 @@ emit those calls). Default allocator: bump arena over a user/static buffer;
 hosted layer may wrap `malloc` behind the same allocator vtable. No exceptions,
 no `setjmp/longjmp`, no `printf` in core. Comptime never appears in C (03 §6.3).
 
+## 8.4a Allocator interface, trap handler, nostdlib linking
+
+The runtime C ABI (`hapl_runtime.h`) exports an explicit allocator
+interface: `hapl_set_allocator(alloc, free, ctx)` /
+`hapl_reset_allocator()`. When installed, `hapl_alloc`, string buffers,
+vec buffers, argv buffers, and thread boxes route through it; the
+slab/arena substrate is the default allocator itself. Allocation
+failure (NULL return) traps through `hapl_fail` (spec §5.5).
+
+`hapl_set_trap_handler(fn, ctx)` installs the trap handler invoked by
+`hapl_fail` with a borrowed `hapl_String` view of the message (no
+allocation in the trap path; handlers must not retain or free it). If
+the handler returns, the default action (hosted abort, freestanding
+halt) still runs. From HAPL the handler is installed with
+`std/trap.set_trap_handler`.
+
+Driver linking: `--freestanding` compiles the runtime with
+`-DHAPL_FREESTANDING` (bump arena, no libc I/O calls; the freestanding
+runtime object must reference only compiler-emitted
+memcpy/memmove/memset/strlen-class symbols — this is test-enforced).
+`--nostdlib` additionally links without the default C runtime
+(gcc/clang `-nostdlib`, MSVC `/NODEFAULTLIB`), for kernel-style linking
+where the embedder supplies the entry point and linking is driven from
+the emitted C (`--emit-c`) or a custom link step; it skips `-lm` and
+`-pthread` on the gcc path.
+
 ## 8.5 Implementation-defined behaviour (honest list)
 
 Struct passing/return conventions and `long` width vary by ABI — mitigated by

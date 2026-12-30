@@ -81,6 +81,27 @@ code never aborts on *recoverable* failures (I/O, parse, generation
 allocation handled by callers via `?`). Freestanding embedders may install
 a panicking allocator inside `unsafe` — the only sanctioned abort path.
 
+**Allocator interface (normative).** The runtime storage allocator is
+replaceable as a whole through the C ABI (`hapl_set_allocator` /
+`hapl_reset_allocator`, spec §8.4): when a custom allocator is installed,
+`hapl_alloc` storage and all value-storage allocations (string buffers,
+vec buffers) route through it, and a NULL return traps via `hapl_fail`.
+The default allocator is malloc-backed slabs on hosted builds and the
+bump arena when freestanding; slab/arena substrate allocations
+themselves are part of the default allocator and are not routed.
+`std/alloc` values remain arena-domain handles (default-arena
+accounting/reset). A HAPL-level custom-allocator installer arrives with
+raw pointers (unsafe low-level work); until then custom allocators are
+installed from C.
+
+**Trap handlers (normative).** `hapl_fail` first invokes the installed
+trap handler (`hapl_set_trap_handler` from C, or `std/trap`'s
+`set_trap_handler` from HAPL) with a borrowed, non-retained view of the
+trap message, without allocating. If the handler returns, the default
+trap action still runs (hosted: message to stderr and abort;
+freestanding: halt loop), so handlers that must stop execution should
+not return (§5.5 handlers are not a recovery mechanism).
+
 ## 5.6 Strings, slices, arrays
 
 - `String` is an owned UTF-8 buffer (ptr+len+capacity in its owning value).

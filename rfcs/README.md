@@ -13,6 +13,7 @@ Status vocabulary (used in the spec to avoid promising unbuilt behaviour):
 | [0005](0005-c-backend.md) | Portable C17 backend, checked arithmetic, freestanding-first runtime | implemented |
 | [0006](0006-diagnostics-and-agent-api.md) | One diagnostic record, JSON-first; query CLI before LSP | implemented |
 | [0007](0007-repository-layout.md) | Rust workspace under `compiler/`; legacy OCaml preserved under `compiler/legacy/ocaml/` | implemented |
+| [0008](0008-freestanding-allocator-trap.md) | Freestanding foundation: allocator interface, trap handler, `--nostdlib` linking | implemented (C ABI + HAPL trap wrapper) |
 
 Ratified 2026-12-29 against the conformance suites cited in each ADR.
 ADR-0003 Tier 3 (SMT) remains experimental/opt-in; ADR-0004 drop glue is
