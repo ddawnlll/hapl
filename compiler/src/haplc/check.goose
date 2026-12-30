@@ -2785,13 +2785,16 @@ recursive fn check_call(cx: Cx&, chk: Chk&, expr: i64, callee: i64, ahead: i64, 
                 }
                 let a0e2 = arg_expr_at(cx, ahead, 0);
                 let t2 = check_expr(cx, chk, a0e2, -1);
-                if cx.ctys[prune_ty(cx, chk, t2)].kind != CT_PTR {
+                let t2p = prune_ty(cx, chk, t2);
+                if cx.ctys[t2p].kind != CT_PTR {
                     let ae = cx.exprs[a0e2];
                     chk_err(cx, "HAPL_TYPE_BAD_POINTER_OPERAND", "'ptr_cast' requires a raw pointer argument", ae.file, ae.start, ae.end);
                     return cty_error(cx);
                 }
-                if expected >= 0 && cx.ctys[prune_ty(cx, chk, expected)].kind == CT_PTR {
-                    return prune_ty(cx, chk, expected);
+                var exp_pruned = -1;
+                if expected >= 0 { exp_pruned = prune_ty(cx, chk, expected); }
+                if exp_pruned >= 0 && cx.ctys[exp_pruned].kind == CT_PTR {
+                    return exp_pruned;
                 }
                 chk_err(cx, "HAPL_TYPE_BAD_POINTER_OPERAND", "'ptr_cast' requires a pointer target type from context (e.g. a bind annotation)", x.file, x.start, x.end);
                 return cty_error(cx);
@@ -2880,7 +2883,8 @@ recursive fn check_call(cx: Cx&, chk: Chk&, expr: i64, callee: i64, ahead: i64, 
                     chk_err(cx, "HAPL_ATOMIC_BAD_OPERAND", "'atomic_add' requires a *mut pointer", ae.file, ae.start, ae.end);
                     return cty_error(cx);
                 }
-                if cx.ctys[prune_ty(cx, chk, inner_a)].kind != CT_INT {
+                let inner_ap = prune_ty(cx, chk, inner_a);
+                if cx.ctys[inner_ap].kind != CT_INT {
                     var msg9: u8[>..] = [];
                     var tn9:  u8[>..] = [];
                     ty_name(cx, chk, inner_a, tn9);
@@ -3696,7 +3700,8 @@ fn check_binop_types(cx: Cx&, chk: Chk&, op: i64, lt_in: i64, rt_in: i64, file: 
     }
     if cty_is_numeric(cx, lt) || lk == CT_VAR || lk == CT_ERROR {
         unify_ctx(cx, chk, lt, rt, file, start, end, "arithmetic operands");
-        if cx.ctys[prune_ty(cx, chk, lt)].kind == CT_VAR {
+        let lt_p = prune_ty(cx, chk, lt);
+        if cx.ctys[lt_p].kind == CT_VAR {
             let nv = fresh_numeric_var(cx, chk);
             unify_ctx(cx, chk, lt, nv, file, start, end, "arithmetic operands");
         }
