@@ -643,43 +643,198 @@ struct SiteRec {
 }
 
 struct BinderRec {
-    def: i64 = 0,
-    name: i64 = -1,
-    file: i64 = 0,
-    start: i64 = 0,
-    end: i64 = 0,
-    ty: i64 = -1,
-    mutable: bool = false,
-    is_param: bool = false,
-    param_inout: bool = false,
-    region_depth: i64 = 0,
-    loop_depth: i64 = 0,
-    scope_depth: i64 = 0,
+    def:          i64  = 0,
+    name:         i64  = -1,
+    file:         i64  = 0,
+    start:        i64  = 0,
+    end:          i64  = 0,
+    ty:           i64  = -1,
+    mutable:      bool = false,
+    is_param:     bool = false,
+    param_inout:  bool = false,
+    region_depth: i64  = 0,
+    loop_depth:   i64  = 0,
+    scope_depth:  i64  = 0,
 }
 
 struct UseRec {
-    expr_id: i64 = 0,
-    def: i64 = 0,
-    file: i64 = 0,
-    start: i64 = 0,
-    end: i64 = 0,
-    kind: i64 = 0,
-    decision: i64 = 2,
-    loop_depth: i64 = 0,
+    expr_id:      i64 = 0,
+    def:          i64 = 0,
+    file:         i64 = 0,
+    start:        i64 = 0,
+    end:          i64 = 0,
+    kind:         i64 = 0,
+    decision:     i64 = 2,
+    loop_depth:   i64 = 0,
     region_depth: i64 = 0,
-    br0: i64 = -1,
-    brn: i64 = 0,
+    br0:          i64 = -1,
+    brn:          i64 = 0,
 }
 
 struct CapRec {
-    lambda_id: i64 = 0,
-    file: i64 = 0,
-    start: i64 = 0,
-    end: i64 = 0,
-    cap0: i64 = -1,
-    capn: i64 = 0,
-    escapes: bool = false,
-    region_depth: i64 = 0,
+    lambda_id:    i64  = 0,
+    file:         i64  = 0,
+    start:        i64  = 0,
+    end:          i64  = 0,
+    cap0:         i64  = -1,
+    capn:         i64  = 0,
+    escapes:      bool = false,
+    region_depth: i64  = 0,
+}
+
+// ---- MIR stores (mlir.rs MirProgram) ----
+// All MIR strings are interned in g_arena via mstr_intern (mlir.goose)
+// and referenced by StrRef index into mstrs.
+struct MirTd {
+    name: i64 = -1,
+    kind: i64 = 0,
+    a:    i64 = -1,
+    b:    i64 = 0,
+    kid0: i64 = -1,
+    kidn: i64 = 0,
+}
+
+struct MField {
+    name: i64 = -1,
+    ty:   i64 = -1,
+}
+
+struct MVariant {
+    name: i64 = -1,
+    pay:  i64 = -1,
+}
+
+struct MParam {
+    name: i64 = -1,
+    ty:   i64 = -1,
+    next: i64 = -1,
+}
+
+struct MirFnRec {
+    module:     i64  = -1,
+    cname:      i64  = -1,
+    ret:        i64  = -1,
+    par0:       i64  = -1,
+    parn:       i64  = 0,
+    body0:      i64  = -1,
+    is_extern:  bool = false,
+    is_pub:     bool = false,
+    extern_sym: i64  = -1,
+    comment:    i64  = -1,
+}
+
+struct MirGlob {
+    module:       i64  = -1,
+    cname:        i64  = -1,
+    ty:           i64  = -1,
+    init:         i64  = -1,
+    thread_local: bool = false,
+}
+
+struct MirStmtRec {
+    kind:     i64 = 0,
+    next:     i64 = -1,
+    ty_ref:   i64 = -1,
+    name_ref: i64 = -1,
+    a:        i64 = -1,
+    b:        i64 = -1,
+    c:        i64 = -1,
+    kid0:     i64 = -1,
+    kidn:     i64 = 0,
+}
+
+struct MirExprRec {
+    ty:   i64 = -1,
+    kind: i64 = 0,
+    a:    i64 = -1,
+    b:    i64 = 0,
+    c:    i64 = -1,
+    d:    i64 = -1,
+    s:    i64 = -1,
+    kid0: i64 = -1,
+    kidn: i64 = 0,
+}
+
+struct MCallArg {
+    inout: bool = false,
+    expr:  i64  = -1,
+    next:  i64  = -1,
+}
+
+struct MFInit {
+    name: i64 = -1,
+    expr: i64 = -1,
+    next: i64 = -1,
+}
+
+struct MArm {
+    cond0: i64 = -1,
+    condn: i64 = 0,
+    bind0: i64 = -1,
+    body0: i64 = -1,
+    next:  i64 = -1,
+}
+
+struct MStatic {
+    stem: i64 = -1,
+    expr: i64 = -1,
+    msg:  i64 = -1,
+}
+
+struct ScopeVar {
+    place_kind:  i64  = 0,
+    ref1:        i64  = -1,
+    ref2:        i64  = -1,
+    ref3:        i64  = -1,
+    tmpl_expr:   i64  = -1,
+    ty:          i64  = -1,
+    fresh_owned: bool = false,
+    transferred: bool = false,
+}
+
+struct DCand {
+    sym:   i64 = -1,
+    cname: i64 = -1,
+    ty:    i64 = -1,
+}
+
+struct WSubst {
+    sym: i64 = -1,
+    ty:  i64 = -1,
+}
+
+struct WCap {
+    sym:        i64 = -1,
+    ty:         i64 = -1,
+    place_kind: i64 = 0,
+    ref1:       i64 = -1,
+    ref2:       i64 = -1,
+    ref3:       i64 = -1,
+    tmpl_expr:  i64 = -1,
+}
+
+struct WItem {
+    kind:        i64 = 0,
+    name_sym:    i64 = -1,
+    cname:       i64 = -1,
+    subst0:      i64 = 0,
+    substn:      i64 = 0,
+    bound0:      i64 = 0,
+    boundn:      i64 = 0,
+    def_id:      i64 = -1,
+    op_ref:      i64 = -1,
+    expr_idx:    i64 = -1,
+    cap0:        i64 = 0,
+    capn:        i64 = 0,
+    fn_name_ref: i64 = -1,
+    ctype_ref:   i64 = -1,
+    ret_ref:     i64 = -1,
+}
+
+struct Fesc {
+    sym:  i64 = -1,
+    par0: i64 = -1,
+    parn: i64 = 0,
 }
 
 struct MImpl {
@@ -735,27 +890,53 @@ root struct Cx {
     decls:     Decl[>..]        = [],
     items:     Item[>..]        = [],
     // checker stores
-    ctys:        CTy[>..]                  = [],
-    nomdefs:     NomDef[>..]               = [],
-    nomfields:   NomField[>..]             = [],
-    nomvariants: NomVariant[>..]           = [],
-    nommethods:  NomMethod[>..]            = [],
-    opsigs:      OpSig[>..]                = [],
-    rtops:       RtOp[>..]                 = [],
-    confs:       ConfEnt[>..]              = [],
-    bounds:      BoundEnt[>..]             = [],
-    values:      dictionary<i64, ValueSig> = dictionary<i64, ValueSig> {},
-    mimpls:      MImpl[>..]                = [],
-    expr_types:  dictionary<i64, i64>      = dictionary<i64, i64> {},
-    type_names:  dictionary<i64, StrRef>   = dictionary<i64, StrRef> {},
-    hl_next:     i64                       = 1073741824,
-    binders:    BinderRec[>..]              = [],
-    uses:       UseRec[>..]                 = [],
-    captures:   CapRec[>..]                 = [],
-    resolutions: dictionary<i64, i64>       = dictionary<i64, i64> {},
-    subst_syms:  i64[>..]                  = [],
-    subst_tys:   i64[>..]                  = [],
-    sites:       SiteRec[>..]              = [],
+    ctys:             CTy[>..]                  = [],
+    nomdefs:          NomDef[>..]               = [],
+    nomfields:        NomField[>..]             = [],
+    nomvariants:      NomVariant[>..]           = [],
+    nommethods:       NomMethod[>..]            = [],
+    opsigs:           OpSig[>..]                = [],
+    rtops:            RtOp[>..]                 = [],
+    confs:            ConfEnt[>..]              = [],
+    bounds:           BoundEnt[>..]             = [],
+    values:           dictionary<i64, ValueSig> = dictionary<i64, ValueSig> {},
+    mimpls:           MImpl[>..]                = [],
+    expr_types:       dictionary<i64, i64>      = dictionary<i64, i64> {},
+    type_names:       dictionary<i64, StrRef>   = dictionary<i64, StrRef> {},
+    hl_next:          i64                       = 1073741824,
+    binders:          BinderRec[>..]            = [],
+    uses:             UseRec[>..]               = [],
+    captures:         CapRec[>..]               = [],
+    resolutions:      dictionary<i64, i64>      = dictionary<i64, i64> {},
+    mstrs:            StrRef[>..]               = [],
+    mstr_dict:        dictionary<u8[:], i64>    = dictionary<u8[:], i64> {},
+    mtds:             MirTd[>..]                = [],
+    mfields:          MField[>..]               = [],
+    mvariants:        MVariant[>..]             = [],
+    mfns:             MirFnRec[>..]             = [],
+    mparams:          MParam[>..]               = [],
+    mglobals:         MirGlob[>..]              = [],
+    mstmts:           MirStmtRec[>..]           = [],
+    mexprs:           MirExprRec[>..]           = [],
+    mcargs:           MCallArg[>..]             = [],
+    mfinits:          MFInit[>..]               = [],
+    marms:            MArm[>..]                 = [],
+    mstatics:         MStatic[>..]              = [],
+    svars:            ScopeVar[>..]             = [],
+    dcands:           DCand[>..]                = [],
+    wsubst:           WSubst[>..]               = [],
+    wcaps:            WCap[>..]                 = [],
+    witems:           WItem[>..]                = [],
+    fesc:             Fesc[>..]                 = [],
+    mir_init_head:    i64                       = -1,
+    mir_has_main:     bool                      = false,
+    mir_main_name:    i64                       = -1,
+    mir_main_module:  i64                       = -1,
+    mir_modules_head: i64                       = -1,
+    mir_modules_n:    i64                       = 0,
+    subst_syms:       i64[>..]                  = [],
+    subst_tys:        i64[>..]                  = [],
+    sites:            SiteRec[>..]              = [],
 }
 
 // Root structs are owned by variables: callers write `var cx = Cx {};`
