@@ -116,6 +116,32 @@ fn cmd_check(cx: Cx&, path: u8[:], json: bool) -> i64 {
                 if smt_flag == "1" || smt_flag == "true" { smt_on = true; }
             }
             let _clo, _chi = analyze_contracts(cx, smt_on);
+            var stage_error = false;
+            var ci2 = 0;
+            while ci2 < cx.diags.len {
+                if cx.diags[ci2].sev == SEV_ERROR { stage_error = true; }
+                ci2 += 1;
+            }
+            if !stage_error {
+                let _alo, _ahi = verify_allocation_free(cx);
+                var ci3 = 0;
+                while ci3 < cx.diags.len {
+                    if cx.diags[ci3].sev == SEV_ERROR { stage_error = true; }
+                    ci3 += 1;
+                }
+            }
+            if !stage_error {
+                let _rlo, _rhi = verify_resource_budgets(cx);
+                var ci4 = 0;
+                while ci4 < cx.diags.len {
+                    if cx.diags[ci4].sev == SEV_ERROR { stage_error = true; }
+                    ci4 += 1;
+                }
+            }
+            if !stage_error {
+                hlir_lower(cx);
+                let _mlo, _mhi = analyze_memory(cx);
+            }
         }
     }
     var has_error = false;

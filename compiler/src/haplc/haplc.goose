@@ -11,3 +11,7 @@ import ty;
 import check;
 import hlir;
 import contracts;
+import memory;
+import allocfree;
+import stackuse;
+import lint;

@@ -13,6 +13,10 @@ import haplc.check;
 import haplc.ty;
 import haplc.hlir;
 import haplc.contracts;
+import haplc.memory;
+import haplc.allocfree;
+import haplc.stackuse;
+import haplc.lint;
 import os;
 
 var failures: i64 = 0;
@@ -663,6 +667,244 @@ fn test_temperature_not_disproven(cx: Cx&) {
     expect(count_code(cx, lo, hi, "HAPL_CONTRACT_MALFORMED") == 0, "temperature not malformed");
 }
 
+fn memory_run(cx: Cx&, src: u8[:]) -> i64, i64 {
+    let clo, chi = contracts_run(cx, src);
+    if has_error_in(cx, 0, chi) {
+        return cx.diags.len, cx.diags.len;
+    }
+    let _alo, _ahi = verify_allocation_free(cx);
+    if has_error_in(cx, 0, cx.diags.len) {
+        return cx.diags.len, cx.diags.len;
+    }
+    let _rlo, _rhi = verify_resource_budgets(cx);
+    if has_error_in(cx, 0, cx.diags.len) {
+        return cx.diags.len, cx.diags.len;
+    }
+    hlir_lower(cx);
+    let mlo, mhi = analyze_memory(cx);
+    return mlo, mhi;
+}
+
+fn alloc_run(cx: Cx&, src: u8[:]) -> i64, i64 {
+    let clo, chi = contracts_run(cx, src);
+    if has_error_in(cx, 0, chi) {
+        return cx.diags.len, cx.diags.len;
+    }
+    let alo, ahi = verify_allocation_free(cx);
+    return alo, ahi;
+}
+
+fn resources_run(cx: Cx&, src: u8[:]) -> i64, i64 {
+    let alo, ahi = alloc_run(cx, src);
+    if has_error_in(cx, 0, ahi) {
+        return cx.diags.len, cx.diags.len;
+    }
+    let rlo, rhi = verify_resource_budgets(cx);
+    return rlo, rhi;
+}
+
+fn test_memory_a3_binder(cx: Cx&) {
+    var text: u8[>..] = [];
+    guard read_file("../../spec/corpus/a3-resource-memory.hapl", text) else { expect(false, "a3 readable"); return; };
+    var cx2 = Cx { sym_dict: dictionary<u8[:], i64> {} };
+    let _lo, _hi = memory_run(cx2, text);
+    var found = false;
+    var i = 0;
+    while i < cx2.binders.len {
+        if cx2.binders[i].param_inout && cx2.binders[i].mutable { found = true; }
+        i += 1;
+    }
+    expect(found, "a3 inout param binder mutable");
+    expect(!has_error_in(cx2, _lo, _hi), "a3 memory clean");
+}
+
+fn test_assign_immutable(cx: Cx&) {
+    let lo, hi = memory_run(cx, "pub abstraction f of lambda(x: Int64) -> Int64 { bind y: Int64 = x\n y = 2\n y }");
+    expect(count_code(cx, lo, hi, "HAPL_MEMORY_ASSIGN_IMMUTABLE") >= 1, "assign immutable rejected");
+}
+
+fn test_inout_overlap(cx: Cx&) {
+    let lo, hi = memory_run(cx, "pub abstraction g of lambda(a: inout Int64, b: inout Int64) -> Int64 { a }\npub abstraction f of lambda() -> Int64 { bind mut x: Int64 = 1\n g(inout x, inout x) }\n");
+    expect(count_code(cx, lo, hi, "HAPL_MEMORY_INOUT_OVERLAP") >= 1, "inout overlap rejected");
+}
+
+fn test_inout_disjoint(cx: Cx&) {
+    let lo, hi = memory_run(cx, "pub abstraction P of struct { x: Int64, y: Int64, }\npub abstraction g of lambda(a: inout Int64, b: inout Int64) -> Int64 { a }\npub abstraction f of lambda(p: P) -> Int64 { bind mut q: P = p\n g(inout q.x, inout q.y) }\n");
+    expect(!has_error_in(cx, lo, hi), "inout disjoint fields allowed");
+}
+
+fn test_inout_non_place(cx: Cx&) {
+    let lo, hi = memory_run(cx, "pub abstraction g of lambda(a: inout Int64) -> Int64 { a }\npub abstraction f of lambda() -> Int64 { g(inout 42) }\n");
+    expect(count_code(cx, lo, hi, "HAPL_MEMORY_INOUT_NOT_PLACE") >= 1, "inout non-place rejected");
+}
+
+fn test_inout_immutable(cx: Cx&) {
+    let lo, hi = memory_run(cx, "pub abstraction g of lambda(a: inout Int64) -> Int64 { a }\npub abstraction f of lambda() -> Int64 { bind x: Int64 = 1\n g(inout x) }\n");
+    expect(count_code(cx, lo, hi, "HAPL_MEMORY_INOUT_IMMUTABLE") >= 1, "inout immutable rejected");
+}
+
+fn test_last_use_move(cx: Cx&) {
+    let lo, hi = memory_run(cx, "pub abstraction f of lambda(x: String) -> String { bind a: String = x\n bind b: String = x\n b }");
+    expect(!has_error_in(cx, lo, hi), "last-use program memory clean");
+    var x_def = -1;
+    var i = 0;
+    while i < cx.binders.len {
+        if cx.binders[i].is_param {
+            x_def = cx.binders[i].def;
+            break;
+        }
+        i += 1;
+    }
+    var decisions: i64[>..] = [];
+    var ui = 0;
+    while ui < cx.uses.len {
+        if cx.uses[ui].def == x_def && cx.uses[ui].kind == UK_CONSUMING {
+            decisions.push(cx.uses[ui].decision);
+        }
+        ui += 1;
+    }
+    expect(decisions.len == 2, "x has 2 consuming uses");
+    if decisions.len == 2 {
+        expect(decisions[0] == UD_COPY, "first use is Copy");
+        expect(decisions[1] == UD_MOVE, "last use is Move");
+    }
+}
+
+fn test_use_in_loop_copy(cx: Cx&) {
+    let lo, hi = memory_run(cx, "pub abstraction f of lambda(x: String, n: Int64) -> String {\n    bind mut i: Int64 = 0\n    while i < n {\n        bind t: String = x\n        i += 1\n    }\n    x\n}\n");
+    expect(!has_error_in(cx, lo, hi), "loop-use program memory clean");
+    var has_copy = false;
+    var ui = 0;
+    while ui < cx.uses.len {
+        if cx.uses[ui].kind == UK_CONSUMING && cx.uses[ui].decision == UD_COPY {
+            has_copy = true;
+        }
+        ui += 1;
+    }
+    expect(has_copy, "loop use of outer binder is Copy");
+}
+
+fn test_branch_no_false_move(cx: Cx&) {
+    let lo, hi = memory_run(cx, "pub abstraction f of lambda(x: String, c: Bool) -> String {\n    bind y: String = x\n    if c { y } else { x }\n}\n");
+    expect(!has_error_in(cx, lo, hi), "branch-exclusive uses clean");
+}
+
+fn test_escaping_mutable_capture(cx: Cx&) {
+    let lo, hi = memory_run(cx, "pub abstraction f of lambda(counter: inout Int64) -> lambda() -> Int64 {\n    lambda() -> Int64 { counter }\n}\n");
+    expect(count_code(cx, lo, hi, "HAPL_MEMORY_MUTABLE_CAPTURE_ESCAPES") >= 1, "escaping mutable capture rejected");
+}
+
+fn test_region_escape_lambda(cx: Cx&) {
+    let lo, hi = memory_run(cx, "pub abstraction f of lambda() -> lambda() -> Int64 {\n    region {\n        bind x: Int64 = 21\n        lambda() -> Int64 { x * 2 }\n    }\n}\n");
+    expect(count_code(cx, lo, hi, "HAPL_MEMORY_REGION_ESCAPE") >= 1, "region escape lambda rejected");
+}
+
+fn test_slice_return_param(cx: Cx&) {
+    let lo, hi = memory_run(cx, "pub abstraction f of lambda(xs: [Int64]) -> [Int64] { xs }");
+    expect(!has_error_in(cx, lo, hi), "slice return of param allowed");
+}
+
+fn test_corpus_memory_clean(cx: Cx&) {
+    let names = ["a1-semantic-domain.hapl", "a2-contracts-generics.hapl", "a4-cli-app.hapl"];
+    var i = 0;
+    while i < 3 {
+        var text: u8[>..] = [];
+        var path: u8[>..] = [];
+        path.append("../../spec/corpus/");
+        path.append(names[i]);
+        guard read_file(path, text) else { expect(false, "corpus readable (memory)"); return; };
+        var cx2 = Cx { sym_dict: dictionary<u8[:], i64> {} };
+        let lo, hi = memory_run(cx2, text);
+        expect(!has_error_in(cx2, lo, hi), names[i]);
+        i += 1;
+    }
+}
+
+fn test_alloc_clauses(cx: Cx&) {
+    {
+        var cx2 = Cx { sym_dict: dictionary<u8[:], i64> {} };
+        let lo, hi = alloc_run(cx2, "pub abstraction add_free of lambda(a: Int64, b: Int64) -> Int64\n    allocation_free\n{\n    a + b\n}\npub abstraction main of lambda() -> Int32 {\n    bind r: Int64 = add_free(1, 2)\n    0\n}\n");
+        expect(!has_error_in(cx2, lo, hi), "alloc positive clean");
+    }
+    {
+        var cx2 = Cx { sym_dict: dictionary<u8[:], i64> {} };
+        let lo, hi = alloc_run(cx2, "pub abstraction bad of lambda() -> Int64\n    allocation_free\n{\n    bind v: Vec[Int64] = vec![1, 2]\n    0\n}\npub abstraction main of lambda() -> Int32 { 0 }\n");
+        expect(count_code(cx2, lo, hi, "HAPL_ALLOC_IN_ALLOCATION_FREE") >= 1, "alloc direct rejected");
+    }
+    {
+        var cx2 = Cx { sym_dict: dictionary<u8[:], i64> {} };
+        let lo, hi = alloc_run(cx2, "pub abstraction helper of lambda() -> Vec[Int64] { vec![7] }\npub abstraction bad2 of lambda() -> Int64\n    allocation_free\n{\n    bind v: Vec[Int64] = helper()\n    0\n}\npub abstraction main of lambda() -> Int32 { 0 }\n");
+        expect(count_code(cx2, lo, hi, "HAPL_ALLOC_IN_ALLOCATION_FREE") >= 1, "alloc indirect rejected");
+    }
+    {
+        var cx2 = Cx { sym_dict: dictionary<u8[:], i64> {} };
+        let lo, hi = alloc_run(cx2, "pub abstraction within of lambda() -> Int64\n    alloc_budget: 2\n{\n    bind a: Vec[Int64] = vec![1]\n    bind b: Vec[Int64] = vec![2]\n    0\n}\npub abstraction main of lambda() -> Int32 { 0 }\n");
+        expect(!has_error_in(cx2, lo, hi), "alloc budget pass clean");
+    }
+    {
+        var cx2 = Cx { sym_dict: dictionary<u8[:], i64> {} };
+        let lo, hi = alloc_run(cx2, "pub abstraction over of lambda() -> Int64\n    alloc_budget: 1\n{\n    bind a: Vec[Int64] = vec![1]\n    bind b: Vec[Int64] = vec![2]\n    0\n}\npub abstraction main of lambda() -> Int32 { 0 }\n");
+        expect(count_code(cx2, lo, hi, "HAPL_ALLOC_BUDGET_EXCEEDED") >= 1, "alloc budget exceeded rejected");
+    }
+    {
+        var cx2 = Cx { sym_dict: dictionary<u8[:], i64> {} };
+        let lo, hi = alloc_run(cx2, "pub abstraction bothbad of lambda() -> Int64\n    allocation_free\n    alloc_budget: 0\n{\n    0\n}\npub abstraction main of lambda() -> Int32 { 0 }\n");
+        expect(count_code(cx2, lo, hi, "HAPL_ALLOC_BAD_CLAUSE") >= 1, "conflicting clauses rejected");
+    }
+}
+
+fn stack_prog(budget: i64) -> u8[>..] {
+    var s: u8[>..] = [];
+    s.append("pub abstraction leaf of lambda(a: Int64, b: Int64) -> Int64 {\n    bind x: Int64 = a\n    bind y: Int64 = b\n    x + y\n}\npub abstraction caller of lambda() -> Int64 {\n    bind r: Int64 = leaf(1, 2)\n    r\n}\npub abstraction main of lambda() -> Int32\n    stack_budget: ");
+    format(s, budget);
+    s.append("\n{\n    bind v: Int64 = caller()\n    0\n}\n");
+    return s;
+}
+
+fn handle_prog(budget: i64) -> u8[>..] {
+    var s: u8[>..] = [];
+    s.append("from \"std/thread\" use spawn_int, join_int, ThreadHandle\npub abstraction worker of lambda() -> Int64 { 0 }\npub abstraction spawner of lambda() -> Int64\n    handle_budget: ");
+    format(s, budget);
+    s.append("\n{\n    bind a: ThreadHandle = spawn_int(worker)\n    bind b: ThreadHandle = spawn_int(worker)\n    join_int(a) + join_int(b)\n}\npub abstraction main of lambda() -> Int32 { 0 }\n");
+    return s;
+}
+
+fn test_resource_budgets(cx: Cx&) {
+    {
+        var cx2 = Cx { sym_dict: dictionary<u8[:], i64> {} };
+        let lo, hi = resources_run(cx2, stack_prog(48));
+        expect(!has_error_in(cx2, lo, hi), "stack budget 48 passes");
+    }
+    {
+        var cx2 = Cx { sym_dict: dictionary<u8[:], i64> {} };
+        let lo, hi = resources_run(cx2, stack_prog(47));
+        expect(count_code(cx2, lo, hi, "HAPL_STACK_BUDGET_EXCEEDED") >= 1, "stack budget 47 fails");
+    }
+    {
+        var cx2 = Cx { sym_dict: dictionary<u8[:], i64> {} };
+        let lo, hi = resources_run(cx2, handle_prog(2));
+        expect(!has_error_in(cx2, lo, hi), "handle budget 2 passes");
+    }
+    {
+        var cx2 = Cx { sym_dict: dictionary<u8[:], i64> {} };
+        let lo, hi = resources_run(cx2, handle_prog(1));
+        expect(count_code(cx2, lo, hi, "HAPL_HANDLE_BUDGET_EXCEEDED") >= 1, "handle budget 1 fails");
+    }
+    {
+        var cx2 = Cx { sym_dict: dictionary<u8[:], i64> {} };
+        let lo, hi = resources_run(cx2, "pub abstraction main of lambda() -> Int32\n    stack_budget: \"x\"\n{\n    0\n}\n");
+        expect(count_code(cx2, lo, hi, "HAPL_RESOURCE_BAD_CLAUSE") >= 1, "non-literal budget rejected");
+    }
+}
+
+fn test_lint_unused_shadowing(cx: Cx&) {
+    let f = src_add(cx, "l.hapl", "from \"std/io\" use println\npub abstraction main of lambda() -> Int32 {\n    bind unused_thing: Int64 = 42\n    bind x: Int64 = 1\n    bind x: Int64 = 2\n    println(x)\n    0\n}\n");
+    lex_and_parse_file(cx, f, 0);
+    let lo, hi = lint_program(cx);
+    expect(count_code(cx, lo, hi, "HAPL_LINT_UNUSED_BINDING") >= 1, "lint unused binding");
+    expect(count_code(cx, lo, hi, "HAPL_LINT_SHADOWING") >= 1, "lint shadowing");
+}
+
 fn run_one(name: u8[:], which: i64) {
     var cx = Cx { sym_dict: dictionary<u8[:], i64> {} };
     cx_reset_arenas();
@@ -710,6 +952,22 @@ fn run_one(name: u8[:], which: i64) {
     if which == 41 { test_contract_impure(cx); }
     if which == 42 { test_contract_proven_const(cx); }
     if which == 43 { test_temperature_not_disproven(cx); }
+    if which == 44 { test_memory_a3_binder(cx); }
+    if which == 45 { test_assign_immutable(cx); }
+    if which == 46 { test_inout_overlap(cx); }
+    if which == 47 { test_inout_disjoint(cx); }
+    if which == 48 { test_inout_non_place(cx); }
+    if which == 49 { test_inout_immutable(cx); }
+    if which == 50 { test_last_use_move(cx); }
+    if which == 51 { test_use_in_loop_copy(cx); }
+    if which == 52 { test_branch_no_false_move(cx); }
+    if which == 53 { test_escaping_mutable_capture(cx); }
+    if which == 54 { test_region_escape_lambda(cx); }
+    if which == 55 { test_slice_return_param(cx); }
+    if which == 56 { test_corpus_memory_clean(cx); }
+    if which == 57 { test_alloc_clauses(cx); }
+    if which == 58 { test_resource_budgets(cx); }
+    if which == 59 { test_lint_unused_shadowing(cx); }
     print("ran ", name);
 }
 
@@ -758,6 +1016,22 @@ fn main() {
     run_one("contract_impure", 41);
     run_one("contract_proven_const", 42);
     run_one("temperature_not_disproven", 43);
+    run_one("memory_a3_binder", 44);
+    run_one("assign_immutable", 45);
+    run_one("inout_overlap", 46);
+    run_one("inout_disjoint", 47);
+    run_one("inout_non_place", 48);
+    run_one("inout_immutable", 49);
+    run_one("last_use_move", 50);
+    run_one("use_in_loop_copy", 51);
+    run_one("branch_no_false_move", 52);
+    run_one("escaping_mutable_capture", 53);
+    run_one("region_escape_lambda", 54);
+    run_one("slice_return_param", 55);
+    run_one("corpus_memory_clean", 56);
+    run_one("alloc_clauses", 57);
+    run_one("resource_budgets", 58);
+    run_one("lint_unused_shadowing", 59);
     print("frontend_test: ", total - failures, "/", total, " checks passed");
     if failures > 0 { exit(1); }
 }

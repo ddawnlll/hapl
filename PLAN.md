@@ -49,7 +49,7 @@ supersedes the Rust implementation decision (0001 row below).
 |---|---|---|---|
 | G1 | `spike-oracle-spec` | **complete** 2026-12-30 | Oracle binary from `31fdee4` at `~/hapl-oracle/rust-31fdee4/haplc` (sha256 `d8ca9095…f58ec48`); baseline `cargo test` 155 pass (`research/goose-rewrite/baseline-cargo.log`); goldens for 41 files / 516 artifacts in `research/goose-rewrite/oracle/` (`capture_goldens.py`, `manifest.json`); Goose spike probes all pass in `experiments/goose-spike/` (`run_spike.sh`, `spike-results.log`) — see `research/goose-rewrite/spike-findings.md`. Recorded oracle bugs: shipped binary aborts (stack overflow, exit 134) on `examples/datastructures.hapl`; corpus a2/a3 fail standalone `check`. ADR-0015 filed. |
 | G2 | `frontend-goose` | **complete** 2026-12-30 | Goose package `compiler/src/haplc/` (cx/diag/lexer/parser/resolve/fmt) + dev shim `compiler/src/main.goose` (`frontend-check`/`fmt`); ported tests `compiler/tests-goose/frontend_test.goose` 98/98; differential vs oracle (`research/goose-rewrite/diff_frontend.py`, log `diff-frontend.log`): fmt byte-identical on corpus+stdlib+examples (37 files), lex/parse/resolve JSON subsets identical except 3 asserted loader-absence divergences (a2 MODULE_PRIVATE, a3 IMPORT_NOT_FOUND, resources UNDEFINED_VARIANT NotFound — loader lands in G5) and the known datastructures oracle-crash divergence (Goose exits 0). fmt idempotence verified on corpus+stdlib. Linked-list kids design (no range corruption); `recursive fn` marks per Goose §7.8. |
-| G3 | `checker-contracts-memory-goose` | pending | Types/checker/contracts/HLIR/memory/lint/stackuse/allocfree port |
+| G3 | `checker-contracts-memory-goose` | **complete** 2026-12-30 | ty.goose (arena types, prune/unify via subst frame stacks, LP64 layout/field offsets) + check.goose (rigid nominal unification, all intrinsics/method dispatch/conformance/exhaustiveness) + contracts.goose (Tier0/1, ClauseSites; SMT translation ported, execution deferred to G5 spawn shim) + hlir.goose (in-place pipe desugar) + memory.goose (DefIds, move/copy, inout places, escapes) + allocfree.goose + stackuse.goose (worst=48 exact in tests) + lint.goose. Ported tests/typecheck.rs + tests/memory.rs + kernel alloc/budget + toolchain lint (in-process forms) green; suite 168/168. Full-pipeline differential a1/a4 exact vs oracle (minus driver NOTE). Query-command parity tracked in G5 (type_names already produced). |
 | G4 | `backend-cgen-goose` | pending | MLIR + deterministic C17 emitter port; runtime C stays; spawn shim is the only new hand-written C |
 | G5 | `driver-toolchain-lsp-goose` | pending | All driver commands (incl. `lint`/`clean` found in main.rs) + loader + LSP over stdio JSON; closes the 3 G2 loader divergences |
 | G6 | `memory-bounds-harness` | pending | Timeout+RSS-capped runs incl. pathological inputs and `datastructures.hapl` via binary; raw results on disk |
@@ -230,6 +230,13 @@ Full detail: `research/audit-current-state.md`. Headlines:
   datastructures oracle-crash divergence (`research/goose-rewrite/
   diff-frontend.log`); fmt idempotence verified corpus+stdlib. No Rust
   files changed (cargo suite unaffected).
+- Goose rewrite G3 semantics (2026-12-30): checker contracts HLIR
+  memory allocfree stackuse lint ported (`compiler/src/haplc/`);
+  ported typecheck/memory/alloc/budget/lint tests green (suite
+  168/168); shim `check` runs the full gated pipeline;
+  a1/a4 full-check JSON matches oracle exactly modulo the
+  `HAPL_NOTE_CODEGEN_AVAILABLE` driver note (G5). SMT execution
+  deferred to G5 spawn shim (UNKNOWN preserved meanwhile).
   Docs: all 31 zero-byte pages filled with honest current-status content
   (incl. explicit not-implemented pages), hello-world rewritten in
   Syntax A, docs README/logo completed. New tests:

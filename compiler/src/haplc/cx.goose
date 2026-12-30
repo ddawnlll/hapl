@@ -642,6 +642,46 @@ struct SiteRec {
     expr:     i64 = -1,
 }
 
+struct BinderRec {
+    def: i64 = 0,
+    name: i64 = -1,
+    file: i64 = 0,
+    start: i64 = 0,
+    end: i64 = 0,
+    ty: i64 = -1,
+    mutable: bool = false,
+    is_param: bool = false,
+    param_inout: bool = false,
+    region_depth: i64 = 0,
+    loop_depth: i64 = 0,
+    scope_depth: i64 = 0,
+}
+
+struct UseRec {
+    expr_id: i64 = 0,
+    def: i64 = 0,
+    file: i64 = 0,
+    start: i64 = 0,
+    end: i64 = 0,
+    kind: i64 = 0,
+    decision: i64 = 2,
+    loop_depth: i64 = 0,
+    region_depth: i64 = 0,
+    br0: i64 = -1,
+    brn: i64 = 0,
+}
+
+struct CapRec {
+    lambda_id: i64 = 0,
+    file: i64 = 0,
+    start: i64 = 0,
+    end: i64 = 0,
+    cap0: i64 = -1,
+    capn: i64 = 0,
+    escapes: bool = false,
+    region_depth: i64 = 0,
+}
+
 struct MImpl {
     def_id: i64 = -1,
     name:   i64 = -1,
@@ -709,6 +749,10 @@ root struct Cx {
     expr_types:  dictionary<i64, i64>      = dictionary<i64, i64> {},
     type_names:  dictionary<i64, StrRef>   = dictionary<i64, StrRef> {},
     hl_next:     i64                       = 1073741824,
+    binders:    BinderRec[>..]              = [],
+    uses:       UseRec[>..]                 = [],
+    captures:   CapRec[>..]                 = [],
+    resolutions: dictionary<i64, i64>       = dictionary<i64, i64> {},
     subst_syms:  i64[>..]                  = [],
     subst_tys:   i64[>..]                  = [],
     sites:       SiteRec[>..]              = [],
