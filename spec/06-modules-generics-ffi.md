@@ -77,3 +77,33 @@ Status: implemented (2026-12-29) — cross-module pub/import privacy enforced; s
   `Char→uint32_t` (scalar), `String→` fat struct (never `char*`),
   opaque `T→ typedef struct { repl v; } T;`, enum→ tagged struct (08).
   `long`/`int` widths are never relied upon.
+
+**Layout intrinsics (normative).** `sizeof(value)`, `alignof(value)`,
+and `offsetof(value, value.field)` yield `UIntSize` layout facts about
+the value's type under the documented LP64 C17 model (spec §8.2):
+8-byte pointers, `String`/`Vec` fat structs (24 bytes), slices (16),
+closures (16), enums as `{uint32 tag; union payloads}` mirroring
+codegen. They require concrete types (no type parameters,
+`HAPL_LAYOUT_UNKNOWN_TYPE`). Inside `static_assert`, the backend emits
+real C `_Static_assert(sizeof(T) == …)` expressions so the C compiler
+independently verifies layout against the target ABI, and the checker
+constant-evaluates the same facts (`HAPL_STATIC_ASSERT_FAILED` when
+false). Runtime (non-static-assert) uses fold to the layout model's
+constants. `repr(C)` structs lay out fields in declaration order with
+C padding/alignment; without `repr(C)` layout is compiler-chosen (the
+model above describes the shipped compiler's choice, not a portable
+guarantee across FFI).
+
+**Exported ABI and visibility (normative).** Linkage in generated C
+follows HAPL visibility: `pub` non-generic functions (and `extern`
+declarations) have external linkage with stable `hapl__<name>`
+symbols declared in the emitted common header — these are the stable
+C ABI surface of the v1 compiler. Non-`pub` plain functions, generic
+instantiations, and call-site adapters are `static` (internal
+linkage). Methods, lambdas, operator implementations, comparison
+helpers, and env adapters are emitted with external linkage for
+cross-module linking but are compiler machinery, not stable ABI
+(their symbols may change); calling them from C is unsupported.
+Symbol names for pub functions are stable across recompilation of
+unchanged declarations in v1; signatures are the C-mapped types of
+§6.4/§8.2 (`String` remains a fat struct, never `char*`).

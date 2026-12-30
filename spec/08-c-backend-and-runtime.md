@@ -41,6 +41,18 @@ Symbol mangling: `hapl__<module-path-escaped>__<name>` (+ instantiation suffix f
 monomorphised generics, e.g. `hapl__app__min_of__Int64`). Names colliding with C
 keywords or runtime symbols get a suffix; the mangler is total (no escaping holes).
 
+Layout and linkage (normative summary; details §6.4): the shipped
+layout model is LP64 (8-byte pointers/sizes, `String`/`Vec` = 24-byte
+fat structs, slices/closures = 16, enums = tag+union mirroring
+emission). `sizeof`/`alignof`/`offsetof` intrinsics constant-fold to
+this model at run positions and emit real `sizeof`/`_Alignof`/
+`offsetof` expressions inside `_Static_assert` (emitted for every
+HAPL `static_assert` in its module file), so the C compiler checks
+the assert against the actual target ABI. Linkage: `pub` non-generic
+functions and externs are emitted with external linkage and declared
+in the common header (stable `hapl__<name>` symbols — the v1 C ABI);
+plain non-pub functions, generic instantiations, and call-site adapters are `static`; methods, lambdas, operator implementations, comparison helpers, and env adapters use external linkage for cross-module linking but are not stable ABI.
+
 ## 8.3 Arithmetic & safety lowering
 
 - All safe-code integer ops go through `static inline` checked helpers in
