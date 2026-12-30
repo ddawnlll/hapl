@@ -1,0 +1,11 @@
+# std/trap — configurable runtime trap handler (kernel foundation).
+# The handler receives the trap message; it should not return normally
+# (if it does, the runtime default trap action still runs: hosted abort
+# or freestanding halt). Typical kernel use: log the message, then halt
+# or reset from the handler.
+
+pub abstraction c_set_trap_handler of extern "hapl_set_trap_handler" lambda(handler: (String) -> Void) -> Void
+
+pub abstraction set_trap_handler of lambda(handler: (String) -> Void) -> Void {
+    c_set_trap_handler(handler)
+}

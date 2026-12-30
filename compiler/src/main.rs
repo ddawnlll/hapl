@@ -24,7 +24,7 @@ Usage:
   haplc check [<file.hapl>] [--json] [--verify-smt]  (in a project: checks its entry)
   haplc emit-c <file.hapl> [--out <dir>]
   haplc build [<file.hapl>] [--release] [--out <exe>] [--cc <compiler>] [-O0|-O2|-Os]
-              [--sanitize] [--freestanding] [--verify-smt]
+              [--sanitize] [--freestanding] [--nostdlib] [--verify-smt]
   haplc run [<file.hapl>] [-- <args…>]
   haplc test [<file.hapl>] [--json]
   haplc fmt [--check] [<files…>]
@@ -41,6 +41,7 @@ Flags:
   --cc <cmd>      C compiler to invoke (default: $CC or cc; MSVC `cl` supported)
   --sanitize      Build with AddressSanitizer + UndefinedBehaviorSanitizer
   --freestanding  Compile with -DHAPL_FREESTANDING (static arena, no libc I/O)
+  --nostdlib      Link without the default C runtime (kernel linking; you supply the entry point)
 
 Status: lex/parse/resolve/typecheck/contracts/memory/MLIR/C-backend implemented
 for single-file modules (see ../PLAN.md). The legacy OCaml compiler is preserved under
@@ -425,6 +426,7 @@ struct BuildOpts {
     opt: String,
     sanitize: bool,
     freestanding: bool,
+    nostdlib: bool,
 }
 
 fn build_exe(
@@ -438,6 +440,7 @@ fn build_exe(
     let opt = opts.opt.as_str();
     let sanitize = opts.sanitize;
     let freestanding = opts.freestanding;
+    let nostdlib = opts.nostdlib;
     let entry_s = entry.display().to_string();
     let (diags, mir) = run_pipeline(&entry_s, sources);
     if diags.iter().any(Diagnostic::has_error) {
@@ -477,6 +480,9 @@ fn build_exe(
             .arg(if opt == "-O0" { "/Od" } else { "/O2" });
         cmd.arg(format!("/Fe:{}", out_exe.display()));
         cmd.args(&source_paths).arg(&runtime_c);
+        if nostdlib {
+            cmd.arg("/NODEFAULTLIB");
+        }
         cmd.arg("ws2_32.lib");
     } else {
         cmd.arg("-std=c17")
@@ -492,10 +498,15 @@ fn build_exe(
             cmd.arg("-fsanitize=address,undefined")
                 .arg("-fno-sanitize-recover=all");
         }
+        if nostdlib {
+            cmd.arg("-nostdlib");
+        }
         cmd.arg("-o").arg(out_exe);
         cmd.args(&source_paths).arg(&runtime_c);
-        cmd.arg("-lm");
-        if !freestanding {
+        if !nostdlib {
+            cmd.arg("-lm");
+        }
+        if !freestanding && !nostdlib {
             cmd.arg("-pthread");
         }
         if cc.contains("mingw") || cfg!(windows) {
@@ -561,6 +572,7 @@ fn cmd_build_project(args: &[String]) -> ExitCode {
         .unwrap_or_else(|| "cc".into());
     let sanitize = args.iter().any(|a| a == "--sanitize");
     let freestanding = args.iter().any(|a| a == "--freestanding");
+    let nostdlib = args.iter().any(|a| a == "--nostdlib");
     let stem = target
         .entry
         .file_stem()
@@ -582,6 +594,7 @@ fn cmd_build_project(args: &[String]) -> ExitCode {
             opt: opt.clone(),
             sanitize,
             freestanding,
+            nostdlib,
         },
         &mut sources,
     ) {
@@ -634,6 +647,7 @@ fn cmd_run(args: &[String]) -> ExitCode {
             opt: opt.clone(),
             sanitize: false,
             freestanding: false,
+            nostdlib: false,
         },
         &mut sources,
     ) {
@@ -733,6 +747,7 @@ fn cmd_test(args: &[String]) -> ExitCode {
                 opt: "-O0".into(),
                 sanitize: false,
                 freestanding: false,
+                nostdlib: false,
             },
             &mut sources,
         ) {

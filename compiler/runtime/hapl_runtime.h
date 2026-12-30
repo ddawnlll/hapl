@@ -35,6 +35,16 @@ _Noreturn void hapl_fail(const char *message);
 void *hapl_alloc(size_t size, size_t align);
 void *hapl_alloc_copy(const void *src, size_t size);
 
+/* Explicit allocator interface: when a custom allocator is installed,
+ * value-storage allocations (hapl_alloc, string/vec buffers) route
+ * through it. The alloc callback returns NULL on failure, which traps
+ * via hapl_fail. Passing NULL restores the default allocator. */
+typedef void *(*hapl_alloc_fn)(void *ctx, size_t size, size_t align);
+typedef void (*hapl_free_fn)(void *ctx, void *ptr);
+void hapl_set_allocator(hapl_alloc_fn alloc_fn, hapl_free_fn free_fn, void *ctx);
+void hapl_reset_allocator(void);
+
+
 /* ---------- checked index ---------- */
 size_t hapl_check_index(size_t length, uint64_t index);
 
@@ -91,6 +101,11 @@ typedef struct hapl_String {
     size_t len;   /* byte length */
     size_t cap;   /* allocated capacity (== len for literals/copies) */
 } hapl_String;
+/* Configurable trap handler: invoked by hapl_fail with the trap message
+ * before the default trap action (hosted abort / freestanding halt).
+ * Handlers should not return; if one does, the default action runs. */
+typedef void (*hapl_trap_fn)(void *ctx, hapl_String message);
+void hapl_set_trap_handler(hapl_trap_fn fn, void *ctx);
 
 hapl_String hapl_str_from_cstr(const char *s);
 hapl_String hapl_str_concat(hapl_String a, hapl_String b);

@@ -30,3 +30,8 @@ pub abstraction alloc_string of lambda(alloc: Allocator, s: String) -> String {
         str_from_bytes(bytes.ptr, bytes.length)
     }
 }
+
+# Explicit custom allocators are installed at the C level for now via
+# hapl_set_allocator (see spec 5.5 / 8.4): value-storage allocations
+# route through it when installed. The HAPL-level installer arrives
+# with raw pointers; until then std/alloc values remain arena handles.

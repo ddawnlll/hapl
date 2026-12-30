@@ -4885,6 +4885,41 @@ impl<'a> Lowerer<'a> {
                             };
                         }
                     }
+                    if symbol == "hapl_set_trap_handler" {
+                        if let Some(a0) = args.first() {
+                            let closure_m = self.lower_value_expr(&a0.expr);
+                            let env_m = MirExpr {
+                                ty: "void*".into(),
+                                kind: MirExprKind::Member {
+                                    base: Box::new(closure_m.clone()),
+                                    field: "env".into(),
+                                },
+                            };
+                            let fn_m = MirExpr {
+                                ty: closure_m.ty.clone(),
+                                kind: MirExprKind::Member {
+                                    base: Box::new(closure_m),
+                                    field: "fn".into(),
+                                },
+                            };
+                            return MirExpr {
+                                ty: ty_c.clone(),
+                                kind: MirExprKind::CallFn {
+                                    name: "hapl_set_trap_handler".into(),
+                                    args: vec![
+                                        MirCallArg {
+                                            inout: false,
+                                            expr: fn_m,
+                                        },
+                                        MirCallArg {
+                                            inout: false,
+                                            expr: env_m,
+                                        },
+                                    ],
+                                },
+                            };
+                        }
+                    }
                     if symbol == "hapl_thread_join" {
                         if let Some(a0) = args.first() {
                             let hm = self.lower_value_expr(&a0.expr);

@@ -84,7 +84,73 @@ static size_t hapl_strlen(const char *s) {
 }
 #endif
 
+/* ---------- allocator interface + trap handler ---------- */
+
+static hapl_alloc_fn hapl_custom_alloc = NULL;
+static hapl_free_fn hapl_custom_free = NULL;
+static void *hapl_custom_ctx = NULL;
+static hapl_trap_fn hapl_trap_handler = NULL;
+static void *hapl_trap_ctx = NULL;
+
+void hapl_set_allocator(hapl_alloc_fn alloc_fn, hapl_free_fn free_fn, void *ctx) {
+    hapl_custom_alloc = alloc_fn;
+    hapl_custom_free = free_fn;
+    hapl_custom_ctx = ctx;
+}
+
+void hapl_reset_allocator(void) {
+    hapl_custom_alloc = NULL;
+    hapl_custom_free = NULL;
+    hapl_custom_ctx = NULL;
+}
+
+void hapl_set_trap_handler(hapl_trap_fn fn, void *ctx) {
+    hapl_trap_handler = fn;
+    hapl_trap_ctx = ctx;
+}
+
+/* Hosted-only routing helpers: freestanding builds route through
+ * hapl_alloc's custom-allocator check directly and never call these. */
+#ifndef HAPL_FREESTANDING
+static void *hapl_mem_alloc(size_t size, size_t align) {
+    if (hapl_custom_alloc != NULL) {
+        void *ptr = hapl_custom_alloc(hapl_custom_ctx, size, align == 0 ? 1u : align);
+        if (ptr == NULL) {
+            hapl_fail("out of memory (custom allocator)");
+        }
+        return ptr;
+    }
+    (void)align;
+    return malloc(size == 0 ? 1u : size);
+}
+
+static void hapl_mem_free(void *ptr) {
+    if (ptr == NULL) {
+        return;
+    }
+    if (hapl_custom_free != NULL) {
+        hapl_custom_free(hapl_custom_ctx, ptr);
+        return;
+    }
+    free(ptr);
+}
+#endif
+
 _Noreturn void hapl_fail(const char *message) {
+    if (hapl_trap_handler != NULL) {
+        /* Borrowed view of the trap message (no allocation in the trap
+         * path); handlers must not retain or free it. */
+        hapl_String msg;
+        const char *text = message != NULL ? message : "(null)";
+#ifndef HAPL_FREESTANDING
+        msg.len = strlen(text);
+#else
+        msg.len = hapl_strlen(text);
+#endif
+        msg.ptr = (char *)text;
+        msg.cap = 0;
+        hapl_trap_handler(hapl_trap_ctx, msg);
+    }
 #ifndef HAPL_FREESTANDING
     fprintf(stderr, "hapl: runtime failure: %s\n", message != NULL ? message : "(null)");
     fflush(stderr);
@@ -137,6 +203,13 @@ static uint64_t hapl_alloc_total = 0;
 void *hapl_alloc(size_t size, size_t align) {
     uintptr_t cur;
     hapl_alloc_total += (uint64_t)size;
+    if (hapl_custom_alloc != NULL) {
+        void *ptr = hapl_custom_alloc(hapl_custom_ctx, size, align == 0 ? 1u : align);
+        if (ptr == NULL) {
+            hapl_fail("out of memory (custom allocator)");
+        }
+        return ptr;
+    }
     uintptr_t aligned;
     if (align == 0) {
         align = 1;
@@ -347,7 +420,7 @@ uint8_t hapl_mod_u8(uint8_t a, uint8_t b) { return hapl_check_range_u8(hapl_mod_
  * arena bump allocation when freestanding (drop is then a no-op). */
 static char *hapl_str_buf(size_t n) {
 #ifndef HAPL_FREESTANDING
-    char *p = (char *)malloc(n);
+    char *p = (char *)hapl_mem_alloc(n, 1u);
     if (p == NULL && n > 0) {
         hapl_fail("out of memory (string)");
     }
@@ -361,7 +434,7 @@ static char *hapl_str_buf(size_t n) {
 void hapl_drop_string(hapl_String *s) {
 #ifndef HAPL_FREESTANDING
     if (s->cap > 0 && s->ptr != NULL) {
-        free(s->ptr);
+        hapl_mem_free(s->ptr);
     }
 #else
     (void)s;
@@ -373,7 +446,7 @@ void hapl_drop_string(hapl_String *s) {
 
 void hapl_drop_buffer(void *ptr) {
 #ifndef HAPL_FREESTANDING
-    free(ptr);
+    hapl_mem_free(ptr);
 #else
     (void)ptr;
 #endif
@@ -382,6 +455,15 @@ void hapl_drop_buffer(void *ptr) {
 void *hapl_vec_grow(void *ptr, size_t len, size_t cap, size_t elem_size) {
     size_t ncap = cap == 0 ? 4u : cap * 2u;
 #ifndef HAPL_FREESTANDING
+    if (hapl_custom_alloc != NULL) {
+        void *nb2 = hapl_mem_alloc(ncap * elem_size, 8u);
+        if (ptr != NULL && len > 0) {
+            memcpy(nb2, ptr, len * elem_size);
+        }
+        hapl_mem_free(ptr);
+        hapl_alloc_total += (uint64_t)((ncap - cap) * elem_size);
+        return nb2;
+    }
     (void)len;
     void *nb = realloc(ptr, ncap * elem_size);
     if (nb == NULL && ncap * elem_size > 0) {
@@ -758,7 +840,7 @@ hapl_VecStr hapl_runtime_args(int argc, char **argv) {
         return out;
     }
 #ifndef HAPL_FREESTANDING
-    out.ptr = (hapl_String *)malloc(out.len * sizeof(hapl_String));
+    out.ptr = (hapl_String *)hapl_mem_alloc(out.len * sizeof(hapl_String), 8u);
     if (out.ptr == NULL && out.len > 0) {
         hapl_fail("out of memory (argv)");
     }
@@ -1244,7 +1326,7 @@ static void *hapl_thread_trampoline(void *arg) {
 
 int64_t hapl_thread_spawn(void *env, int64_t (*fn)(void *)) {
 #ifndef HAPL_FREESTANDING
-    hapl_ThreadBox *box = (hapl_ThreadBox *)malloc(sizeof(hapl_ThreadBox));
+    hapl_ThreadBox *box = (hapl_ThreadBox *)hapl_mem_alloc(sizeof(hapl_ThreadBox), 8u);
     pthread_t th;
     if (box == NULL) {
         hapl_fail("out of memory (thread box)");
@@ -1253,7 +1335,7 @@ int64_t hapl_thread_spawn(void *env, int64_t (*fn)(void *)) {
     box->fn = fn;
     box->result = 0;
     if (pthread_create(&th, NULL, hapl_thread_trampoline, box) != 0) {
-        free(box);
+        hapl_mem_free(box);
         hapl_fail("pthread_create failed");
     }
     /* stash box pointer in the high word via a side table is overkill:
@@ -1304,7 +1386,7 @@ int64_t hapl_thread_join(int64_t handle) {
                 result = box->result;
                 hapl_thread_registry_boxes[i] = NULL;
                 hapl_thread_registry_ids[i] = 0;
-                free(box);
+                hapl_mem_free(box);
                 return result;
             }
         }
