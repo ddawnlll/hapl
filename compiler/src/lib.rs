@@ -12,6 +12,7 @@
 //! source spans/files, string interning, and the structured diagnostic
 //! record (ADR-0006) with its JSON renderer. No language semantics yet.
 
+pub mod allocfree;
 pub mod ast;
 pub mod cgen;
 pub mod check;

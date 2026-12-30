@@ -402,15 +402,34 @@ impl<'a> Parser<'a> {
                 TokenKind::Requires => ContractKind::Requires,
                 TokenKind::Ensures => ContractKind::Ensures,
                 TokenKind::Invariant => ContractKind::Invariant,
+                TokenKind::Ident(sym) if self.interner.resolve(*sym) == Some("allocation_free") => {
+                    ContractKind::AllocationFree
+                }
+                TokenKind::Ident(sym) if self.interner.resolve(*sym) == Some("alloc_budget") => {
+                    ContractKind::AllocBudget
+                }
                 _ => break,
             };
             if !allow.contains(&kind) {
                 break;
             }
             let kw = self.bump();
-            let expr = match self.parse_expr() {
-                Some(e) => e,
-                None => break,
+            let expr = match kind {
+                ContractKind::AllocationFree => self.mk_expr(kw.span, ExprKind::BoolLit(true)),
+                ContractKind::AllocBudget => {
+                    if !self.eat(&TokenKind::Colon) {
+                        self.err_expected("':' after 'alloc_budget'");
+                        break;
+                    }
+                    match self.parse_expr() {
+                        Some(e) => e,
+                        None => break,
+                    }
+                }
+                _ => match self.parse_expr() {
+                    Some(e) => e,
+                    None => break,
+                },
             };
             let mut message = None;
             if matches!(self.peek(), TokenKind::Else) {
@@ -533,8 +552,12 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Lambda => {
                 let sig = self.parse_fn_sig()?;
-                let contracts =
-                    self.parse_contracts(&[ContractKind::Requires, ContractKind::Ensures]);
+                let contracts = self.parse_contracts(&[
+                    ContractKind::Requires,
+                    ContractKind::Ensures,
+                    ContractKind::AllocationFree,
+                    ContractKind::AllocBudget,
+                ]);
                 let body = self.parse_block()?;
                 Some(DeclRhs::Function {
                     sig,
@@ -545,8 +568,12 @@ impl<'a> Parser<'a> {
             TokenKind::LParen => {
                 // sugar: (params) -> Ret [contracts] block
                 let sig = self.parse_sugar_sig()?;
-                let contracts =
-                    self.parse_contracts(&[ContractKind::Requires, ContractKind::Ensures]);
+                let contracts = self.parse_contracts(&[
+                    ContractKind::Requires,
+                    ContractKind::Ensures,
+                    ContractKind::AllocationFree,
+                    ContractKind::AllocBudget,
+                ]);
                 let body = self.parse_block()?;
                 Some(DeclRhs::Function {
                     sig,

@@ -442,7 +442,9 @@ impl<'a> Resolver<'a> {
                                 r.scopes.last_mut().unwrap().remove(&old_sym);
                             }
                         }
-                        ContractKind::Invariant => {}
+                        ContractKind::Invariant
+                        | ContractKind::AllocationFree
+                        | ContractKind::AllocBudget => {}
                     }
                 }
                 r.resolve_block(body);

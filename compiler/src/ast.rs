@@ -78,6 +78,8 @@ pub enum ContractKind {
     Requires,
     Ensures,
     Invariant,
+    AllocationFree,
+    AllocBudget,
 }
 
 impl ContractKind {
@@ -86,6 +88,8 @@ impl ContractKind {
             ContractKind::Requires => "requires",
             ContractKind::Ensures => "ensures",
             ContractKind::Invariant => "invariant",
+            ContractKind::AllocationFree => "allocation_free",
+            ContractKind::AllocBudget => "alloc_budget",
         }
     }
 }
