@@ -1,0 +1,60 @@
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b1-semantic-domain.hapl:4:5
+   | pub type UserId = opaque U64
+   |     ^^^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b1-semantic-domain.hapl:5:5
+   | pub type OrderId = opaque U64
+   |     ^^^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b1-semantic-domain.hapl:7:5
+   | pub type Seconds = opaque I64
+   |     ^^^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b1-semantic-domain.hapl:12:5
+   | pub type Milliseconds = opaque I64
+   |     ^^^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b1-semantic-domain.hapl:14:5
+   | pub type DeltaCelsius = opaque F64
+   |     ^^^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b1-semantic-domain.hapl:15:5
+   | pub type AbsoluteCelsius = opaque F64
+   |     ^^^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b1-semantic-domain.hapl:17:5
+   | pub type AbsoluteFahrenheit = opaque F64
+   |     ^^^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b1-semantic-domain.hapl:20:5
+   | pub type MoneyUSD = opaque I64
+   |     ^^^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b1-semantic-domain.hapl:21:5
+   | pub type TaxRate = opaque I64
+   |     ^^^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b1-semantic-domain.hapl:23:5
+   | pub fn apply_tax(price: MoneyUSD, rate: TaxRate) -> MoneyUSD {
+   |     ^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b1-semantic-domain.hapl:27:5
+   | pub fn ms_to_s(ms: Milliseconds) -> Seconds {
+   |     ^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b1-semantic-domain.hapl:31:5
+   | pub fn celsius_to_fahrenheit(c: AbsoluteCelsius) -> Result<AbsoluteFahrenheit, ValidationError> {
+   |     ^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement

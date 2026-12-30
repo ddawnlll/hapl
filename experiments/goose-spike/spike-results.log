@@ -1,0 +1,84 @@
+=== goose version / toolchain ===
+goose v2026.6 (runtime 7dae532b125a)
+C compiler:   gcc 20250405, found on PATH
+              /usr/bin/cc
+C++ compiler: /usr/bin/g++
+style:        cc
+id:           gcc-20250405-a920ca84
+cmake:       /usr/bin/cmake (4.5.1)
+git:         /usr/bin/git (2.56.1)
+built in:     physics, gfx, audio, ui
+GOOSE_HOME:   /home/lgtm/.goose
+=== build spike_haplc ===
+built spike_haplc
+BUILD_OK
+=== spike_haplc version ===
+haplc-goose-spike 0.2.0-dev (goose spike, not a compiler)
+exit=0
+=== spike_haplc check corpus a1 (balanced) ===
+{"schema":1,"diagnostics":[]}
+exit=0
+=== spike_haplc check broken ===
+{"schema":1,"diagnostics":[{"code":"HAPL_PARSE_UNBALANCED","message":"unbalanced braces in 13 bytes (spike check only)","file":"broken.hapl"}]}
+exit=1
+=== spike_haplc check missing file ===
+error[HAPL_CLI_IO]: cannot read nope.hapl
+exit=1
+stdout/stderr suppressed exit=1
+=== spike_haplc emit-c + cc + run ===
+wrote out_spike/prog.c
+exit=0
+/* spike emit-c from hello.hapl (23 bytes) */
+#include <stdio.h>
+int main(void) { printf("Hello from HAPL!\n"); return 0; }
+Hello from HAPL!
+run_exit=0
+=== build+run probe_extern (sidecar C + real hapl_runtime.c) ===
+built probe_extern
+probe_add(2,3)=5 hapl_add_i64(40,2)=42
+exit=0
+=== build+run probe_spawn (extern shim, system()) ===
+built probe_spawn
+status=0 captured=spawned-ok
+
+exit7 status=7
+exit=0
+=== probe_rec_bad (expected compile failure) ===
+probe_rec_bad.goose:12: error: dive calls into its recursive cycle while non-fixed-size local acc (declared at probe_rec_bad.goose:9) is in scope (§7.8): end its scope before the call
+        let m = dive(n - 1);
+                ^
+  in fn dive(i64) instantiated from probe_rec_bad.goose:19
+  in fn main() instantiated from probe_rec_bad.goose:18
+build_exit=1
+=== probe_rec_ok (recursive, no growable across call) ===
+built probe_rec_ok
+BUILD_OK
+maxdepth=3 bytes=12
+exit=0
+--- rec_ok 1000 ---
+maxdepth=1000 bytes=2000
+exit=0
+--- rec_ok 100k ---
+maxdepth=100000 bytes=200000
+exit=0
+--- rec_ok 1m ---
+maxdepth=1000000 bytes=2000000
+exit=0
+=== probe_rec_iter (explicit stack) ===
+built probe_rec_iter
+BUILD_OK
+maxdepth=3 opens=4 finalstack=0 bytes=12
+exit=0
+--- rec_iter 100k ---
+maxdepth=100000 opens=100000 finalstack=0 bytes=200000
+exit=0
+--- rec_iter 1m ---
+maxdepth=1000000 opens=1000000 finalstack=0 bytes=2000000
+exit=0
+=== build+run probe_json_dict (json parse/format + dictionary slices) ===
+built probe_json_dict
+method_ok=true method=initialize id_ok=true id=1
+{"schema":1,"diagnostics":[{"code":"HAPL_TYPE_MISMATCH","message":"expected i32, found \"str\" \\ test"}]}
+dict got=3 contains_build=true
+exit=0
+=== spike done ===

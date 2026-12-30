@@ -1,0 +1,25 @@
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b2-contracts-generics.hapl:3:5
+   | pub trait Comparable {
+   |     ^^^^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b2-contracts-generics.hapl:7:5
+   | pub fn divide(a: I64, b: I64) -> I64
+   |     ^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b2-contracts-generics.hapl:14:5
+   | pub fn divide_checked(a: I64, b: I64) -> Result<I64, ContractError> {
+   |     ^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b2-contracts-generics.hapl:18:5
+   | pub fn min_of<T: Comparable>(xs: &[T]) -> Result<T, EmptyError>
+   |     ^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b2-contracts-generics.hapl:32:5
+   | pub fn describe(r: Result<I64, String>) -> String {
+   |     ^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement

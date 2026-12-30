@@ -1,0 +1,12 @@
+spike_haplc
+probe_extern
+probe_spawn
+probe_rec_ok
+probe_rec_iter
+probe_json_dict
+probe_rec_bad
+out_spike/
+nest_*.txt
+goose_spike_cap*.txt
+broken.hapl
+hello.hapl

@@ -1,0 +1,4 @@
+error[HAPL_RESOLVE_IMPORT_NOT_FOUND]: module has no declaration 'IoError' to import
+  --> /home/lgtm/src/hapl/spec/corpus/a3-resource-memory.hapl:3:30
+   | from "std/fs" use read_file, IoError
+   |                              ^^^^^^^

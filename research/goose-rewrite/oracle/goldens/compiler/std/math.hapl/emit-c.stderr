@@ -1,0 +1,10 @@
+warning[HAPL_CONTRACT_UNKNOWN_RUNTIME_CHECK]: 'requires' clause of 'abs_i64' could not be proven at this call; a runtime check will be emitted (policy: check-unknown)
+  --> /home/lgtm/src/hapl/compiler/std/math.hapl:30:25
+   |     bind mut x: Int64 = abs_i64(a)
+   |                         ^^^^^^^^^^
+   | = contract requires [unknown]: (x != (-9223372036854775807 - 1))
+warning[HAPL_CONTRACT_UNKNOWN_RUNTIME_CHECK]: 'requires' clause of 'abs_i64' could not be proven at this call; a runtime check will be emitted (policy: check-unknown)
+  --> /home/lgtm/src/hapl/compiler/std/math.hapl:31:25
+   |     bind mut y: Int64 = abs_i64(b)
+   |                         ^^^^^^^^^^
+   | = contract requires [unknown]: (x != (-9223372036854775807 - 1))

@@ -1,0 +1,233 @@
+   Compiling haplc v0.1.0 (/home/lgtm/src/hapl/compiler)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.90s
+BUILD_EXIT=0
+   Compiling haplc v0.1.0 (/home/lgtm/src/hapl/compiler)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.81s
+     Running unittests src/lib.rs (target/debug/deps/haplc-f24ab3507b7321d8)
+
+running 18 tests
+test cgen::tests::c_string_escapes ... ok
+test diagnostic::tests::empty_document_renders ... ok
+test cgen::tests::int_literals_normalize ... ok
+test diagnostic::tests::human_rendering_shows_location_and_contract_state ... ok
+test diagnostic::tests::json_escaping_handles_quotes_and_controls ... ok
+test diagnostic::tests::json_document_is_single_valid_shape ... ok
+test lexer::tests::comments_recorded_and_skipped ... ok
+test interner::tests::intern_is_idempotent_and_dense ... ok
+test lexer::tests::invalid_suffix_diagnosed ... ok
+test lexer::tests::numbers_and_ranges ... ok
+test lexer::tests::spans_are_byte_offsets ... ok
+test lexer::tests::string_interpolation_splits_parts ... ok
+test lexer::tests::tokenizes_declaration ... ok
+test lexer::tests::unterminated_string_is_diagnostic_not_panic ... ok
+test span::tests::line_col_counts_from_line_start ... ok
+test span::tests::line_start_round_trips ... ok
+test span::tests::source_map_assigns_sequential_ids ... ok
+test span::tests::span_rejects_inverted_range ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/deps/haplc-7126449e85853557)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/codegen.rs (target/debug/deps/codegen-763ee2f7edc1dac3)
+
+running 17 tests
+test emission_is_deterministic_and_golden_fragments ... ok
+test drop_glue_frees_fresh_locals_under_sanitizers ... ok
+test sanitizers_clean ... ok
+test driver_build_end_to_end ... ok
+test freestanding_runtime_compiles ... ok
+test conformance_min_of_builtin_and_custom ... ok
+test arithmetic_and_checked_ops ... ok
+test loops_and_for ... ok
+test hello_world_runs ... ok
+test enum_match_and_result_try ... ok
+test semantic_operators_and_custom_impl ... ok
+test recursive_enum_list ... ok
+test contracts_checked_at_runtime ... ok
+test generic_identity_instantiates ... ok
+test signed_overflow_traps ... ok
+test string_interpolation ... ok
+test struct_with_update ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.44s
+
+     Running tests/frontend.rs (target/debug/deps/frontend-dd3f307686523190)
+
+running 9 tests
+test duplicate_definition_detected ... ok
+test extern_and_repr_c_parse_clean ... ok
+test golden_lexer_token_stream ... ok
+test golden_lexer_token_descriptions ... ok
+test invalid_sources_produce_diagnostics_not_crashes ... ok
+test interpolation_parses_inner_exprs ... ok
+test undefined_name_is_diagnostic_with_code ... ok
+test corpus_syntax_a_parses_and_resolves_clean ... ok
+test every_prefix_of_corpus_lexes_parses_without_panic ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/hardening.rs (target/debug/deps/hardening-c8e8a1436609312b)
+
+running 6 tests
+test windows_cross_compile_produces_pe_executable ... ok
+test deep_nesting_is_diagnosed_not_crash ... ok
+test sanitizer_runs_at_o0_and_o2_match ... ok
+test mutated_corpus_never_panics_frontend ... ok
+test generated_expressions_evaluate_correctly ... ok
+test differential_cc_clang_o0_o2_same_output ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.77s
+
+     Running tests/kernel.rs (target/debug/deps/kernel-6373f9a638d416d8)
+
+running 26 tests
+test allocation_clauses_end_to_end ... ok
+test asm_requires_unsafe_literal_template_and_runs ... ok
+test cleanup_match_exit_paths ... ok
+test callback_qsort_plain ... ok
+test cpu_id_and_per_cpu_array ... ok
+test atomics_single_thread_and_cas ... ok
+test pointer_arithmetic_inside_unsafe_only ... ok
+test compact_ptr_roundtrip ... ok
+test query_unsafe_lists_blocks ... ok
+test datastack_alloc_mark_rewind ... ok
+test stack_query_reports_frames_and_worst_case ... ok
+test atomics_concurrent_counter ... ok
+test stack_query_reports_recursion_cycle ... ok
+test resource_budgets_end_to_end ... ok
+test freestanding_runtime_object_has_no_hosted_symbols ... ok
+test nostdlib_link_succeeds ... ok
+test datastack_overflow_traps ... ok
+test kernel_freestanding_example_builds_and_runs ... ok
+test custom_allocator_routing_and_failure_trap ... ok
+test layout_intrinsics_runtime_values ... ok
+test layout_static_asserts_pass_and_fail ... ok
+test pointer_deref_requires_unsafe_and_roundtrips ... ok
+test exported_abi_c_harness ... ok
+test volatile_mmio_read_write ... ok
+test tls_counter_per_thread ... ok
+test trap_handler_runs_and_exits_with_code ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+
+     Running tests/memory.rs (target/debug/deps/memory-d483a0f92c73e3f3)
+
+running 14 tests
+test assign_to_immutable_rejected ... ok
+test escaping_closure_mutable_capture_rejected ... ok
+test inout_immutable_rejected ... ok
+test inout_non_place_rejected ... ok
+test inout_disjoint_fields_allowed ... ok
+test last_use_is_move_earlier_is_copy ... ok
+test inout_overlap_rejected ... ok
+test region_escape_lambda_rejected ... ok
+test slice_return_of_param_allowed ... ok
+test corpus_a3_memory_clean ... ok
+test use_after_move_in_branch_rejected ... ok
+test use_in_loop_of_outer_binder_is_copy ... ok
+test inout_param_binder_is_mutable ... ok
+test corpus_all_memory_clean_except_a3_debug ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/stdlib.rs (target/debug/deps/stdlib-691047fad5763702)
+
+running 21 tests
+test find_std_root_locates_checked_in_std ... ok
+test loader_missing_import_is_diagnostic ... ok
+test exit_with_compiles_clean ... ok
+test driver_build_finds_std_from_any_cwd ... ok
+test fs_roundtrip_and_missing_file ... ok
+test io_utf8_validation ... ok
+test collections_slice_range_and_max ... ok
+test env_args_and_get_env ... ok
+test multi_module_same_helper_names_coexist ... ok
+test printed_owned_strings_stay_valid ... ok
+test assign_overwrite_rebinds_owned_local ... ok
+test last_use_argument_to_non_escaping_callee ... ok
+test expanded_thread_time_process_helpers ... ok
+test iterator_protocol_end_to_end ... ok
+test new_stdlib_modules_path_format_process_alloc_thread ... ok
+test stdlib_text_math_collections_result ... ok
+test time_monotonic_basics ... ok
+test unicode_case_mapping_latin ... ok
+test vec_literals_end_to_end ... ok
+test unicode_case_special_cases ... ok
+test vec_iter_next_yields_elements_in_order ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.35s
+
+     Running tests/toolchain.rs (target/debug/deps/toolchain-28d4379457e416e9)
+
+running 12 tests
+test formatter_preserves_hello_world_semantics ... ok
+test doc_generation_includes_comments_and_signatures ... ok
+test lint_reports_unused_and_shadowing ... ok
+test fix_suggests_and_applies_typo_correction ... ok
+test formatter_idempotent_on_corpus_and_stdlib ... ok
+test lsp_initialize_diagnostics_hover_shutdown ... ok
+test query_type_symbols_explain_and_context ... ok
+test clean_removes_target_directory ... ok
+test smt_tier3_relational_proof_when_solver_present ... ok
+test project_lockfile_generated_and_stable_then_warns_on_change ... ok
+test new_project_builds_runs_and_tests ... ok
+test agent_eval_harness_self_test ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.93s
+
+     Running tests/typecheck.rs (target/debug/deps/typecheck-75a35e9a1773feaa)
+
+running 20 tests
+test contract_disproven_at_call_is_error ... ok
+test contract_impure_call_is_malformed ... ok
+test bare_literal_does_not_elaborate_to_opaque ... ok
+test conformance_missing_is_error ... ok
+test celsius_plus_fahrenheit_rejected ... ok
+test contract_proven_by_constant_and_interval ... ok
+test hlir_desugars_pipes_to_calls ... ok
+test make_with_invariant_returns_result ... ok
+test generic_identity_preserves_nominal_type ... ok
+test mixed_numeric_arithmetic_rejected ... ok
+test raw_of_imported_type_is_private ... ok
+test missing_struct_field_rejected ... ok
+test nonexhaustive_match_rejected ... ok
+test make_without_invariant_returns_value_directly ... ok
+test unknown_field_update_rejected ... ok
+test seconds_times_seconds_rejected ... ok
+test corpus_a2_contract_unknowns_are_warnings_not_proven ... ok
+test temperature_conversion_make_is_not_disproven ... ok
+test user_id_cannot_be_order_id ... ok
+test corpus_programs_typecheck_without_errors ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/validation.rs (target/debug/deps/validation-e397d36da71aae07)
+
+running 12 tests
+test multi_module_project_builds_and_runs ... ok
+test cli_grep_finds_matches ... ok
+test domain_model_outputs ... ok
+test ffi_demo_calls_libc ... ok
+test resources_roundtrip_and_thread ... ok
+test config_tool_lookup_list_and_missing ... ok
+test bench_hapl_matches_c_baseline ... ok
+test datastructures_self_checks_pass ... ok
+test httpd_serves_http_over_socket ... ok
+test interpreter_evaluates_and_errors ... ok
+test freestanding_example_compiles_freestanding ... ok
+test json_tool_selftest_minify_get ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.02s
+
+   Doc-tests haplc
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+TEST_EXIT=0

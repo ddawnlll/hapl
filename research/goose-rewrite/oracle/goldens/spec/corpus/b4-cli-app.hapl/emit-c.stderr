@@ -1,0 +1,10 @@
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b4-cli-app.hapl:3:5
+   | pub fn greet(name: &String) -> Result<String, EmptyName> {
+   |     ^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b4-cli-app.hapl:11:5
+   | pub fn main() -> i32 {
+   |     ^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement

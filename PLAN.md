@@ -6,8 +6,8 @@ If this file and the goal state disagree, the goal contract wins; fix this file.
 
 ## North star
 
-Evolve HAPL into a coherent, semantics-first native language (Rust compiler → portable
-C11/C17 → native executables) for humans and autonomous AI agents. OCaml and mandatory
+Evolve HAPL into a coherent, semantics-first native language (Goose compiler — formerly Rust,
+see ADR-0015 → portable C11/C17 → native executables) for humans and autonomous AI agents. OCaml and mandatory
 Zig are replaced. Backward compatibility with the experimental 0.2.0 syntax is secondary
 to coherence. No releases, no destructive history rewrites, no external publishes without
 owner authorisation.
@@ -35,6 +35,25 @@ owner authorisation.
 | 8 | `toolchain-and-ai-dx` | **complete (milestone)** 2026-12-29 | Driver commands: `new/init` (scaffold), project-aware `build` (hapl.toml profiles dev/release, target/), `run` (args after `--`), `test` (tests/ + src/*_test.hapl discovery, built+run, text/JSON reports), `fmt` (AST printer w/ comment reinsertion, `--check`, idempotent on corpus+stdlib), `query type|symbols|definition|references|contract|context` (JSON schema 1), `explain`, `fix` (resolver did-you-mean fixes, `--dry-run`/`--all`, recheck-by-design), `doc` (HTML from `##` comments), `lsp` (stdio JSON-RPC: diagnostics/hover/definition/references, tested over the wire). Shared pipeline extracted to `src/pipeline.rs`; per-expression rendered type names in checker output. VS Code extension updated for Syntax A (grammar, config, TS LSP client compiles clean with tsc; node_modules/out gitignored). 91 tests total. **Known limits:** project entry is single-file (+imports); LSP documents analyzed via temp mirror (relative imports approximate); positions count UTF-8 bytes not UTF-16 units; go-to-definition is name-based (top-level exact, locals heuristic); formatter relocates in-expression comments to stmt boundaries; contract policy in manifest is recorded but not yet wired into the analyzer (always check-unknown semantics). |
 | 9 | `validation-programs-benchmarks` | **complete (milestone)** 2026-12-29 | examples/ (cli-grep, config-tool, JSON parser/serializer + round-trip self-test, expression interpreter, domain-model, FFI demo, loopback httpd over socket FFI, freestanding, multi-module hapl.toml project) all built+run in tests/validation.rs (10 tests: live HTTP probe over TcpStream, freestanding object compile, multi-module project build in a temp copy). benchmarks/: bench.hapl vs baseline.c outputs identical; run_benchmarks.sh preserves raw results (HAPL 4.16ms vs C 1.83ms median @scale1 on this machine — checked arithmetic/arena costs are real and recorded, no superiority claimed). Vec[T] (vec_new/push/pop/get/len/index) implemented across checker/MLIR/cgen helpers to support these programs. |
 | 10 | `testing-quality-docs-repo` | **complete (milestone)** 2026-12-29 | Hardening suite (tests/hardening.rs: 300-iteration mutation fuzz no-panic, depth-guard diagnostics, generated-expression property vs interpreter, cc/clang/gcc × -O0/-O2 differential, sanitizer O0/O2 parity); parser depth guard + 64MB-stack driver thread (fuzz found a depth-underflow bug, fixed with saturating resets); CI matrix now ubuntu+macos+windows (remote run unverified — no push without owner authorization); legacy OCaml moved to compiler/legacy/ocaml/ via git mv (history/blame preserved, subtree prefix compiler/ unchanged); AGENTS.md + compiler/Makefile + new compiler/README; root README rewritten for Rust/C17 reality; docs getting-started/index updated with legacy-status honesty note; spec honesty pass (implemented statuses, drop-glue deviation, merged-module limitation, conforms pending, tuple projections + conversion intrinsics documented); independent-developer walkthrough verified manually + in tests (new→fmt--check→build→run→test). **106 tests pass total; fmt/clippy clean.** |
+
+## Goose rewrite (goal `mya8pt5b-5s07vr`, owner-confirmed 2026-12-30)
+
+Full parity rewrite of `haplc` from Rust to Goose (v2026.6), replacing `compiler/`
+in place; release is hapl 0.2.0 on GitHub. Owner authorization for this goal:
+push `main` + tag `v0.2.0` + GitHub Release (source + binaries as CI allows) on
+`github.com/ddawnlll/hapl` only. No repro exists for the reported 90 GB run;
+the contract substitutes a bounded-memory regression harness. ADR-0015
+supersedes the Rust implementation decision (0001 row below).
+
+| # | Task | Status | Evidence / notes |
+|---|---|---|---|
+| G1 | `spike-oracle-spec` | **complete** 2026-12-30 | Oracle binary from `31fdee4` at `~/hapl-oracle/rust-31fdee4/haplc` (sha256 `d8ca9095…f58ec48`); baseline `cargo test` 155 pass (`research/goose-rewrite/baseline-cargo.log`); goldens for 41 files / 516 artifacts in `research/goose-rewrite/oracle/` (`capture_goldens.py`, `manifest.json`); Goose spike probes all pass in `experiments/goose-spike/` (`run_spike.sh`, `spike-results.log`) — see `research/goose-rewrite/spike-findings.md`. Recorded oracle bugs: shipped binary aborts (stack overflow, exit 134) on `examples/datastructures.hapl`; corpus a2/a3 fail standalone `check`. ADR-0015 filed. |
+| G2 | `frontend-goose` | pending | Lexer/parser/resolver/formatter in Goose; corpus + frontend tests green vs oracle |
+| G3 | `checker-contracts-memory-goose` | pending | Types/checker/contracts/HLIR/memory/lint/stackuse/allocfree port |
+| G4 | `backend-cgen-goose` | pending | MLIR + deterministic C17 emitter port; runtime C stays; spawn shim is the only new hand-written C |
+| G5 | `driver-toolchain-lsp-goose` | pending | All driver commands + loader + LSP over stdio JSON |
+| G6 | `memory-bounds-harness` | pending | Timeout+RSS-capped runs incl. pathological inputs and `datastructures.hapl` via binary; raw results on disk |
+| G7 | `release-0-2-0` | pending | Rust removed from `compiler/`, version 0.2.0, push+tag+GitHub Release; unverified platforms labeled |
 
 ## Key audit findings driving the redesign
 
@@ -113,6 +132,7 @@ Full detail: `research/audit-current-state.md`. Headlines:
 | 0005 | Contract verification tiers (const-fold/intervals first; solver optional) | Accepted in spec §4; implementation = task 4 |
 | 0006 | Memory model | Accepted in spec §5; implementation = task 5 |
 | 0007 | Repository layout (Rust under `compiler/`, legacy under `compiler/legacy/ocaml/`) | **Adopted**: Rust workspace live under `compiler/`; legacy move still pending task 6 milestone |
+| 0015 | Compiler implementation language: Goose v2026.6, full parity, replace-in-place (`rfcs/0015-goose-implementation-language.md`) | **Accepted** 2026-12-30 (owner-confirmed goal `mya8pt5b-5s07vr`); supersedes 0001 | Spike-verified: extern/sidecar C, spawn shim, `recursive fn` + §7.8 patterns, JSON/dictionary primitives (`experiments/goose-spike/`) |
 
 ## Blockers & open questions
 
@@ -208,3 +228,19 @@ Full detail: `research/audit-current-state.md`. Headlines:
   clean, ASan runs of assign/last-use programs clean). Windows native
   execution / MSVC / remote CI remain unverified (blocked: no push
   authorization, Wine routes exhausted, no Rosetta/sudo).
+- Goose rewrite task G1 (2026-12-30): baseline `cargo test` at `31fdee4`
+  re-run green (155 tests, `research/goose-rewrite/baseline-cargo.log`);
+  oracle binary frozen outside tree (`~/hapl-oracle/rust-31fdee4/haplc`,
+  sha256 `d8ca9095…f58ec48`); goldens captured for corpus+stdlib+examples
+  (41 files, 516 artifacts, `research/goose-rewrite/oracle/manifest.json`);
+  reproduced shipped-binary stack-overflow abort on
+  `examples/datastructures.hapl` (exit 134, twice) — see
+  `research/goose-rewrite/spike-findings.md`. Goose spike
+  (`experiments/goose-spike/run_spike.sh` → `spike-results.log`): driver
+  skeleton check/emit-c/cc/run pass; sidecar extern to probe C and real
+  `hapl_runtime.c` pass; spawn-shim probe pass (production needs
+  fork/execvp argv form); `recursive fn` handles 1M-deep nesting;
+  growable-across-recursive-call rejected per Goose §7.8 with precise
+  error; explicit-stack walk handles 1M; `json::` parse/format +
+  `dictionary<u8[:],_>` pass. ADR-0015 accepted (supersedes Rust
+  decision). No compiler code changed; `cargo` suite untouched.

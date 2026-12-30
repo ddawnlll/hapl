@@ -1,0 +1,1 @@
+{"schema":1,"diagnostics":[{"code":"HAPL_NOTE_CODEGEN_AVAILABLE","severity":"warning","message":"all compiler phases passed (lex/parse/resolve/typecheck/contracts/memory/MLIR); use `emit-c` or `build` to generate C","primary":null,"related":[],"expected":null,"found":null,"contract":null,"fixes":[],"children":[]}]}

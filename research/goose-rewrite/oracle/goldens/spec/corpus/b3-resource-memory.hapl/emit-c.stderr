@@ -1,0 +1,35 @@
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b3-resource-memory.hapl:3:5
+   | pub type UserId = opaque U64
+   |     ^^^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b3-resource-memory.hapl:4:5
+   | pub type MoneyUSD = opaque I64
+   |     ^^^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found 'struct'
+  --> /home/lgtm/src/hapl/spec/corpus/b3-resource-memory.hapl:6:5
+   | pub struct Account {
+   |     ^^^^^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found 'struct'
+  --> /home/lgtm/src/hapl/spec/corpus/b3-resource-memory.hapl:11:5
+   | pub struct InsufficientFunds {
+   |     ^^^^^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b3-resource-memory.hapl:16:5
+   | pub fn withdraw(acct: Account, amount: MoneyUSD) -> Result<Account, InsufficientFunds>
+   |     ^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b3-resource-memory.hapl:26:5
+   | pub fn bump(counter: &mut I64) {
+   |     ^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement
+error[HAPL_PARSE_EXPECTED]: expected 'abstraction', found identifier
+  --> /home/lgtm/src/hapl/spec/corpus/b3-resource-memory.hapl:30:5
+   | pub fn count_words(path: String) -> Result<U64, IoError> {
+   |     ^^
+   = help: this failed production was skipped; parsing continues at the next declaration or statement

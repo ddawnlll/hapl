@@ -1,0 +1,4 @@
+error[HAPL_RESOLVE_MODULE_PRIVATE]: 'EmptyError' is not imported in this module (add `from ... use EmptyError`)
+  --> /home/lgtm/src/hapl/spec/corpus/a2-contracts-generics.hapl:22:74
+   | pub abstraction min_of[T: Comparable[T]] of lambda(xs: [T]) -> Result[T, EmptyError]
+   |                                                                          ^^^^^^^^^^

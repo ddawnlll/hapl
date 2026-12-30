@@ -1,0 +1,1 @@
+{"schema":1,"diagnostics":[{"code":"HAPL_RESOLVE_IMPORT_NOT_FOUND","severity":"error","message":"module has no declaration 'IoError' to import","primary":{"file":"/home/lgtm/src/hapl/spec/corpus/a3-resource-memory.hapl","bytes":[102,109],"line":[3,3],"col":[30,37]},"related":[],"expected":null,"found":null,"contract":null,"fixes":[],"children":[]}]}

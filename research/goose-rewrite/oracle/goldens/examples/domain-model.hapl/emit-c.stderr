@@ -1,0 +1,5 @@
+warning[HAPL_CONTRACT_UNKNOWN_RUNTIME_CHECK]: type invariant of 'Email' could not be proven here; a runtime check will be emitted (policy: check-unknown)
+  --> /home/lgtm/src/hapl/examples/domain-model.hapl:45:15
+   |         match Email.make(raw) {
+   |               ^^^^^^^^^^^^^^^
+   | = contract ensures [unknown]: (self.length > 3)
