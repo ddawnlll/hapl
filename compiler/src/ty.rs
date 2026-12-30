@@ -252,3 +252,178 @@ impl NominalDef {
         }
     }
 }
+
+// ---------- target layout model (LP64 C17 ABI, documented in spec 8.2) ----------
+
+fn align_up(v: u64, a: u64) -> u64 {
+    if a <= 1 {
+        v
+    } else {
+        v.div_ceil(a) * a
+    }
+}
+
+fn struct_layout(fields: &[(u64, u64)]) -> (u64, u64) {
+    let mut offset: u64 = 0;
+    let mut max_align: u64 = 1;
+    for (size, align) in fields {
+        max_align = max_align.max(*align);
+        offset = align_up(offset, *align) + *size;
+    }
+    (align_up(offset, max_align), max_align)
+}
+
+fn payload_layout(
+    p: &Payload,
+    defs: &[NominalDef],
+    subst: &std::collections::HashMap<Symbol, Type>,
+) -> (u64, u64) {
+    match p {
+        Payload::Unit => (1, 1),
+        Payload::Tuple(ts) => {
+            let fields: Vec<(u64, u64)> = ts
+                .iter()
+                .map(|t| layout_of(&t.substitute_params(subst), defs))
+                .collect();
+            if fields.len() == 1 {
+                fields[0]
+            } else {
+                struct_layout(&fields)
+            }
+        }
+        Payload::Struct(fields) => {
+            let layouts: Vec<(u64, u64)> = fields
+                .iter()
+                .map(|(_, t)| layout_of(&t.substitute_params(subst), defs))
+                .collect();
+            struct_layout(&layouts)
+        }
+    }
+}
+
+/// (size, align) of a type under the documented LP64 model: 8-byte
+/// pointers, String/Vec fat structs (24), slices (16), closures (16),
+/// enums as {uint32 tag; union payloads} mirroring codegen.
+pub fn layout_of(ty: &Type, defs: &[NominalDef]) -> (u64, u64) {
+    match ty {
+        Type::Bool => (1, 1),
+        Type::Char => (4, 4),
+        Type::Int(k) => match k {
+            IntKind::I8 | IntKind::U8 => (1, 1),
+            IntKind::I16 | IntKind::U16 => (2, 2),
+            IntKind::I32 | IntKind::U32 => (4, 4),
+            _ => (8, 8),
+        },
+        Type::Float(k) => match k {
+            FloatKind::F32 => (4, 4),
+            _ => (8, 8),
+        },
+        Type::Str => (24, 8),
+        Type::Slice(_) => (16, 8),
+        Type::Ptr { .. } => (8, 8),
+        Type::Fn(..) => (16, 8),
+        Type::Void => (1, 1),
+        Type::Inout(_) => (8, 8),
+        Type::Array(elem, len) => {
+            let (es, ea) = layout_of(elem, defs);
+            (es * len.unwrap_or(0), ea)
+        }
+        Type::Tuple(elems) => {
+            let fields: Vec<(u64, u64)> = elems.iter().map(|t| layout_of(t, defs)).collect();
+            struct_layout(&fields)
+        }
+        Type::Nominal(id, args) => {
+            let Some(def) = defs.get(*id) else {
+                return (8, 8);
+            };
+            let subst: std::collections::HashMap<Symbol, Type> = def
+                .params
+                .iter()
+                .cloned()
+                .zip(args.iter().cloned())
+                .collect();
+            match &def.kind {
+                NominalKind::Opaque { repr, .. } => {
+                    layout_of(&repr.substitute_params(&subst), defs)
+                }
+                NominalKind::Struct { fields } => {
+                    let layouts: Vec<(u64, u64)> = fields
+                        .iter()
+                        .map(|(_, t)| layout_of(&t.substitute_params(&subst), defs))
+                        .collect();
+                    struct_layout(&layouts)
+                }
+                NominalKind::Enum { variants } | NominalKind::BuiltinEnum { variants } => {
+                    let mut max_size: u64 = 1;
+                    let mut max_align: u64 = 1;
+                    for (_, payload) in variants {
+                        let (s, a) = payload_layout(payload, defs, &subst);
+                        max_size = max_size.max(s);
+                        max_align = max_align.max(a);
+                    }
+                    let union_align = max_align.max(1);
+                    let union_size = max_size.max(1);
+                    let struct_align = union_align.max(4);
+                    let union_off = align_up(4, union_align);
+                    (align_up(union_off + union_size, struct_align), struct_align)
+                }
+                NominalKind::Interface { .. } => (16, 8),
+                NominalKind::Imported => (8, 8),
+            }
+        }
+        Type::Nothing => (1, 1),
+        Type::Var(_) | Type::Param(_) | Type::Error => (8, 8),
+    }
+}
+
+/// Byte offset of `field` in a struct/tuple nominal type, if any.
+pub fn field_offset(
+    ty: &Type,
+    field: &str,
+    defs: &[NominalDef],
+    interner: &crate::interner::Interner,
+) -> Option<u64> {
+    match ty {
+        Type::Nominal(id, args) => {
+            let def = defs.get(*id)?;
+            let subst: std::collections::HashMap<Symbol, Type> = def
+                .params
+                .iter()
+                .cloned()
+                .zip(args.iter().cloned())
+                .collect();
+            match &def.kind {
+                NominalKind::Struct { fields } => {
+                    let mut offset: u64 = 0;
+                    for (fname, fty) in fields {
+                        let (size, align) = layout_of(&fty.substitute_params(&subst), defs);
+                        offset = align_up(offset, align);
+                        if interner.resolve(*fname) == Some(field) {
+                            return Some(offset);
+                        }
+                        offset += size;
+                    }
+                    None
+                }
+                NominalKind::Opaque { repr, .. } => {
+                    field_offset(&repr.substitute_params(&subst), field, defs, interner)
+                }
+                _ => None,
+            }
+        }
+        Type::Tuple(elems) => {
+            let idx: usize = field.parse().ok()?;
+            let mut offset: u64 = 0;
+            for (i, elem) in elems.iter().enumerate() {
+                let (size, align) = layout_of(elem, defs);
+                offset = align_up(offset, align);
+                if i == idx {
+                    return Some(offset);
+                }
+                offset += size;
+            }
+            None
+        }
+        _ => None,
+    }
+}

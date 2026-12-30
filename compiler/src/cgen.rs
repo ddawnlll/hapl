@@ -271,8 +271,14 @@ fn emit_header(
         if f.is_extern && RUNTIME_DECLARED.contains(&f.c_name.as_str()) {
             continue;
         }
+        let link_prefix = if f.is_pub || f.is_extern {
+            ""
+        } else {
+            "static HAPL_UNUSED_FN "
+        };
         s.push_str(&format!(
-            "{} {}({});\n",
+            "{}{} {}({});\n",
+            link_prefix,
             f.ret,
             f.c_name,
             fn_params(&f.params)
@@ -352,6 +358,19 @@ fn emit_source_filtered(
             }
         }
     }
+    for (module, expr, message) in &prog.static_asserts {
+        let in_module = match module_filter {
+            None => true,
+            Some(m) => module == m || (module.is_empty() && include_main),
+        };
+        if in_module {
+            s.push_str(&format!(
+                "_Static_assert({}, {});\n",
+                em.expr(expr),
+                c_string(message)
+            ));
+        }
+    }
     if emitted_global {
         s.push('\n');
     }
@@ -377,8 +396,14 @@ fn emit_source_filtered(
         if !f.comment.is_empty() {
             s.push_str(&format!("/* {} */\n", f.comment));
         }
+        let link_prefix = if f.is_pub || f.is_extern {
+            ""
+        } else {
+            "static HAPL_UNUSED_FN "
+        };
         s.push_str(&format!(
-            "{} {}({}) {{\n",
+            "{}{} {}({}) {{\n",
+            link_prefix,
             f.ret,
             f.c_name,
             fn_params(&f.params)
@@ -837,6 +862,9 @@ impl<'a> Emitter<'a> {
                 ),
                 crate::mlir::AtomicKind::Fence => format!("__atomic_thread_fence({})", order),
             },
+            MirExprKind::SizeofType { ty } => format!("sizeof({ty})"),
+            MirExprKind::AlignofType { ty } => format!("_Alignof({ty})"),
+            MirExprKind::OffsetofType { ty, field } => format!("offsetof({ty}, {field})"),
             MirExprKind::AllocCopy { expr } => {
                 format!("hapl_copy_{}({})", sanitize(&expr.ty), self.expr(expr))
             }

@@ -72,6 +72,7 @@ pub struct MirFn {
     pub ret: String,
     pub body: Vec<MirStmt>,
     pub is_extern: bool,
+    pub is_pub: bool,
     pub extern_symbol: Option<String>,
     pub comment: String,
 }
@@ -91,6 +92,7 @@ pub struct MirProgram {
     pub functions: Vec<MirFn>,
     pub globals: Vec<MirGlobal>,
     pub init_stmts: Vec<MirStmt>,
+    pub static_asserts: Vec<(String, MirExpr, String)>,
     pub has_main: bool,
     pub main_name: String,
     pub modules: Vec<String>,
@@ -126,6 +128,16 @@ pub enum MirExprKind {
     Asm {
         template: String,
         args: Vec<MirExpr>,
+    },
+    SizeofType {
+        ty: String,
+    },
+    AlignofType {
+        ty: String,
+    },
+    OffsetofType {
+        ty: String,
+        field: String,
     },
     Atomic {
         kind: AtomicKind,
@@ -357,6 +369,8 @@ type GenericFnInfo = (BoundList, Type);
 pub struct Lowerer<'a> {
     fn_param_escapes: HashMap<Symbol, Vec<bool>>,
     ident_counts: HashMap<Symbol, usize>,
+    in_static_assert: bool,
+    static_asserts: Vec<(String, MirExpr, String)>,
     suppress_transfer_mark: bool,
     interner: &'a Interner,
     defs: &'a [NominalDef],
@@ -409,6 +423,8 @@ pub fn lower_program(
         init_stmts: Vec::new(),
         diagnostics: Vec::new(),
         counter: 0,
+        in_static_assert: false,
+        static_asserts: Vec::new(),
         suppress_transfer_mark: false,
         fn_param_escapes: HashMap::new(),
         ident_counts: HashMap::new(),
@@ -490,12 +506,41 @@ pub fn lower_program(
         functions: lw.functions,
         globals: lw.globals,
         init_stmts: lw.init_stmts,
+        static_asserts: lw.static_asserts,
         has_main: lw.has_main,
         main_name: lw.main_name,
         modules,
         main_module,
     };
     (Some(prog), diags)
+}
+
+fn const_fold_assert(e: MirExpr) -> MirExpr {
+    let ty = e.ty.clone();
+    let kind = match e.kind {
+        MirExprKind::CheckedBinOp {
+            op, left, right, ..
+        } => MirExprKind::RawBinOp {
+            op,
+            left: Box::new(const_fold_assert(*left)),
+            right: Box::new(const_fold_assert(*right)),
+        },
+        MirExprKind::RawBinOp { op, left, right } => MirExprKind::RawBinOp {
+            op,
+            left: Box::new(const_fold_assert(*left)),
+            right: Box::new(const_fold_assert(*right)),
+        },
+        MirExprKind::Cast { expr, to } => MirExprKind::Cast {
+            expr: Box::new(const_fold_assert(*expr)),
+            to,
+        },
+        MirExprKind::UnaryOp { op, expr } => MirExprKind::UnaryOp {
+            op,
+            expr: Box::new(const_fold_assert(*expr)),
+        },
+        other => other,
+    };
+    MirExpr { ty, kind }
 }
 
 impl<'a> Lowerer<'a> {
@@ -519,6 +564,16 @@ impl<'a> Lowerer<'a> {
     }
 
     fn run(&mut self, program: &Program) {
+        for item in &program.items {
+            if let crate::ast::Item::StaticAssert { expr, message, .. } = item {
+                self.in_static_assert = true;
+                let lowered = self.lower_value_expr(expr);
+                self.in_static_assert = false;
+                let folded = const_fold_assert(lowered);
+                self.static_asserts
+                    .push((self.stem_for(expr.span.file), folded, message.clone()));
+            }
+        }
         // Register function signatures (non-generic first; generics on demand).
         for item in &program.items {
             let Item::Decl(d) = item else { continue };
@@ -575,6 +630,7 @@ impl<'a> Lowerer<'a> {
                         self.fn_sigs.insert(cname.clone(), (param_tys, ret_c));
                     }
                     self.functions.push(MirFn {
+                        is_pub: false,
                         module: self.stem_for(d.span.file),
                         c_name: cname.clone(),
                         params: Vec::new(),
@@ -1183,7 +1239,9 @@ impl<'a> Lowerer<'a> {
         self.pop_drop_scope(&mut stmts);
         self.scopes.pop();
         self.fn_ctx = None;
+        let is_pub = decl.is_pub && subst.is_empty() && !self.generic_fns.contains_key(&name);
         self.functions.push(MirFn {
+            is_pub,
             module: self.current_module.clone(),
             c_name: c_name.to_string(),
             params: mir_params,
@@ -1282,6 +1340,7 @@ impl<'a> Lowerer<'a> {
         self.scopes.pop();
         self.fn_ctx = None;
         self.functions.push(MirFn {
+            is_pub: true,
             module: self.current_module.clone(),
             c_name: cname,
             params: mir_params,
@@ -1409,6 +1468,7 @@ impl<'a> Lowerer<'a> {
             ]
         };
         self.functions.push(MirFn {
+            is_pub: true,
             module: self.current_module.clone(),
             c_name: c_name.to_string(),
             params: vec![
@@ -1509,6 +1569,7 @@ impl<'a> Lowerer<'a> {
         self.scopes.pop();
         self.fn_ctx = None;
         self.functions.push(MirFn {
+            is_pub: true,
             module: self.current_module.clone(),
             c_name: cname.clone(),
             params: mir_params,
@@ -1667,6 +1728,7 @@ impl<'a> Lowerer<'a> {
             );
         }
         self.functions.push(MirFn {
+            is_pub: true,
             module: self.current_module.clone(),
             c_name: fn_name.clone(),
             params: mir_params,
@@ -4525,6 +4587,7 @@ impl<'a> Lowerer<'a> {
             })
             .collect();
         self.functions.push(MirFn {
+            is_pub: true,
             module: self.current_module.clone(),
             c_name: adapter.clone(),
             params: params.clone(),
@@ -4594,6 +4657,7 @@ impl<'a> Lowerer<'a> {
             });
         }
         self.functions.push(MirFn {
+            is_pub: false,
             module: self.current_module.clone(),
             c_name: adapter.clone(),
             params: params.clone(),
@@ -4624,6 +4688,7 @@ impl<'a> Lowerer<'a> {
             .map(|(_, r)| r.clone())
             .unwrap_or_else(|| "int64_t".into());
         self.functions.push(MirFn {
+            is_pub: false,
             module: self.current_module.clone(),
             c_name: adapter.clone(),
             params: vec![("a_env".into(), "void*".into())],
@@ -5083,6 +5148,48 @@ impl<'a> Lowerer<'a> {
                             expected: None,
                             order: self.atomic_order(&args[0].expr),
                         },
+                    };
+                }
+                "sizeof" | "alignof" | "offsetof" => {
+                    let base_ty = self
+                        .expr_types
+                        .get(&args[0].expr.id)
+                        .cloned()
+                        .unwrap_or(Type::Error);
+                    if self.in_static_assert {
+                        let mut subst = self.subst_now();
+                        let ty_c = self.mt(&base_ty, &mut subst);
+                        let kind = if fname == "sizeof" {
+                            MirExprKind::SizeofType { ty: ty_c }
+                        } else if fname == "alignof" {
+                            MirExprKind::AlignofType { ty: ty_c }
+                        } else {
+                            let field = match &args[1].expr.kind {
+                                ExprKind::Member { name, .. } => field_name(&self.name(*name)),
+                                _ => String::new(),
+                            };
+                            MirExprKind::OffsetofType { ty: ty_c, field }
+                        };
+                        return MirExpr {
+                            ty: self.expr_ty_c(e),
+                            kind,
+                        };
+                    }
+                    let v = if fname == "sizeof" {
+                        crate::ty::layout_of(&base_ty, self.defs).0
+                    } else if fname == "alignof" {
+                        crate::ty::layout_of(&base_ty, self.defs).1
+                    } else {
+                        let field = match &args[1].expr.kind {
+                            ExprKind::Member { name, .. } => self.name(*name),
+                            _ => String::new(),
+                        };
+                        crate::ty::field_offset(&base_ty, &field, self.defs, self.interner)
+                            .unwrap_or(0)
+                    };
+                    return MirExpr {
+                        ty: self.expr_ty_c(e),
+                        kind: MirExprKind::IntLit(format!("{v}")),
                     };
                 }
                 "vec_new" => {
@@ -6089,6 +6196,7 @@ impl<'a> Lowerer<'a> {
                 self.fn_sigs
                     .insert(cname.clone(), (Vec::new(), ret_c.clone()));
                 self.functions.push(MirFn {
+                    is_pub: false,
                     module: self.current_module.clone(),
                     c_name: cname.clone(),
                     params: Vec::new(),

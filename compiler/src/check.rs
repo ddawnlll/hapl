@@ -822,9 +822,16 @@ impl<'a> Checker<'a> {
         for item in &program.items {
             match item {
                 Item::Decl(d) => self.check_decl_body(d),
-                Item::StaticAssert { expr, .. } => {
+                Item::StaticAssert { expr, message, .. } => {
                     let t = self.check_expr(expr, Some(Type::Bool));
                     self.unify(&Type::Bool, &t, expr.span);
+                    if let Some(false) = self.const_eval_bool(expr) {
+                        self.err(
+                            "HAPL_STATIC_ASSERT_FAILED",
+                            format!("static_assert failed: {message}"),
+                            expr.span,
+                        );
+                    }
                 }
                 Item::Import(_) => {}
             }
@@ -862,6 +869,81 @@ impl<'a> Checker<'a> {
         }
         let r = self.resolve_type_expr(&sig.ret);
         Type::Fn(ps, Box::new(r))
+    }
+
+    fn const_eval_bool(&self, e: &Expr) -> Option<bool> {
+        self.const_eval_int(e).map(|v| v != 0)
+    }
+
+    fn const_eval_int(&self, e: &Expr) -> Option<i128> {
+        match &e.kind {
+            ExprKind::IntLit(s) => s.parse::<i128>().ok(),
+            ExprKind::BoolLit(b) => Some(if *b { 1 } else { 0 }),
+            ExprKind::Unop { op, expr } => {
+                let v = self.const_eval_int(expr)?;
+                match op {
+                    crate::ast::UnOp::Neg => Some(-v),
+                    crate::ast::UnOp::Not => Some(if v == 0 { 1 } else { 0 }),
+                }
+            }
+            ExprKind::BinOp { op, left, right } => {
+                let l = self.const_eval_int(left)?;
+                let r = self.const_eval_int(right)?;
+                Some(match op {
+                    crate::ast::BinOp::Add => l + r,
+                    crate::ast::BinOp::Sub => l - r,
+                    crate::ast::BinOp::Mul => l * r,
+                    crate::ast::BinOp::Div => {
+                        if r == 0 {
+                            return None;
+                        }
+                        l / r
+                    }
+                    crate::ast::BinOp::Mod => {
+                        if r == 0 {
+                            return None;
+                        }
+                        l % r
+                    }
+                    crate::ast::BinOp::Eq => (l == r) as i128,
+                    crate::ast::BinOp::NotEq => (l != r) as i128,
+                    crate::ast::BinOp::Lt => (l < r) as i128,
+                    crate::ast::BinOp::LtEq => (l <= r) as i128,
+                    crate::ast::BinOp::Gt => (l > r) as i128,
+                    crate::ast::BinOp::GtEq => (l >= r) as i128,
+                    crate::ast::BinOp::And => (l != 0 && r != 0) as i128,
+                    crate::ast::BinOp::Or => (l != 0 || r != 0) as i128,
+                    crate::ast::BinOp::Pipe => return None,
+                })
+            }
+            ExprKind::Call { callee, args } => {
+                let ExprKind::Ident(fsym) = &callee.kind else {
+                    return None;
+                };
+                let name = self.name(*fsym);
+                if !matches!(name.as_str(), "sizeof" | "alignof" | "offsetof") {
+                    return None;
+                }
+                let a0 = args.first()?;
+                let base_ty = self.prune(&self.expr_types.get(&a0.expr.id)?.clone());
+                if contains_param_or_var(&base_ty) {
+                    return None;
+                }
+                match name.as_str() {
+                    "sizeof" => Some(crate::ty::layout_of(&base_ty, &self.defs).0 as i128),
+                    "alignof" => Some(crate::ty::layout_of(&base_ty, &self.defs).1 as i128),
+                    _ => {
+                        let ExprKind::Member { name: fname, .. } = &args.get(1)?.expr.kind else {
+                            return None;
+                        };
+                        let fname = self.name(*fname);
+                        crate::ty::field_offset(&base_ty, &fname, &self.defs, self.interner)
+                            .map(|v| v as i128)
+                    }
+                }
+            }
+            _ => None,
+        }
     }
 
     fn check_decl_body(&mut self, d: &Decl) {
@@ -2071,6 +2153,51 @@ impl<'a> Checker<'a> {
             }
         }
 
+        // Layout intrinsics (kernel foundation): sizeof/alignof/offsetof
+        // over value expressions; concrete (non-generic) types only.
+        if let ExprKind::Ident(fsym) = &callee.kind {
+            let lname = self.name(*fsym);
+            if matches!(lname.as_str(), "sizeof" | "alignof" | "offsetof") {
+                let want = if lname == "offsetof" { 2 } else { 1 };
+                if args.len() != want {
+                    self.err(
+                        "HAPL_TYPE_ARG_COUNT",
+                        format!("'{lname}' expects {want} argument(s), found {}", args.len()),
+                        expr.span,
+                    );
+                    return Type::Error;
+                }
+                let base_ty = self.check_expr(&args[0].expr, None);
+                let base_pruned = self.prune(&base_ty);
+                if contains_param_or_var(&base_pruned) {
+                    self.err(
+                        "HAPL_LAYOUT_UNKNOWN_TYPE",
+                        format!("'{lname}' requires a concrete type without type parameters"),
+                        args[0].expr.span,
+                    );
+                    return Type::Error;
+                }
+                if lname == "offsetof" {
+                    let valid = match &args[1].expr.kind {
+                        ExprKind::Member { name, .. } => {
+                            let fname = self.name(*name);
+                            let _ = self.check_expr(&args[1].expr, None);
+                            crate::ty::field_offset(&base_pruned, &fname, &self.defs, self.interner)
+                                .is_some()
+                        }
+                        _ => false,
+                    };
+                    if !valid {
+                        self.err(
+                            "HAPL_LAYOUT_UNKNOWN_TYPE",
+                            "'offsetof' requires a field of the value's struct type as its second argument",
+                            args[1].expr.span,
+                        );
+                    }
+                }
+                return Type::Int(IntKind::USize);
+            }
+        }
         // Atomic intrinsics (kernel foundation): raw-pointer atomics via
         // GCC/Clang __atomic builtins in codegen (documented MSVC limit).
         if let ExprKind::Ident(fsym) = &callee.kind {
@@ -3718,5 +3845,17 @@ pub fn typecheck(program: &Program, interner: &Interner, specials: &Specials) ->
         defs: checker.defs.clone(),
         values: checker.values.clone(),
         methods: checker.method_impls.clone(),
+    }
+}
+
+fn contains_param_or_var(ty: &Type) -> bool {
+    match ty {
+        Type::Param(_) | Type::Var(_) => true,
+        Type::Nominal(_, args) => args.iter().any(contains_param_or_var),
+        Type::Fn(ps, r) => ps.iter().any(contains_param_or_var) || contains_param_or_var(r),
+        Type::Tuple(ts) => ts.iter().any(contains_param_or_var),
+        Type::Slice(i) | Type::Inout(i) | Type::Ptr { inner: i, .. } => contains_param_or_var(i),
+        Type::Array(i, _) => contains_param_or_var(i),
+        _ => false,
     }
 }

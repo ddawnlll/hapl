@@ -16,6 +16,18 @@
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
+
+/* Generated static (internal-linkage) functions that a given program
+ * may not reference: silence unused-function diagnostics. MSVC removes
+ * unreferenced internal functions with warning C4505 instead. */
+#if defined(__GNUC__) || defined(__clang__)
+#define HAPL_UNUSED_FN __attribute__((unused))
+#else
+#define HAPL_UNUSED_FN
+#endif
+#ifdef _MSC_VER
+#pragma warning(disable: 4505)
+#endif
 #else
 void *memcpy(void *dst, const void *src, size_t n);
 void *memmove(void *dst, const void *src, size_t n);

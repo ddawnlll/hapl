@@ -1186,6 +1186,8 @@ fn explain_code(code: &str) -> Option<&'static str> {
         "HAPL_ATOMIC_BAD_OPERAND" => "Atomic operand shape is wrong (e.g. not a *mut pointer, or expected value not passed inout).",
         "HAPL_TLS_BAD_DECLARATION" => "thread_local is only supported on value declarations in v1.",
         "HAPL_CALLBACK_CAPTURE_UNSUPPORTED" => "Capturing closures cannot be passed to plain C callbacks; use an env-first extern convention or a capture-free function.",
+        "HAPL_STATIC_ASSERT_FAILED" => "The static_assert condition evaluated to false under the documented layout model.",
+        "HAPL_LAYOUT_UNKNOWN_TYPE" => "sizeof/alignof/offsetof requires a concrete type without type parameters (offsetof also requires a struct field).",
         "HAPL_MEMORY_ASSIGN_IMMUTABLE" => "Assignment requires a `mut` binding or an `inout` parameter projection. Bindings are immutable by default.",
         "HAPL_MEMORY_INOUT_OVERLAP" => "Two inout projections in one call overlap (same place or one contains the other). Project disjoint places.",
         "HAPL_MEMORY_REGION_ESCAPE" => "A value or closure captures a binding from a region and escapes that region. Return owned values or read-only projections of parameters instead.",
