@@ -628,6 +628,20 @@ struct ValueSig {
     gpn: i64 = 0,
 }
 
+struct SiteRec {
+    fn_off:   i64 = 0,
+    fn_len:   i64 = 0,
+    ty_off:   i64 = 0,
+    ty_len:   i64 = 0,
+    kind_off: i64 = 0,
+    kind_len: i64 = 0,
+    state:    i64 = 2,
+    file:     i64 = 0,
+    start:    i64 = 0,
+    end:      i64 = 0,
+    expr:     i64 = -1,
+}
+
 struct MImpl {
     def_id: i64 = -1,
     name:   i64 = -1,
@@ -697,6 +711,7 @@ root struct Cx {
     hl_next:     i64                       = 1073741824,
     subst_syms:  i64[>..]                  = [],
     subst_tys:   i64[>..]                  = [],
+    sites:       SiteRec[>..]              = [],
 }
 
 // Root structs are owned by variables: callers write `var cx = Cx {};`

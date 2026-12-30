@@ -11,6 +11,8 @@ import haplc.parser;
 import haplc.resolve;
 import haplc.check;
 import haplc.ty;
+import haplc.hlir;
+import haplc.contracts;
 import os;
 
 var failures: i64 = 0;
@@ -522,6 +524,145 @@ fn test_conformance_missing(cx: Cx&) {
     expect_types_code(cx, lo, hi, "HAPL_TYPE_CONFORMANCE_MISSING", "conformance missing");
 }
 
+fn test_hlir_pipes(cx: Cx&) {
+    let src = "pub abstraction inc of lambda(x: Int64) -> Int64 { x + 1 }\npub abstraction main of lambda() -> Int64 { 41 |> inc }\n";
+    let f = src_add(cx, "t.hapl", src);
+    lex_and_parse_file(cx, f, 0);
+    let _rlo, _rhi = resolve_program(cx);
+    var chk = Chk {};
+    special_symbols(cx, chk);
+    typecheck_program(cx, chk);
+    expect(!has_error_in(cx, 0, cx.diags.len), "pipe program checks clean");
+    hlir_lower(cx);
+    var pipes = 0;
+    var ii = 0;
+    while ii < cx.items.len {
+        let item = cx.items[ii];
+        if item.kind == 1 {
+            let d = cx.decls[item.a];
+            if d.rhs == RHS_FUNCTION {
+                let fe = cx.blocks[d.d].final_expr;
+                if fe >= 0 { pipes += hlir_count_pipes(cx, fe); }
+            }
+        }
+        ii += 1;
+    }
+    expect(pipes == 0, "hlir has no pipes");
+    // main (second decl) final expr is now a Call with fresh id, first arg 41.
+    let d2 = cx.decls[1];
+    let fe2 = cx.blocks[d2.d].final_expr;
+    expect(cx.exprs[fe2].kind == EK_CALL, "pipe became call");
+    expect(cx.exprs[fe2].id >= 1073741824, "pipe fresh hlir id");
+    let a0 = cx.callargs[cx.exprs[fe2].kid0].expr;
+    expect(cx.exprs[a0].kind == EK_INTLIT, "pipe first arg is left operand");
+}
+
+fn contracts_run(cx: Cx&, src: u8[:]) -> i64, i64 {
+    let f = src_add(cx, "t.hapl", src);
+    lex_and_parse_file(cx, f, 0);
+    let _rlo, _rhi = resolve_program(cx);
+    if has_error_in(cx, 0, cx.diags.len) {
+        return cx.diags.len, cx.diags.len;
+    }
+    var chk = Chk {};
+    special_symbols(cx, chk);
+    typecheck_program(cx, chk);
+    if has_error_in(cx, _rhi, cx.diags.len) {
+        return cx.diags.len, cx.diags.len;
+    }
+    let clo, chi = analyze_contracts(cx, false);
+    return clo, chi;
+}
+
+fn test_corpus_contracts_clean(cx: Cx&) {
+    let names = ["a1-semantic-domain.hapl", "a2-contracts-generics.hapl", "a3-resource-memory.hapl", "a4-cli-app.hapl"];
+    var i = 0;
+    while i < 4 {
+        var text: u8[>..] = [];
+        var path: u8[>..] = [];
+        path.append("../../spec/corpus/");
+        path.append(names[i]);
+        guard read_file(path, text) else { expect(false, "corpus readable (contracts)"); return; };
+        var cx2 = Cx { sym_dict: dictionary<u8[:], i64> {} };
+        let _clo, chi = contracts_run(cx2, text);
+        expect(!has_error_in(cx2, _clo, chi), names[i]);
+        i += 1;
+    }
+}
+
+fn test_a2_unknowns(cx: Cx&) {
+    var text: u8[>..] = [];
+    guard read_file("../../spec/corpus/a2-contracts-generics.hapl", text) else { expect(false, "a2 readable"); return; };
+    let lo, hi = contracts_run(cx, text);
+    var warns = 0;
+    var all_warning_unknown = true;
+    var i = lo;
+    while i < hi {
+        if diag_code(cx, i) == "HAPL_CONTRACT_UNKNOWN_RUNTIME_CHECK" {
+            warns += 1;
+            let d = cx.diags[i];
+            if d.sev != SEV_WARNING || !d.contract_has || d.contract_state != CS_UNKNOWN {
+                all_warning_unknown = false;
+            }
+        }
+        i += 1;
+    }
+    expect(warns == 2, "a2 exactly 2 unknown contract warnings");
+    expect(all_warning_unknown, "a2 unknowns are warning+unknown state");
+}
+
+fn test_contract_disproven_call(cx: Cx&) {
+    let src = "pub abstraction divide of lambda(a: Int64, b: Int64) -> Int64\n    requires b != 0\n{\n    a / b\n}\npub abstraction main of lambda() -> Int64 { divide(10, 0) }\n";
+    let _tlo, thi = types_run(cx, src);
+    expect(!has_error_in(cx, _tlo, thi), "disproven-call types clean");
+    var cx2 = Cx { sym_dict: dictionary<u8[:], i64> {} };
+    let lo, hi = contracts_run(cx2, src);
+    expect(count_code(cx2, lo, hi, "HAPL_CONTRACT_DISPROVEN") >= 1, "contract disproven at call");
+    var i = lo;
+    var state_ok = true;
+    while i < hi {
+        if diag_code(cx2, i) == "HAPL_CONTRACT_DISPROVEN" {
+            if !cx2.diags[i].contract_has || cx2.diags[i].contract_state != CS_DISPROVEN {
+                state_ok = false;
+            }
+        }
+        i += 1;
+    }
+    expect(state_ok, "disproven state recorded");
+}
+
+fn test_contract_impure(cx: Cx&) {
+    let src = "pub abstraction check of lambda(x: Int64) -> Bool { x > 0 }\npub abstraction f of lambda(a: Int64) -> Int64\n    requires check(a)\n{\n    a\n}\n";
+    let lo, hi = contracts_run(cx, src);
+    expect(count_code(cx, lo, hi, "HAPL_CONTRACT_MALFORMED") >= 1, "impure call malformed");
+}
+
+fn test_contract_proven_const(cx: Cx&) {
+    let src = "pub abstraction divide of lambda(a: Int64, b: Int64) -> Int64\n    requires b != 0\n    ensures result == a / b\n{\n    a / b\n}\npub abstraction main of lambda() -> Int64 { divide(10, 2) }\n";
+    let lo, hi = contracts_run(cx, src);
+    expect(count_code(cx, lo, hi, "HAPL_CONTRACT_DISPROVEN") == 0, "proven-const no disproven");
+    expect(count_code(cx, lo, hi, "HAPL_CONTRACT_MALFORMED") == 0, "proven-const no malformed");
+    var unknown_requires = 0;
+    var i = lo;
+    while i < hi {
+        let d = cx.diags[i];
+        if diag_code(cx, i) == "HAPL_CONTRACT_UNKNOWN_RUNTIME_CHECK" && d.contract_has &&
+           arena_slice(d.contract_kind_off, d.contract_kind_len) == "requires" {
+            unknown_requires += 1;
+        }
+        i += 1;
+    }
+    expect(unknown_requires == 0, "requires with b=2 proven");
+}
+
+fn test_temperature_not_disproven(cx: Cx&) {
+    var text: u8[>..] = [];
+    guard read_file("../../spec/corpus/a1-semantic-domain.hapl", text) else { expect(false, "a1 readable (temp)"); return; };
+    let lo, hi = contracts_run(cx, text);
+    expect(count_code(cx, lo, hi, "HAPL_CONTRACT_DISPROVEN") == 0, "temperature not disproven");
+    expect(count_code(cx, lo, hi, "HAPL_CONTRACT_MALFORMED") == 0, "temperature not malformed");
+}
+
 fn run_one(name: u8[:], which: i64) {
     var cx = Cx { sym_dict: dictionary<u8[:], i64> {} };
     cx_reset_arenas();
@@ -562,6 +703,13 @@ fn run_one(name: u8[:], which: i64) {
     if which == 34 { test_mixed_numeric(cx); }
     if which == 35 { test_generic_identity(cx); }
     if which == 36 { test_conformance_missing(cx); }
+    if which == 37 { test_hlir_pipes(cx); }
+    if which == 38 { test_corpus_contracts_clean(cx); }
+    if which == 39 { test_a2_unknowns(cx); }
+    if which == 40 { test_contract_disproven_call(cx); }
+    if which == 41 { test_contract_impure(cx); }
+    if which == 42 { test_contract_proven_const(cx); }
+    if which == 43 { test_temperature_not_disproven(cx); }
     print("ran ", name);
 }
 
@@ -603,6 +751,13 @@ fn main() {
     run_one("mixed_numeric", 34);
     run_one("generic_identity", 35);
     run_one("conformance_missing", 36);
+    run_one("hlir_pipes", 37);
+    run_one("corpus_contracts_clean", 38);
+    run_one("a2_unknowns", 39);
+    run_one("contract_disproven_call", 40);
+    run_one("contract_impure", 41);
+    run_one("contract_proven_const", 42);
+    run_one("temperature_not_disproven", 43);
     print("frontend_test: ", total - failures, "/", total, " checks passed");
     if failures > 0 { exit(1); }
 }

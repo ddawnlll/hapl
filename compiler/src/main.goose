@@ -103,6 +103,20 @@ fn cmd_check(cx: Cx&, path: u8[:], json: bool) -> i64 {
         var chk = Chk {};
         special_symbols(cx, chk);
         typecheck_program(cx, chk);
+        var types_error = false;
+        var ti = 0;
+        while ti < cx.diags.len {
+            if cx.diags[ti].sev == SEV_ERROR { types_error = true; }
+            ti += 1;
+        }
+        if !types_error {
+            var smt_flag: u8[>..] = [];
+            var smt_on = false;
+            if env("HAPL_VERIFY_SMT", smt_flag) {
+                if smt_flag == "1" || smt_flag == "true" { smt_on = true; }
+            }
+            let _clo, _chi = analyze_contracts(cx, smt_on);
+        }
     }
     var has_error = false;
     var j = 0;

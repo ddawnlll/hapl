@@ -7,3 +7,7 @@ import lexer;
 import parser;
 import resolve;
 import fmt;
+import ty;
+import check;
+import hlir;
+import contracts;
