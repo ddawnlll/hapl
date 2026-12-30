@@ -1,0 +1,124 @@
+// haplc entry point (Goose implementation, goal mya8pt5b-5s07vr).
+//
+// DEV SHIMS while the port lands phase by phase:
+//   frontend-check <file> [--json]  lex+parse+resolve only; prints the
+//                                   JSON diagnostic document (or human
+//                                   lines) for those phases. Exit 1 iff
+//                                   any error diagnostic (frontend).
+//   fmt [--check] <file>            canonical formatting (fmt.rs port).
+// The real driver (check/emit-c/build/run/test/query/explain/fix/doc/
+// lsp) replaces these shims in the driver task.
+
+import std;
+import os;
+import dictionary;
+import haplc from "./haplc";   // package root loads all sibling modules
+
+fn arg_at(i: i64) -> u8[>..] {
+    var a: u8[>..] = [];
+    if i < arg_count() { arg(i, a); }
+    return a;
+}
+
+fn load_one(cx: Cx&, path: u8[:]) -> i64 {
+    var text: u8[>..] = [];
+    guard read_file(path, text) else {
+        var err: u8[>..] = [];
+        format(err, "error[HAPL_CLI_IO]: cannot read ", path, "\n");
+        write_stderr(err);
+        exit(1);
+    };
+    return src_add(cx, path, text);
+}
+
+fn cmd_frontend_check(cx: Cx&, path: u8[:], json: bool) -> i64 {
+    let file = load_one(cx, path);
+    lex_and_parse_file(cx, file, 0);
+    let _rlo, _rhi = resolve_program(cx);
+    var has_error = false;
+    var i = 0;
+    while i < cx.diags.len {
+        if cx.diags[i].sev == SEV_ERROR { has_error = true; }
+        i += 1;
+    }
+    if json {
+        var out: u8[>..] = [];
+        render_json_range(cx, out, 0, cx.diags.len);
+        out.push('\n');
+        write_stdout(out);
+    } else {
+        var i2 = 0;
+        while i2 < cx.diags.len {
+            var out: u8[>..] = [];
+            diag_human_into(cx, out, i2);
+            out.push('\n');
+            write_stdout(out);
+            i2 += 1;
+        }
+    }
+    if has_error { return 1; }
+    return 0;
+}
+
+fn cmd_fmt(cx: Cx&, path: u8[:], check: bool) -> i64 {
+    let file = load_one(cx, path);
+    let lo = cx.diags.len;
+    let _id_end = lex_and_parse_file(cx, file, 0);
+    if diag_has_error_from(cx, lo, cx.diags.len) {
+        // Rust fmt surfaces parse diagnostics and fails; approximate by
+        // printing the JSON document to stderr (G5 driver will match
+        // the real driver behavior exactly; shim is for differentials
+        // on clean inputs).
+        var out: u8[>..] = [];
+        render_json_range(cx, out, lo, cx.diags.len);
+        out.push('\n');
+        write_stderr(out);
+        return 1;
+    }
+    let text = format_program(cx, 0, cx.items.len);
+    if check {
+        var orig: u8[>..] = [];
+        guard read_file(path, orig) else { return 1; }
+        if text == orig { return 0; }
+        var err: u8[>..] = [];
+        format(err, "would reformat: ", path, "\n");
+        write_stderr(err);
+        return 1;
+    }
+    write_stdout(text);
+    return 0;
+}
+
+fn main() {
+    var cx = Cx { sym_dict: dictionary<u8[:], i64> {} };
+    let cmd = arg_at(1);
+    if cmd == "version" || cmd == "--version" {
+        print("haplc-goose-dev (frontend shim)");
+        return;
+    }
+    if cmd == "frontend-check" {
+        guard arg_count() > 2 else { write_stderr("usage: haplc frontend-check <file.hapl> [--json]\n"); exit(2); };
+        var json = false;
+        var i = 3;
+        while i < arg_count() {
+            if arg_at(i) == "--json" { json = true; }
+            i += 1;
+        }
+        exit(cmd_frontend_check(cx, arg_at(2), json));
+    }
+    if cmd == "fmt" {
+        var check = false;
+        var path: u8[>..] = [];
+        var i = 2;
+        while i < arg_count() {
+            let a = arg_at(i);
+            if a == "--check" { check = true; }
+            else if path.len == 0 { path.append(a); }
+            i += 1;
+        }
+        guard path.len > 0 else { write_stderr("usage: haplc fmt [--check] <file.hapl>\n"); exit(2); };
+        exit(cmd_fmt(cx, path, check));
+    }
+    write_stderr("usage: haplc frontend-check|fmt|version (goose dev shim)\n");
+    exit(2);
+}
