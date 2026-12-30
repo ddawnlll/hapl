@@ -709,3 +709,177 @@ fn callback_qsort_plain() {
         "1\n2\n3\n"
     );
 }
+
+#[test]
+fn layout_static_asserts_pass_and_fail() {
+    // Positive: repr(C) Point layout assertions hold in checker const-eval.
+    let (ok, out) = driver_check(
+        "pub abstraction Point of struct repr(C) {\n    x: Float64,\n    y: Float64,\n}\nstatic_assert sizeof(Point which { x: 0.0, y: 0.0 }) == 16, \"Point is 16 bytes\"\nstatic_assert alignof(Point which { x: 0.0, y: 0.0 }) == 8, \"Point aligns to 8\"\nstatic_assert offsetof(Point which { x: 0.0, y: 0.0 }, Point which { x: 0.0, y: 0.0 }.y) == 8, \"y at offset 8\"\npub abstraction main of lambda() -> Int32 { 0 }\n",
+    );
+    assert!(ok, "positive layout static_asserts must pass:\n{out}");
+
+    // Negative: wrong size fails in the checker with the static-assert code.
+    let (ok, out) = driver_check(
+        "pub abstraction Point of struct repr(C) {\n    x: Float64,\n    y: Float64,\n}\nstatic_assert sizeof(Point which { x: 0.0, y: 0.0 }) == 24, \"wrong size\"\npub abstraction main of lambda() -> Int32 { 0 }\n",
+    );
+    assert!(!ok, "false static_assert must be rejected");
+    assert!(out.contains("HAPL_STATIC_ASSERT_FAILED"), "out:\n{out}");
+
+    // C side: generated C carries real _Static_assert checks.
+    if !cc_available() {
+        return;
+    }
+    let dir = temp_dir("layoutc");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        "pub abstraction Point of struct repr(C) {\n    x: Float64,\n    y: Float64,\n}\nstatic_assert sizeof(Point which { x: 0.0, y: 0.0 }) == 16, \"Point is 16 bytes\"\npub abstraction main of lambda() -> Int32 { 0 }\n",
+    )
+    .unwrap();
+    let exe = dir.join("prog");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("build")
+        .arg(&src_path)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build");
+    assert!(
+        build.status.success(),
+        "build failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let mut c_text = String::new();
+    let build_dir = dir.join("hapl_build");
+    if let Ok(entries) = std::fs::read_dir(&build_dir) {
+        for e in entries.flatten() {
+            if e.path().extension().map(|x| x == "c").unwrap_or(false) {
+                c_text.push_str(&std::fs::read_to_string(e.path()).unwrap_or_default());
+            }
+        }
+    }
+    assert!(
+        c_text.contains("_Static_assert"),
+        "C lacks _Static_assert:\n{c_text}"
+    );
+    assert!(c_text.contains("sizeof"), "C lacks sizeof:\n{c_text}");
+}
+
+#[test]
+fn layout_intrinsics_runtime_values() {
+    if !cc_available() {
+        return;
+    }
+    let dir = temp_dir("layoutrt");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        "from \"std/io\" use println\npub abstraction Point of struct repr(C) {\n    x: Float64,\n    y: Float64,\n}\npub abstraction main of lambda() -> Int32 {\n    bind p: Point = Point which { x: 1.5, y: 2.5 }\n    println(sizeof(p))\n    println(alignof(p))\n    println(offsetof(p, p.y))\n    println(p.x)\n    0\n}\n",
+    )
+    .unwrap();
+    let exe = dir.join("prog");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("build")
+        .arg(&src_path)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build");
+    assert!(
+        build.status.success(),
+        "build failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&exe).output().expect("run exe");
+    assert!(run.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout).to_string(),
+        "16\n8\n8\n1.5\n"
+    );
+}
+
+#[test]
+fn exported_abi_c_harness() {
+    if !cc_available() {
+        return;
+    }
+    let dir = temp_dir("abi");
+    let src_path = dir.join("lib.hapl");
+    std::fs::write(
+        &src_path,
+        "abstraction helper_fn of lambda(x: Int64) -> Int64 {\n    x + 1\n}\npub abstraction add_magic of lambda(a: Int64, b: Int64) -> Int64 {\n    helper_fn(a) + b\n}\n",
+    )
+    .unwrap();
+    let build_dir = dir.join("hapl_build");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("emit-c")
+        .arg(&src_path)
+        .arg("--out")
+        .arg(&build_dir)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc emit-c");
+    assert!(
+        build.status.success(),
+        "emit-c failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let common_h = build_dir.join("lib_common.h");
+    let module_c = build_dir.join("lib_lib.c");
+    let header_text = std::fs::read_to_string(&common_h).expect("common header");
+    let module_text = std::fs::read_to_string(&module_c).expect("module C");
+
+    // Visibility: pub add_magic is declared without static; private
+    // helper_fn is defined static (internal linkage).
+    let add_line = header_text
+        .lines()
+        .find(|l| l.contains("hapl__add_magic"))
+        .expect("add_magic prototype in header");
+    assert!(
+        !add_line.trim_start().starts_with("static"),
+        "pub add_magic must have extern linkage: {add_line}"
+    );
+    let helper_def = module_text
+        .lines()
+        .find(|l| {
+            l.contains("hapl__helper_fn") && l.contains("(") && l.trim_start().starts_with("static")
+        })
+        .expect("private helper_fn defined static");
+    assert!(helper_def.contains("{"), "helper def line: {helper_def}");
+
+    // C harness calls the exported function through the emitted header.
+    let harness = dir.join("harness.c");
+    std::fs::write(
+        &harness,
+        "#include <stdio.h>\n#include \"lib_common.h\"\nint main(void) {\n    long long r = (long long)hapl__add_magic(40, 1);\n    printf(\"%lld\\n\", r);\n    return r == 42 ? 0 : 1;\n}\n",
+    )
+    .unwrap();
+    let hexe = dir.join("harness");
+    let comp = Command::new("cc")
+        .arg("-std=c17")
+        .arg("-O2")
+        .arg("-Wall")
+        .arg("-Wextra")
+        .arg("-Werror")
+        .arg("-I")
+        .arg(&build_dir)
+        .arg(&harness)
+        .arg(&module_c)
+        .arg(build_dir.join("hapl_runtime.c"))
+        .arg("-o")
+        .arg(&hexe)
+        .arg("-lm")
+        .arg("-pthread")
+        .output()
+        .expect("cc harness");
+    assert!(
+        comp.status.success(),
+        "harness compile failed:\n{}",
+        String::from_utf8_lossy(&comp.stderr)
+    );
+    let run = Command::new(&hexe).output().expect("run harness");
+    assert_eq!(run.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&run.stdout).to_string(), "42\n");
+}
