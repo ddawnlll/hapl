@@ -201,3 +201,39 @@ whose parameter is a function type passes the raw C function pointer
 use an env-first extern convention (as in thread spawn / trap handler)
 for capturing callbacks. `ptr_cast` (unsafe, pointer-to-pointer only)
 bridges representation pointers (e.g. `*mut UInt8` for `qsort`).
+
+## 5.9 Stack reporting, compact references, data stacks
+
+**Stack usage reporting.** `haplc query stack <file>` prints
+per-function frame estimates and the worst-case call-chain depth.
+The estimator counts, per function, parameter sizes plus each
+`bind` statement's value size once (destructuring binds count the
+whole value once), under the §8.2 layout model; lambda bodies count
+into their enclosing function. The call graph uses direct named
+calls only (methods and closure calls are not edges). Worst case is
+the frame-weighted longest call path; recursive cycles report
+`unbounded (recursive cycle: …)`. This is a documented lower-bound
+estimate of named locals — temporaries, spills, and callee-saved
+registers in the actual C frame are not counted, so it is not a
+guarantee of C stack consumption.
+
+**Compact references.** `CompactPtr[T]` (`std/core`) is a 32-bit
+offset from a registered arena base (`set_compact_base`), for
+arena-resident data in 64-bit kernels. `compact_from_ptr(p)` (safe)
+converts a raw pointer to an offset, trapping unless a base is set
+and `base ≤ p ≤ base + 4GiB − 1`; `compact_to_ptr` /
+`compact_to_mut_ptr` (unsafe) reconstruct the pointer.
+`sizeof(CompactPtr[T]) == 4`. There is no validity tracking or
+provenance beyond the base+range check, and no collection: the
+arena's lifetime rules (§5.2) still govern the referent.
+
+**Data stacks.** `std/datastack` is an explicit bump allocator over
+a caller-supplied buffer: `init_data_stack`, `ds_alloc`
+(alignment-checked, zeroed; overflow traps), `ds_mark` /
+`ds_rewind` (rewinding past the current top traps), `ds_reset`,
+`ds_used`. Scoped phases mark on entry and rewind on exit; storage
+is never freed individually. One default data stack per process in
+v1 (embedders needing several must re-init discipline — documented
+limitation). Data stacks compose with §5.2 regions: regions remain
+the safe-language lifetime discipline; the data stack is the
+kernel-controlled substrate beneath it.

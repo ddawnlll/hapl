@@ -125,6 +125,12 @@ pointer (`.fn` field); env-first conventions (thread spawn, trap
 handler) pass `(env, fn)` pairs. `hapl_cpu_id` defaults to 0 and is
 weak-overridable on ELF/Mach-O targets.
 
+Compact references lower to `hapl_compact_from_ptr` /
+`hapl_compact_to_ptr` runtime calls (32-bit offset representation;
+`CompactPtr[T]` is a `uint32_t` opaque wrapper). Data stacks lower
+to `hapl_datastack_*` runtime calls over a caller buffer.
+Stack-usage reporting (§5.9) is compiler-side only and emits no code.
+
 ## 8.5 Implementation-defined behaviour (honest list)
 
 Struct passing/return conventions and `long` width vary by ABI — mitigated by
