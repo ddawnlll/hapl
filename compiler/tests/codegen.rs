@@ -112,11 +112,7 @@ fn compile_run(src: &str, extra_cc: &[&str]) -> (bool, String, String) {
     compile_run_env(src, extra_cc, &[])
 }
 
-fn compile_run_env(
-    src: &str,
-    extra_cc: &[&str],
-    envs: &[(&str, &str)],
-) -> (bool, String, String) {
+fn compile_run_env(src: &str, extra_cc: &[&str], envs: &[(&str, &str)]) -> (bool, String, String) {
     if !cc_available() {
         return (true, String::new(), "cc unavailable, skipped".into());
     }

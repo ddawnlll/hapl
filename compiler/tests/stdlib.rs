@@ -121,7 +121,9 @@ fn compile_run(src: &str, args: &[&str], envs: &[(&str, &str)]) -> (bool, String
     std::fs::write(dir.join("hapl_runtime.c"), RUNTIME_C).unwrap();
     let exe = dir.join("prog");
     let mut comp_cmd = Command::new("cc");
-    if cfg!(windows) { comp_cmd.arg("-lws2_32"); }
+    if cfg!(windows) {
+        comp_cmd.arg("-lws2_32");
+    }
     let comp = comp_cmd
         .arg("-std=c17")
         .arg("-O2")
@@ -514,7 +516,9 @@ fn multi_module_same_helper_names_coexist() {
     std::fs::write(dir.join("hapl_runtime.c"), RUNTIME_C).unwrap();
     let exe = dir.join("prog");
     let mut comp_cmd = Command::new("cc");
-    if cfg!(windows) { comp_cmd.arg("-lws2_32"); }
+    if cfg!(windows) {
+        comp_cmd.arg("-lws2_32");
+    }
     let comp = comp_cmd
         .arg("-std=c17")
         .arg("-O2")
