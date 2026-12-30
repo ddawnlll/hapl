@@ -519,3 +519,193 @@ fn query_unsafe_lists_blocks() {
     assert!(text.contains("unsafe block in f"), "out:\n{text}");
     assert!(text.contains("\"unsafe_blocks\":1"), "out:\n{text}");
 }
+
+#[test]
+fn atomics_single_thread_and_cas() {
+    if !cc_available() {
+        return;
+    }
+    // Negative: atomic op outside unsafe is rejected.
+    let (ok, out) = driver_check(
+        "from \"std/core\" use MemoryOrder\npub abstraction main of lambda() -> Int32 {\n    bind mut cell: Int64 = 0\n    bind p: *mut Int64 = &mut cell\n    atomic_store(p, 1, MemoryOrder.SeqCst)\n    0\n}\n",
+    );
+    assert!(!ok, "atomic store outside unsafe must be rejected");
+    assert!(out.contains("HAPL_TYPE_UNSAFE_REQUIRED"), "out:\n{out}");
+
+    let dir = temp_dir("atomics");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        "from \"std/io\" use println\nfrom \"std/core\" use MemoryOrder\npub abstraction main of lambda() -> Int32 {\n    bind mut cell: Int64 = 10\n    unsafe {\n        bind p: *mut Int64 = &mut cell\n        bind old: Int64 = atomic_add(p, 5, MemoryOrder.SeqCst)\n        println(old)\n        println(atomic_load(p, MemoryOrder.SeqCst))\n        bind mut expected: Int64 = 15\n        bind ok: Bool = atomic_compare_exchange(p, inout expected, 20, MemoryOrder.SeqCst)\n        println(ok)\n        println(atomic_load(p, MemoryOrder.SeqCst))\n        atomic_thread_fence(MemoryOrder.SeqCst)\n        atomic_store(p, 7, MemoryOrder.Release)\n        println(atomic_load(p, MemoryOrder.Acquire))\n    }\n    0\n}\n",
+    )
+    .unwrap();
+    let exe = dir.join("prog");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("build")
+        .arg(&src_path)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build");
+    assert!(
+        build.status.success(),
+        "build failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&exe).output().expect("run exe");
+    assert!(run.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout).to_string(),
+        "10\n15\ntrue\n20\n7\n"
+    );
+    // Generated C must use __atomic builtins with explicit ordering.
+    let mut c_text = String::new();
+    let build_dir = dir.join("hapl_build");
+    if let Ok(entries) = std::fs::read_dir(&build_dir) {
+        for e in entries.flatten() {
+            if e.path().extension().map(|x| x == "c").unwrap_or(false) {
+                c_text.push_str(&std::fs::read_to_string(e.path()).unwrap_or_default());
+            }
+        }
+    }
+    assert!(
+        c_text.contains("__atomic_fetch_add"),
+        "C lacks fetch_add:\n{c_text}"
+    );
+    assert!(
+        c_text.contains("__atomic_compare_exchange_n"),
+        "C lacks CAS:\n{c_text}"
+    );
+    assert!(
+        c_text.contains("__ATOMIC_SEQ_CST"),
+        "C lacks ordering:\n{c_text}"
+    );
+}
+
+#[test]
+fn atomics_concurrent_counter() {
+    if !cc_available() {
+        return;
+    }
+    let dir = temp_dir("atomics2");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        "from \"std/io\" use println\nfrom \"std/core\" use MemoryOrder\nfrom \"std/thread\" use spawn_int, join_int, ThreadHandle\npub abstraction bump of lambda(p: *mut Int64) -> Int64 {\n    bind mut i: Int64 = 0\n    while i < 250 {\n        unsafe {\n            atomic_add(p, 1, MemoryOrder.SeqCst)\n        }\n        i += 1\n    }\n    0\n}\npub abstraction main of lambda() -> Int32 {\n    bind mut cell: Int64 = 0\n    unsafe {\n        bind p: *mut Int64 = &mut cell\n        bind h1: ThreadHandle = spawn_int(lambda() -> Int64 { bump(p) })\n        bind h2: ThreadHandle = spawn_int(lambda() -> Int64 { bump(p) })\n        bind h3: ThreadHandle = spawn_int(lambda() -> Int64 { bump(p) })\n        bind h4: ThreadHandle = spawn_int(lambda() -> Int64 { bump(p) })\n        join_int(h1)\n        join_int(h2)\n        join_int(h3)\n        join_int(h4)\n        println(atomic_load(p, MemoryOrder.SeqCst))\n    }\n    0\n}\n",
+    )
+    .unwrap();
+    let exe = dir.join("prog");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("build")
+        .arg(&src_path)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build");
+    assert!(
+        build.status.success(),
+        "build failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&exe).output().expect("run exe");
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout).to_string(), "1000\n");
+}
+
+#[test]
+fn tls_counter_per_thread() {
+    if !cc_available() {
+        return;
+    }
+    let dir = temp_dir("tls");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        "from \"std/io\" use println\nfrom \"std/thread\" use spawn_int, join_int\nthread_local pub abstraction counter of Int64 = 0\npub abstraction bump5 of lambda() -> Int64 {\n    bind mut i: Int64 = 0\n    while i < 5 {\n        counter = counter + 1\n        i += 1\n    }\n    counter\n}\npub abstraction main of lambda() -> Int32 {\n    bind r: Int64 = join_int(spawn_int(bump5))\n    println(r)\n    println(counter)\n    0\n}\n",
+    )
+    .unwrap();
+    let exe = dir.join("prog");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("build")
+        .arg(&src_path)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build");
+    assert!(
+        build.status.success(),
+        "build failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&exe).output().expect("run exe");
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout).to_string(), "5\n0\n");
+}
+
+#[test]
+fn cpu_id_and_per_cpu_array() {
+    if !cc_available() {
+        return;
+    }
+    let dir = temp_dir("percpu");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        "from \"std/io\" use println\nfrom \"std/thread\" use cpu_id\npub abstraction main of lambda() -> Int32 {\n    bind mut counters: [UInt64; 4] = [0, 0, 0, 0]\n    bind id: UIntSize = cpu_id()\n    counters[id] = 7\n    println(counters[0])\n    println(id)\n    0\n}\n",
+    )
+    .unwrap();
+    let exe = dir.join("prog");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("build")
+        .arg(&src_path)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build");
+    assert!(
+        build.status.success(),
+        "build failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&exe).output().expect("run exe");
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout).to_string(), "7\n0\n");
+}
+
+#[test]
+fn callback_qsort_plain() {
+    if !cc_available() {
+        return;
+    }
+    let dir = temp_dir("qsort");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        "from \"std/io\" use println\npub abstraction c_qsort of extern \"qsort\" lambda(base: *mut UInt8, nmemb: UIntSize, size: UIntSize, compar: (*const Void, *const Void) -> Int32) -> Void\npub abstraction cmp_i64 of lambda(a: *const Void, b: *const Void) -> Int32 {\n    unsafe {\n        bind pa: *const Int64 = ptr_cast(a)\n        bind pb: *const Int64 = ptr_cast(b)\n        bind x: Int64 = read_ptr(pa)\n        bind y: Int64 = read_ptr(pb)\n        if x < y {\n            0 - 1\n        } else if x > y {\n            1\n        } else {\n            0\n        }\n    }\n}\npub abstraction main of lambda() -> Int32 {\n    bind mut xs: [Int64; 3] = [3, 1, 2]\n    unsafe {\n        c_qsort(ptr_cast(&mut xs), 3, 8, cmp_i64)\n    }\n    println(xs[0])\n    println(xs[1])\n    println(xs[2])\n    0\n}\n",
+    )
+    .unwrap();
+    let exe = dir.join("prog");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("build")
+        .arg(&src_path)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build");
+    assert!(
+        build.status.success(),
+        "build failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&exe).output().expect("run exe");
+    assert!(run.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout).to_string(),
+        "1\n2\n3\n"
+    );
+}
