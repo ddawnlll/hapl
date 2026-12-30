@@ -424,7 +424,7 @@ fn emit_source_filtered(
         let mut body = String::new();
         em.stmts(&f.body, 1, &mut body);
         s.push_str(&body);
-        if f.ret != "void" && !matches!(f.body.last(), Some(MirStmt::Return(_))) {
+        if f.ret != "void" {
             s.push_str(&format!("    return {};\n", em.zero_init(&f.ret)));
         }
         s.push_str("}\n\n");

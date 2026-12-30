@@ -19,6 +19,7 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#include <stdio.h>
 #endif
 
 /* Generated static (internal-linkage) functions that a given program
