@@ -168,3 +168,36 @@ dereference, write, or compute addresses unsafely):
   compile step (documented limitation).
 - Audit: `haplc query unsafe <file>` lists every `unsafe` block with
   file:line:col and enclosing declaration.
+
+## 5.8 Atomics, thread-local storage, per-CPU data, callbacks
+
+Atomics operate on raw pointers inside `unsafe` (except the fence):
+
+- `atomic_load(ptr, order) -> T`, `atomic_store(ptr, value, order)`,
+  `atomic_add(ptr, delta, order) -> old T` (integer targets only),
+  `atomic_compare_exchange(ptr, inout expected, desired, order) -> Bool`.
+- `atomic_thread_fence(order)` is safe anywhere (it touches no memory
+  through a pointer).
+- `order` is a `MemoryOrder` (`std/core`: `Relaxed`, `Acquire`,
+  `Release`, `AcqRel`, `SeqCst`); anything else is
+  `HAPL_ATOMIC_BAD_ORDER`. Lowering uses GCC/Clang `__atomic_*`
+  builtins on plain pointers (spec §8.4a); MSVC `cl` has no
+  `__atomic_*` builtins, so atomic programs are gcc/clang-only in v1
+  (documented limitation). Shape/type violations are
+  `HAPL_ATOMIC_BAD_OPERAND` / `HAPL_ATOMIC_BAD_TYPE`.
+
+Thread-local storage: `thread_local pub abstraction x of T = init`
+(value declarations only, else `HAPL_TLS_BAD_DECLARATION`) lowers to
+C11 `_Thread_local`. There are no TLS destructors in v1: non-scalar
+TLS values are not run through drop glue at thread exit, so prefer
+scalar TLS state. Per-CPU data is the explicit pattern: a fixed array
+indexed by `std/thread.cpu_id()` (`hapl_cpu_id`; hosted builds report
+0, freestanding embedders override the weak default where supported).
+
+Callbacks: passing a capture-free function value to an `extern`
+whose parameter is a function type passes the raw C function pointer
+(plain convention, no env); capturing closures there are rejected
+(`HAPL_CALLBACK_CAPTURE_UNSUPPORTED` diagnostic from the backend) —
+use an env-first extern convention (as in thread spawn / trap handler)
+for capturing callbacks. `ptr_cast` (unsafe, pointer-to-pointer only)
+bridges representation pointers (e.g. `*mut UInt8` for `qsort`).

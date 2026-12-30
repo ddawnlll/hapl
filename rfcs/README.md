@@ -16,6 +16,7 @@ Status vocabulary (used in the spec to avoid promising unbuilt behaviour):
 | [0008](0008-freestanding-allocator-trap.md) | Freestanding foundation: allocator interface, trap handler, `--nostdlib` linking | implemented (C ABI + HAPL trap wrapper) |
 | [0009](0009-allocation-free-clauses.md) | Allocation clauses: verified allocation-free functions + static site budgets | implemented |
 | [0010](0010-unsafe-lowlevel.md) | Controlled unsafe surface: raw pointers, volatile MMIO, inline assembly | implemented |
+| [0011](0011-atomics-tls-callbacks.md) | Atomics with memory ordering, thread-local/per-CPU storage, callback conventions | implemented |
 
 Ratified 2026-12-29 against the conformance suites cited in each ADR.
 ADR-0003 Tier 3 (SMT) remains experimental/opt-in; ADR-0004 drop glue is

@@ -101,6 +101,18 @@ arithmetic (element scaling is C's). Inline assembly emits GNU-style
 `__asm__ volatile("..." :: "r"(...) : "memory")` — gcc/clang targets
 only; MSVC `cl` accepts the surrounding C but not GNU asm syntax.
 
+Atomics/TLS/callback lowering (spec §5.8): atomic operations emit
+GCC/Clang `__atomic_load_n` / `__atomic_store_n` /
+`__atomic_fetch_add` / `__atomic_compare_exchange_n` (strong) /
+`__atomic_thread_fence` with `__ATOMIC_*` ordering constants — MSVC
+`cl` does not provide these builtins and atomic programs are
+gcc/clang-only in v1. `thread_local` globals emit C11 `_Thread_local`
+(extern declarations and definitions). Capture-free function values
+passed to plain-convention extern callbacks lower to the raw function
+pointer (`.fn` field); env-first conventions (thread spawn, trap
+handler) pass `(env, fn)` pairs. `hapl_cpu_id` defaults to 0 and is
+weak-overridable on ELF/Mach-O targets.
+
 ## 8.5 Implementation-defined behaviour (honest list)
 
 Struct passing/return conventions and `long` width vary by ABI — mitigated by
