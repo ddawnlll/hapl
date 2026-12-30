@@ -1,0 +1,35 @@
+# kernel-freestanding — data stack + atomics + allocation-free path,
+# pure computation with return-code signalling (no I/O).
+# Build: haplc build --freestanding (arena runtime; an embedder entry
+# shim supplies the process entry when linking for a real target).
+
+from "std/datastack" use init_data_stack, ds_alloc, ds_mark, ds_rewind, ds_used
+from "std/core" use MemoryOrder
+
+pub abstraction counter_add of lambda(p: *mut Int64, delta: Int64) -> Int64
+    allocation_free
+{
+    unsafe {
+        atomic_add(p, delta, MemoryOrder.SeqCst)
+    }
+}
+
+pub abstraction main of lambda() -> Int32 {
+    bind mut buf: [UInt8; 64] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    unsafe {
+        init_data_stack(ptr_cast(&mut buf), 64)
+        bind p: *mut Int64 = ptr_cast(ds_alloc(8, 8))
+        write_ptr(p, 40)
+        bind old: Int64 = counter_add(p, 2)
+        bind v: Int64 = read_ptr(p)
+        bind m: UIntSize = ds_mark()
+        bind q: *mut UInt8 = ds_alloc(8, 8)
+        bind qv: UInt8 = read_ptr(q)
+        ds_rewind(m)
+        if old == 40 && v == 42 && qv == 0 && ds_used() == 8 {
+            0
+        } else {
+            1
+        }
+    }
+}

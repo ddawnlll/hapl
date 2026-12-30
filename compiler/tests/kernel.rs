@@ -1044,3 +1044,29 @@ fn datastack_overflow_traps() {
         String::from_utf8_lossy(&run.stdout)
     );
 }
+
+#[test]
+fn kernel_freestanding_example_builds_and_runs() {
+    if !cc_available() {
+        return;
+    }
+    let dir = temp_dir("kfreestanding");
+    let entry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/kernel-freestanding.hapl");
+    let exe = dir.join("prog");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("build")
+        .arg("--freestanding")
+        .arg(&entry)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build --freestanding");
+    assert!(
+        build.status.success(),
+        "freestanding build failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&exe).output().expect("run exe");
+    assert_eq!(run.status.code(), Some(0));
+}

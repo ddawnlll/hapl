@@ -20,8 +20,38 @@ use crate::ty::{NominalDef, Type};
 use std::collections::HashMap;
 
 const NONALLOC_INTRINSICS: &[&str] = &[
-    "to_i64", "to_u64", "to_i32", "to_u32", "to_f64", "to_f32", "to_u8", "to_i8", "to_u16",
-    "to_i16", "to_usize", "to_isize",
+    "to_i64",
+    "to_u64",
+    "to_i32",
+    "to_u32",
+    "to_f64",
+    "to_f32",
+    "to_u8",
+    "to_i8",
+    "to_u16",
+    "to_i16",
+    "to_usize",
+    "to_isize",
+    // Kernel intrinsics that never allocate by construction (spec 5.7a/5.8/5.9).
+    "addr_of",
+    "addr_of_mut",
+    "read_ptr",
+    "write_ptr",
+    "ptr_cast",
+    "volatile_read",
+    "volatile_write",
+    "atomic_load",
+    "atomic_store",
+    "atomic_add",
+    "atomic_compare_exchange",
+    "atomic_thread_fence",
+    "sizeof",
+    "alignof",
+    "offsetof",
+    "compact_from_ptr",
+    "compact_to_ptr",
+    "compact_to_mut_ptr",
+    "asm",
 ];
 
 struct Ctx<'a> {
