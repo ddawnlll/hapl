@@ -19,6 +19,7 @@ Status vocabulary (used in the spec to avoid promising unbuilt behaviour):
 | [0011](0011-atomics-tls-callbacks.md) | Atomics with memory ordering, thread-local/per-CPU storage, callback conventions | implemented |
 | [0012](0012-layout-and-c-abi.md) | Exact layout intrinsics + static assertions; stable C ABI / linkage by visibility | implemented |
 | [0013](0013-stack-compact-datastacks.md) | Stack-usage reporting, compact references, scoped data stacks | implemented |
+| [0014](0014-resource-budgets.md) | Resource budgets: stack/handle clause enforcement | implemented |
 
 Ratified 2026-12-29 against the conformance suites cited in each ADR.
 ADR-0003 Tier 3 (SMT) remains experimental/opt-in; ADR-0004 drop glue is

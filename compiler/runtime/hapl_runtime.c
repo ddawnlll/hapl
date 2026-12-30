@@ -1049,10 +1049,26 @@ int64_t hapl_thread_self(void) {
 #endif
 }
 
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((weak)) uint64_t hapl_cpu_id(void) { return 0; }
+#if defined(_WIN32) && !defined(HAPL_FREESTANDING)
+uint64_t hapl_cpu_id(void) { return (uint64_t)GetCurrentProcessorNumber(); }
+#elif defined(__GNUC__) || defined(__clang__)
+__attribute__((weak)) uint64_t hapl_cpu_id(void) {
+#ifndef HAPL_FREESTANDING
+    return (uint64_t)(uintptr_t)pthread_self() % 64u;
+#else
+    return 0;
+#endif
+}
 #else
 uint64_t hapl_cpu_id(void) { return 0; }
+#endif
+
+#ifdef HAPL_FREESTANDING
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak)) void _chkstk_darwin(unsigned long size) { (void)size; }
+#else
+void _chkstk_darwin(unsigned long size) { (void)size; }
+#endif
 #endif
 
 /* ---------- compact references + data stack (kernel foundation) ---------- */

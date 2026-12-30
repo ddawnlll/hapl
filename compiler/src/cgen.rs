@@ -439,7 +439,7 @@ fn emit_source_filtered(
     if include_main && prog.has_main {
         s.push_str("int main(int argc, char** argv) {\n");
         s.push_str("    hapl_argc = argc;\n    hapl_argv = argv;\n");
-        s.push_str("#ifdef _WIN32\n    (void)_setmode(_fileno(stdout), _O_BINARY);\n#endif\n");
+        s.push_str("#if defined(_WIN32) && !defined(HAPL_FREESTANDING)\n    (void)_setmode(_fileno(stdout), _O_BINARY);\n#endif\n");
         if !prog.init_stmts.is_empty() {
             s.push_str("    hapl__init_globals();\n");
         }
@@ -456,6 +456,7 @@ fn emit_source_filtered(
             s.push_str(&format!("    return (int){}();\n", prog.main_name));
         }
         s.push_str("}\n");
+        s.push_str("#ifdef HAPL_NOSTDLIB_ENTRY\n#if defined(__APPLE__) && defined(__aarch64__)\nvoid start(void) {\n    (void)main(0, (char**)0);\n    __asm__ volatile(\"mov x16, #1\\n\\tsvc 0\");\n    for (;;) {\n    }\n}\n#elif defined(__ELF__) && defined(__x86_64__)\n__attribute__((naked)) void _start(void) {\n    __asm__ volatile(\"mov (%rsp), %rdi\\n\\tlea 8(%rsp), %rsi\\n\\txor %rbp, %rbp\\n\\tand $-16, %rsp\\n\\tcall main\\n\\tmov %rax, %rdi\\n\\tmov $60, %rax\\n\\tsyscall\\n\\t\");\n}\n#elif defined(__ELF__) && defined(__aarch64__)\n__attribute__((naked)) void _start(void) {\n    __asm__ volatile(\"ldr x0, [sp]\\n\\tadd x1, sp, #8\\n\\tmov x29, #0\\n\\tand sp, sp, #-16\\n\\tbl main\\n\\tmov x8, #93\\n\\tsvc #0\\n\\t\");\n}\n#endif\n#endif\n");
     }
     s
 }

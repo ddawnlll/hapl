@@ -463,7 +463,9 @@ impl<'a> Resolver<'a> {
                         }
                         ContractKind::Invariant
                         | ContractKind::AllocationFree
-                        | ContractKind::AllocBudget => {}
+                        | ContractKind::AllocBudget
+                        | ContractKind::StackBudget
+                        | ContractKind::HandleBudget => {}
                     }
                 }
                 r.resolve_block(body);

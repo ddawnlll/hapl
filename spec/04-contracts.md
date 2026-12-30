@@ -70,6 +70,17 @@ pub abstraction build_state of lambda() -> Int64
   drop discipline of §5.2; allocation-freedom says nothing about
   freeing, only about allocating.
 
+- `stack_budget: N` caps the worst-case static stack depth from the
+  annotated function (frame-weighted longest call path under the §8.2
+  layout model; recursive cycles reaching the function count as
+  unbounded). Exceeding it is `HAPL_STACK_BUDGET_EXCEEDED`.
+- `handle_budget: N` caps static handle-acquiring call sites in the
+  body (`spawn_int`, `listen`/`accept` callees) at N
+  (`HAPL_HANDLE_BUDGET_EXCEEDED` above it).
+- Duplicate clauses of the same kind, or a non-literal/negative
+  budget, are `HAPL_RESOURCE_BAD_CLAUSE`. Stack and handle budgets
+  may coexist with each other and with `allocation_free`/`alloc_budget`.
+
 ## 4.2 The four states (normative)
 
 Every clause × site is classified **proven**, **disproven**, **unknown**, or

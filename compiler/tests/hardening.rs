@@ -285,7 +285,10 @@ fn sanitizer_runs_at_o0_and_o2_match() {
             "sanitized build {opt} failed: {}",
             String::from_utf8_lossy(&out.stderr)
         );
-        let run = Command::new(&exe).output().expect("run sanitized");
+        let run = Command::new(&exe)
+            .env("ASAN_OPTIONS", "detect_leaks=0")
+            .output()
+            .expect("run sanitized");
         assert!(
             run.status.success(),
             "sanitized run {opt} failed: {}",

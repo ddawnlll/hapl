@@ -410,6 +410,12 @@ impl<'a> Parser<'a> {
                 TokenKind::Ident(sym) if self.interner.resolve(*sym) == Some("allocation_free") => {
                     ContractKind::AllocationFree
                 }
+                TokenKind::Ident(sym) if self.interner.resolve(*sym) == Some("stack_budget") => {
+                    ContractKind::StackBudget
+                }
+                TokenKind::Ident(sym) if self.interner.resolve(*sym) == Some("handle_budget") => {
+                    ContractKind::HandleBudget
+                }
                 TokenKind::Ident(sym) if self.interner.resolve(*sym) == Some("alloc_budget") => {
                     ContractKind::AllocBudget
                 }
@@ -421,9 +427,11 @@ impl<'a> Parser<'a> {
             let kw = self.bump();
             let expr = match kind {
                 ContractKind::AllocationFree => self.mk_expr(kw.span, ExprKind::BoolLit(true)),
-                ContractKind::AllocBudget => {
+                ContractKind::AllocBudget
+                | ContractKind::StackBudget
+                | ContractKind::HandleBudget => {
                     if !self.eat(&TokenKind::Colon) {
-                        self.err_expected("':' after 'alloc_budget'");
+                        self.err_expected("':' after budget clause name");
                         break;
                     }
                     match self.parse_expr() {
@@ -562,6 +570,8 @@ impl<'a> Parser<'a> {
                     ContractKind::Ensures,
                     ContractKind::AllocationFree,
                     ContractKind::AllocBudget,
+                    ContractKind::StackBudget,
+                    ContractKind::HandleBudget,
                 ]);
                 let body = self.parse_block()?;
                 Some(DeclRhs::Function {
@@ -578,6 +588,8 @@ impl<'a> Parser<'a> {
                     ContractKind::Ensures,
                     ContractKind::AllocationFree,
                     ContractKind::AllocBudget,
+                    ContractKind::StackBudget,
+                    ContractKind::HandleBudget,
                 ]);
                 let body = self.parse_block()?;
                 Some(DeclRhs::Function {

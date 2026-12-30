@@ -493,6 +493,11 @@ fn build_exe(
             .arg("-Wpedantic");
         if freestanding {
             cmd.arg("-DHAPL_FREESTANDING");
+            cmd.arg("-fno-stack-protector");
+            cmd.arg("-fno-builtin");
+            if !cfg!(target_os = "macos") {
+                cmd.arg("-fno-stack-clash-protection");
+            }
         }
         if sanitize {
             cmd.arg("-fsanitize=address,undefined")
@@ -500,6 +505,12 @@ fn build_exe(
         }
         if nostdlib {
             cmd.arg("-nostdlib");
+            cmd.arg("-DHAPL_NOSTDLIB_ENTRY");
+            cmd.arg("-static");
+            if cfg!(target_os = "macos") {
+                cmd.arg("-e");
+                cmd.arg("_start");
+            }
         }
         cmd.arg("-o").arg(out_exe);
         cmd.args(&source_paths).arg(&runtime_c);
@@ -515,6 +526,16 @@ fn build_exe(
     }
     match cmd.status() {
         Ok(s) if s.success() => {
+            if nostdlib && cfg!(target_os = "macos") {
+                // arm64 Mach-O requires a signature to execute; ad-hoc sign
+                // the static nostdlib binary so dyld/kernel accepts it.
+                let _ = Command::new("codesign")
+                    .arg("--force")
+                    .arg("--sign")
+                    .arg("-")
+                    .arg(out_exe)
+                    .status();
+            }
             update_lockfile(entry, sources);
             Ok(out_exe.to_path_buf())
         }
@@ -1242,6 +1263,9 @@ fn explain_code(code: &str) -> Option<&'static str> {
         "HAPL_ATOMIC_BAD_OPERAND" => "Atomic operand shape is wrong (e.g. not a *mut pointer, or expected value not passed inout).",
         "HAPL_TLS_BAD_DECLARATION" => "thread_local is only supported on value declarations in v1.",
         "HAPL_CALLBACK_CAPTURE_UNSUPPORTED" => "Capturing closures cannot be passed to plain C callbacks; use an env-first extern convention or a capture-free function.",
+        "HAPL_STACK_BUDGET_EXCEEDED" => "Worst-case static stack depth from this function exceeds its stack_budget clause (recursive cycles are unbounded).",
+        "HAPL_HANDLE_BUDGET_EXCEEDED" => "Static handle-acquiring call-site count exceeds the function's handle_budget clause.",
+        "HAPL_RESOURCE_BAD_CLAUSE" => "stack_budget/handle_budget clause is duplicated or is not a non-negative integer literal.",
         "HAPL_STATIC_ASSERT_FAILED" => "The static_assert condition evaluated to false under the documented layout model.",
         "HAPL_LAYOUT_UNKNOWN_TYPE" => "sizeof/alignof/offsetof requires a concrete type without type parameters (offsetof also requires a struct field).",
         "HAPL_MEMORY_ASSIGN_IMMUTABLE" => "Assignment requires a `mut` binding or an `inout` parameter projection. Bindings are immutable by default.",

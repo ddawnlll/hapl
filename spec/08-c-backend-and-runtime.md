@@ -99,10 +99,7 @@ Driver linking: `--freestanding` compiles the runtime with
 runtime object must reference only compiler-emitted
 memcpy/memmove/memset/strlen-class symbols — this is test-enforced).
 `--nostdlib` additionally links without the default C runtime
-(gcc/clang `-nostdlib`, MSVC `/NODEFAULTLIB`), for kernel-style linking
-where the embedder supplies the entry point and linking is driven from
-the emitted C (`--emit-c`) or a custom link step; it skips `-lm` and
-`-pthread` on the gcc path.
+(gcc/clang `-nostdlib`, MSVC `/NODEFAULTLIB`), for kernel-style linking; on Mach-O arm64 the generated code provides a `start` entry shim (calls `main`, then the exit syscall) under `HAPL_NOSTDLIB_ENTRY`, while ELF x86_64/aarch64 targets use a generated `_start` shim (other ELF archs require an embedder-supplied `_start`). Linking is driven from the emitted C (`--emit-c`) or a custom link step; it skips `-lm` and `-pthread` on the gcc path and disables stack-protector/clash-protection/builtin synthesis in freestanding mode.
 
 Pointer/volatile/asm lowering (inside `unsafe` only, spec §5.7a):
 `&place`/`&mut place` emit `&(place)`; plain deref loads emit `(*p)`;

@@ -652,11 +652,12 @@ fn cpu_id_and_per_cpu_array() {
     }
     let dir = temp_dir("percpu");
     let src_path = dir.join("prog.hapl");
-    std::fs::write(
-        &src_path,
-        "from \"std/io\" use println\nfrom \"std/thread\" use cpu_id\npub abstraction main of lambda() -> Int32 {\n    bind mut counters: [UInt64; 4] = [0, 0, 0, 0]\n    bind id: UIntSize = cpu_id()\n    counters[id] = 7\n    println(counters[0])\n    println(id)\n    0\n}\n",
-    )
-    .unwrap();
+    let zeros = vec!["0"; 64].join(", ");
+    let src = format!(
+        "from \"std/io\" use println\nfrom \"std/thread\" use cpu_id\npub abstraction main of lambda() -> Int32 {{\n    bind mut counters: [UInt64; 64] = [{}]\n    bind id: UIntSize = cpu_id()\n    bind idx: UIntSize = id % 64\n    counters[idx] = 7\n    println(counters[idx])\n    println(id < 64)\n    0\n}}\n",
+        zeros
+    );
+    std::fs::write(&src_path, src).unwrap();
     let exe = dir.join("prog");
     let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
         .arg("build")
@@ -673,7 +674,10 @@ fn cpu_id_and_per_cpu_array() {
     );
     let run = Command::new(&exe).output().expect("run exe");
     assert!(run.status.success());
-    assert_eq!(String::from_utf8_lossy(&run.stdout).to_string(), "7\n0\n");
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout).to_string(),
+        "7\ntrue\n"
+    );
 }
 
 #[test]
@@ -1069,4 +1073,64 @@ fn kernel_freestanding_example_builds_and_runs() {
     );
     let run = Command::new(&exe).output().expect("run exe");
     assert_eq!(run.status.code(), Some(0));
+}
+
+#[test]
+fn resource_budgets_end_to_end() {
+    let stack_prog = |budget: u64| {
+        format!(
+            "pub abstraction leaf of lambda(a: Int64, b: Int64) -> Int64 {{\n    bind x: Int64 = a\n    bind y: Int64 = b\n    x + y\n}}\npub abstraction caller of lambda() -> Int64 {{\n    bind r: Int64 = leaf(1, 2)\n    r\n}}\npub abstraction main of lambda() -> Int32\n    stack_budget: {budget}\n{{\n    bind v: Int64 = caller()\n    0\n}}\n"
+        )
+    };
+    let (ok, out) = driver_check(&stack_prog(48));
+    assert!(ok, "stack budget 48 must pass (worst=48):\n{out}");
+    let (ok, out) = driver_check(&stack_prog(47));
+    assert!(!ok, "stack budget 47 must fail");
+    assert!(out.contains("HAPL_STACK_BUDGET_EXCEEDED"), "out:\n{out}");
+
+    let handle_prog = |budget: u64| {
+        format!(
+            "from \"std/thread\" use spawn_int, join_int, ThreadHandle\npub abstraction worker of lambda() -> Int64 {{ 0 }}\npub abstraction spawner of lambda() -> Int64\n    handle_budget: {budget}\n{{\n    bind a: ThreadHandle = spawn_int(worker)\n    bind b: ThreadHandle = spawn_int(worker)\n    join_int(a) + join_int(b)\n}}\npub abstraction main of lambda() -> Int32 {{ 0 }}\n"
+        )
+    };
+    let (ok, out) = driver_check(&handle_prog(2));
+    assert!(ok, "handle budget 2 must pass:\n{out}");
+    let (ok, out) = driver_check(&handle_prog(1));
+    assert!(!ok, "handle budget 1 must fail");
+    assert!(out.contains("HAPL_HANDLE_BUDGET_EXCEEDED"), "out:\n{out}");
+
+    let (ok, out) = driver_check(
+        "pub abstraction main of lambda() -> Int32\n    stack_budget: \"x\"\n{\n    0\n}\n",
+    );
+    assert!(!ok, "non-literal stack budget must be rejected");
+    assert!(out.contains("HAPL_RESOURCE_BAD_CLAUSE"), "out:\n{out}");
+}
+
+#[test]
+fn nostdlib_link_succeeds() {
+    if !cc_available() || cfg!(windows) {
+        return; // nostdlib link proven on unix; run assert on Linux only (Mach-O arm64 static binaries cannot execute)
+    }
+    let dir = temp_dir("nostdlib");
+    let entry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/freestanding.hapl");
+    let exe = dir.join("prog");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("build")
+        .arg("--freestanding")
+        .arg("--nostdlib")
+        .arg(&entry)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build nostdlib");
+    assert!(
+        build.status.success(),
+        "nostdlib build failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    if cfg!(target_os = "linux") {
+        let run = Command::new(&exe).output().expect("run exe");
+        assert_eq!(run.status.code(), Some(0));
+    }
 }

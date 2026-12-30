@@ -81,6 +81,8 @@ pub enum ContractKind {
     Invariant,
     AllocationFree,
     AllocBudget,
+    StackBudget,
+    HandleBudget,
 }
 
 impl ContractKind {
@@ -91,6 +93,8 @@ impl ContractKind {
             ContractKind::Invariant => "invariant",
             ContractKind::AllocationFree => "allocation_free",
             ContractKind::AllocBudget => "alloc_budget",
+            ContractKind::StackBudget => "stack_budget",
+            ContractKind::HandleBudget => "handle_budget",
         }
     }
 }

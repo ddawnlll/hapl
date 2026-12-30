@@ -428,9 +428,24 @@ pub abstraction main of lambda() -> Int32 {
     assert_eq!(out, "42\n100\n");
 }
 
+fn sanitize_available() -> bool {
+    // Some Windows mingw toolchains lack libasan/libubsan (link fails);
+    // probe with a tiny compile+link instead of failing the suite.
+    let dir = temp_dir("sanprobe");
+    let src = dir.join("probe.c");
+    std::fs::write(&src, "int main(void) { return 0; }\n").unwrap();
+    let out = Command::new("cc")
+        .arg("-fsanitize=address,undefined")
+        .arg(&src)
+        .arg("-o")
+        .arg(dir.join("probe"))
+        .output();
+    matches!(out, Ok(o) if o.status.success())
+}
+
 #[test]
 fn sanitizers_clean() {
-    if !cc_available() {
+    if !cc_available() || !sanitize_available() {
         return;
     }
     let (ok, out, err) = compile_run(
@@ -536,7 +551,7 @@ pub abstraction main of lambda() -> Int32 {
 
 #[test]
 fn drop_glue_frees_fresh_locals_under_sanitizers() {
-    if !cc_available() {
+    if !cc_available() || !sanitize_available() {
         return;
     }
     let src = r#"

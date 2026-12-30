@@ -190,8 +190,7 @@ Thread-local storage: `thread_local pub abstraction x of T = init`
 C11 `_Thread_local`. There are no TLS destructors in v1: non-scalar
 TLS values are not run through drop glue at thread exit, so prefer
 scalar TLS state. Per-CPU data is the explicit pattern: a fixed array
-indexed by `std/thread.cpu_id()` (`hapl_cpu_id`; hosted builds report
-0, freestanding embedders override the weak default where supported).
+indexed by `std/thread.cpu_id()` (`hapl_cpu_id`; Windows reports the actual processor number, POSIX hosted builds report a per-thread index (pthread hash % 64), freestanding embedders override the weak default where supported).
 
 Callbacks: passing a capture-free function value to an `extern`
 whose parameter is a function type passes the raw C function pointer
@@ -214,7 +213,7 @@ the frame-weighted longest call path; recursive cycles report
 `unbounded (recursive cycle: …)`. This is a documented lower-bound
 estimate of named locals — temporaries, spills, and callee-saved
 registers in the actual C frame are not counted, so it is not a
-guarantee of C stack consumption.
+guarantee of C stack consumption. The `stack_budget: N` clause enforces this estimate at compile time (worst-case from the annotated function; cyclic reachability is unbounded), and `handle_budget: N` caps static handle-acquiring call sites — see §4.1a.
 
 **Compact references.** `CompactPtr[T]` (`std/core`) is a 32-bit
 offset from a registered arena base (`set_compact_base`), for

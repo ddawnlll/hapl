@@ -15,7 +15,7 @@ pub abstraction counter_add of lambda(p: *mut Int64, delta: Int64) -> Int64
 }
 
 pub abstraction main of lambda() -> Int32 {
-    bind mut buf: [UInt8; 64] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    bind mut buf: [UInt64; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
     unsafe {
         init_data_stack(ptr_cast(&mut buf), 64)
         bind p: *mut Int64 = ptr_cast(ds_alloc(8, 8))

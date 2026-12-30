@@ -94,6 +94,24 @@ pub fn run_pipeline_full(path: &str, sources: &mut SourceMap) -> PipelineFull {
         r.sites = sites;
         return r;
     }
+    let resource_diags = crate::stackuse::verify_resource_budgets(
+        &program,
+        &interner,
+        &checked.expr_types,
+        &checked.defs,
+        &checked.values,
+    );
+    let resource_clean = !resource_diags.iter().any(Diagnostic::has_error);
+    diags.extend(resource_diags);
+    if !resource_clean {
+        let mut r = empty;
+        r.diags = diags;
+        r.program = Some(program);
+        r.interner = Some(interner);
+        r.type_names = type_names;
+        r.sites = sites;
+        return r;
+    }
     let hlir = crate::hlir::lower_to_hlir(&program, checked.expr_types.clone());
     let memory = crate::memory::analyze_memory(&hlir, &interner, &checked.defs);
     let memory_clean = !memory.diagnostics.iter().any(Diagnostic::has_error);
