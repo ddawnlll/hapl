@@ -51,7 +51,7 @@ HAPL `static_assert` in its module file), so the C compiler checks
 the assert against the actual target ABI. Linkage: `pub` non-generic
 functions and externs are emitted with external linkage and declared
 in the common header (stable `hapl__<name>` symbols — the v1 C ABI);
-plain non-pub functions, generic instantiations, and call-site adapters are `static`; methods, lambdas, operator implementations, comparison helpers, and env adapters use external linkage for cross-module linking but are not stable ABI.
+plain non-pub functions, generic instantiations, and call-site adapters are `static` (prototypes only in their defining module's header); methods, lambdas, operator implementations, comparison helpers, and env adapters use external linkage for cross-module linking but are not stable ABI.
 
 ## 8.3 Arithmetic & safety lowering
 

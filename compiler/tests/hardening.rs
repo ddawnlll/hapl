@@ -226,6 +226,9 @@ fn differential_cc_clang_o0_o2_same_output() {
         ("clang", "-O2"),
         ("gcc", "-O2"),
     ] {
+        if cfg!(windows) && cc == "clang" {
+            continue; // Windows clang targets vary (MSVC ABI); cc/gcc cover GCC
+        }
         if !compiler_available(cc) {
             continue;
         }
@@ -257,9 +260,24 @@ fn differential_cc_clang_o0_o2_same_output() {
     assert_eq!(outputs[0], "42\n5050\n");
 }
 
+fn sanitize_available() -> bool {
+    // Some Windows mingw toolchains lack libasan/libubsan; probe instead
+    // of failing the suite at link time.
+    let dir = temp_dir("sanprobe");
+    let src = dir.join("probe.c");
+    std::fs::write(&src, "int main(void) { return 0; }\n").unwrap();
+    let out = Command::new("cc")
+        .arg("-fsanitize=address,undefined")
+        .arg(&src)
+        .arg("-o")
+        .arg(dir.join("probe"))
+        .output();
+    matches!(out, Ok(o) if o.status.success())
+}
+
 #[test]
 fn sanitizer_runs_at_o0_and_o2_match() {
-    if !cc_available() {
+    if !cc_available() || !sanitize_available() {
         return;
     }
     let bin = env!("CARGO_BIN_EXE_haplc");

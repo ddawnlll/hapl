@@ -103,7 +103,7 @@ instantiations, and call-site adapters are `static` (internal
 linkage). Methods, lambdas, operator implementations, comparison
 helpers, and env adapters are emitted with external linkage for
 cross-module linking but are compiler machinery, not stable ABI
-(their symbols may change); calling them from C is unsupported.
+(their symbols may change); calling them from C is unsupported. Private static prototypes appear only in the defining module's header.
 Symbol names for pub functions are stable across recompilation of
 unchanged declarations in v1; signatures are the C-mapped types of
 §6.4/§8.2 (`String` remains a fat struct, never `char*`).
