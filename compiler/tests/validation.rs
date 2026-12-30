@@ -139,6 +139,11 @@ fn build_example(name: &str) -> (PathBuf, PathBuf) {
         .arg(dir.join("prog.c"))
         .arg(dir.join("hapl_runtime.c"))
         .arg("-lm")
+        .args(if cfg!(windows) {
+            &["-lws2_32"][..]
+        } else {
+            &[][..]
+        })
         .output()
         .expect("cc");
     assert!(
@@ -317,6 +322,11 @@ fn freestanding_example_compiles_freestanding() {
         .arg(dir.join("prog.c"))
         .arg(dir.join("hapl_runtime.c"))
         .arg("-lm")
+        .args(if cfg!(windows) {
+            &["-lws2_32"][..]
+        } else {
+            &[][..]
+        })
         .output()
         .expect("cc hosted");
     assert!(comp.status.success());

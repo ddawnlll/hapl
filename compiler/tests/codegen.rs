@@ -121,9 +121,6 @@ fn compile_run_env(src: &str, extra_cc: &[&str], envs: &[(&str, &str)]) -> (bool
     emit_to(&dir, &mir, "prog");
     let exe = dir.join("prog");
     let mut cmd = Command::new("cc");
-    if cfg!(windows) {
-        cmd.arg("-lws2_32");
-    }
     cmd.arg("-std=c17")
         .arg("-O2")
         .arg("-Wall")
@@ -137,6 +134,9 @@ fn compile_run_env(src: &str, extra_cc: &[&str], envs: &[(&str, &str)]) -> (bool
         .arg(&exe)
         .arg(dir.join("prog.c"))
         .arg(dir.join("hapl_runtime.c"));
+    if cfg!(windows) {
+        cmd.arg("-lws2_32");
+    }
     let comp = cmd.output().expect("run cc");
     assert!(
         comp.status.success(),

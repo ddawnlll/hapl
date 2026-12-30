@@ -16,6 +16,10 @@
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 /* Generated static (internal-linkage) functions that a given program
  * may not reference: silence unused-function diagnostics. MSVC removes

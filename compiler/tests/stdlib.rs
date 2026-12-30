@@ -135,6 +135,11 @@ fn compile_run(src: &str, args: &[&str], envs: &[(&str, &str)]) -> (bool, String
         .arg(&exe)
         .arg(dir.join("prog.c"))
         .arg(dir.join("hapl_runtime.c"))
+        .args(if cfg!(windows) {
+            &["-lws2_32"][..]
+        } else {
+            &[][..]
+        })
         .output()
         .expect("cc");
     assert!(
@@ -530,6 +535,11 @@ fn multi_module_same_helper_names_coexist() {
         .arg(&exe)
         .arg(dir.join("prog.c"))
         .arg(dir.join("hapl_runtime.c"))
+        .args(if cfg!(windows) {
+            &["-lws2_32"][..]
+        } else {
+            &[][..]
+        })
         .output()
         .expect("cc");
     assert!(

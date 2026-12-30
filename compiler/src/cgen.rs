@@ -424,6 +424,9 @@ fn emit_source_filtered(
         let mut body = String::new();
         em.stmts(&f.body, 1, &mut body);
         s.push_str(&body);
+        if f.ret != "void" && !matches!(f.body.last(), Some(MirStmt::Return(_))) {
+            s.push_str(&format!("    return {};\n", em.zero_init(&f.ret)));
+        }
         s.push_str("}\n\n");
     }
     if include_main && !prog.init_stmts.is_empty() {
@@ -436,6 +439,7 @@ fn emit_source_filtered(
     if include_main && prog.has_main {
         s.push_str("int main(int argc, char** argv) {\n");
         s.push_str("    hapl_argc = argc;\n    hapl_argv = argv;\n");
+        s.push_str("#ifdef _WIN32\n    (void)_setmode(_fileno(stdout), _O_BINARY);\n#endif\n");
         if !prog.init_stmts.is_empty() {
             s.push_str("    hapl__init_globals();\n");
         }
