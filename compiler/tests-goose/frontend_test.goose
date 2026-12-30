@@ -9,6 +9,8 @@ import haplc.lexer;
 import haplc.diag;
 import haplc.parser;
 import haplc.resolve;
+import haplc.check;
+import haplc.ty;
 import os;
 
 var failures: i64 = 0;
@@ -382,6 +384,144 @@ fn test_interp_resolve(cx: Cx&) {
     expect(rhi == rlo, "interp resolve clean");
 }
 
+fn semantic_prelude() -> u8[>..] {
+    var s: u8[>..] = [];
+    s.append("pub abstraction UserId of UInt64 opaque\n");
+    s.append("pub abstraction OrderId of UInt64 opaque\n");
+    s.append("pub abstraction Seconds of Int64 opaque\n");
+    s.append("    operators {\n");
+    s.append("        + : (Seconds, Seconds) -> Seconds,\n");
+    s.append("        - : (Seconds, Seconds) -> Seconds,\n");
+    s.append("        * : (Seconds, Int64) -> Seconds,\n");
+    s.append("    }\n");
+    s.append("pub abstraction Milliseconds of Int64 opaque\n");
+    s.append("pub abstraction Celsius of Float64 opaque\n");
+    s.append("    operators {\n");
+    s.append("        + : (Celsius, Celsius) -> Celsius,\n");
+    s.append("    }\n");
+    s.append("pub abstraction Fahrenheit of Float64 opaque\n");
+    s.append("    operators {\n");
+    s.append("        + : (Fahrenheit, Fahrenheit) -> Fahrenheit,\n");
+    s.append("    }\n");
+    return s;
+}
+
+fn has_error_in(cx: Cx&, lo: i64, hi: i64) -> bool {
+    var i = lo;
+    while i < hi {
+        if cx.diags[i].sev == SEV_ERROR { return true; }
+        i += 1;
+    }
+    return false;
+}
+
+// Mirrors Rust Stages::run (frontend -> types gating). Returns types range.
+fn types_run(cx: Cx&, src: u8[:]) -> i64, i64 {
+    let f = src_add(cx, "t.hapl", src);
+    lex_and_parse_file(cx, f, 0);
+    let _rlo, _rhi = resolve_program(cx);
+    if has_error_in(cx, 0, cx.diags.len) {
+        return cx.diags.len, cx.diags.len;
+    }
+    var chk = Chk {};
+    special_symbols(cx, chk);
+    typecheck_program(cx, chk);
+    return _rhi, cx.diags.len;
+}
+
+fn expect_types_code(cx: Cx&, lo: i64, hi: i64, code: u8[:], name: u8[:]) {
+    expect(count_code(cx, lo, hi, code) >= 1, name);
+}
+
+fn test_corpus_types_clean(cx: Cx&) {
+    let names = ["a1-semantic-domain.hapl", "a2-contracts-generics.hapl", "a3-resource-memory.hapl", "a4-cli-app.hapl"];
+    var i = 0;
+    while i < 4 {
+        var text: u8[>..] = [];
+        var path: u8[>..] = [];
+        path.append("../../spec/corpus/");
+        path.append(names[i]);
+        guard read_file(path, text) else { expect(false, "corpus readable (types)"); return; };
+        var cx2 = Cx { sym_dict: dictionary<u8[:], i64> {} };
+        let _tlo, thi = types_run(cx2, text);
+        expect(!has_error_in(cx2, 0, thi), names[i]);
+        i += 1;
+    }
+}
+
+fn with_prelude(cx: Cx&, suffix: u8[:]) -> i64, i64 {
+    var src: u8[>..] = [];
+    src.append(semantic_prelude());
+    src.append("\n");
+    src.append(suffix);
+    return types_run(cx, src);
+}
+
+fn test_user_id_order(cx: Cx&) {
+    let lo, hi = with_prelude(cx, "pub abstraction f of lambda(a: UserId) -> OrderId { a }\n");
+    expect_types_code(cx, lo, hi, "HAPL_TYPE_MISMATCH", "user_id mismatch");
+}
+
+fn test_celsius_fahrenheit(cx: Cx&) {
+    let lo, hi = with_prelude(cx, "pub abstraction f of lambda(a: Celsius, b: Fahrenheit) -> Celsius { a + b }\n");
+    expect_types_code(cx, lo, hi, "HAPL_TYPE_MISMATCH", "celsius+fahrenheit mismatch");
+}
+
+fn test_seconds_times_seconds(cx: Cx&) {
+    let lo, hi = with_prelude(cx, "pub abstraction f of lambda(a: Seconds, b: Seconds) -> Seconds { a * b }\n");
+    expect_types_code(cx, lo, hi, "HAPL_TYPE_MISMATCH", "seconds*seconds mismatch");
+}
+
+fn test_bare_literal_opaque(cx: Cx&) {
+    let lo, hi = with_prelude(cx, "pub abstraction f of lambda() -> Seconds { 42 }\n");
+    expect_types_code(cx, lo, hi, "HAPL_TYPE_MISMATCH", "bare literal mismatch");
+}
+
+fn test_make_without_invariant(cx: Cx&) {
+    let lo, hi = with_prelude(cx, "pub abstraction f of lambda(x: Int64) -> Seconds { Seconds.make(x) }\n");
+    expect(!has_error_in(cx, lo, hi), "make without invariant clean");
+}
+
+fn test_make_with_invariant(cx: Cx&) {
+    let lo, hi = types_run(cx, "pub abstraction Temperature of Float64 opaque\n    ensures self >= -273.15\npub abstraction f of lambda(x: Float64) -> Temperature { Temperature.make(x) }\n");
+    expect_types_code(cx, lo, hi, "HAPL_TYPE_MISMATCH", "make with invariant returns Result mismatch");
+}
+
+fn test_nonexhaustive(cx: Cx&) {
+    let lo, hi = types_run(cx, "pub abstraction f of lambda(r: Result[Int64, String]) -> Int64 {\n    match r {\n        Ok(v) => v,\n    }\n}\n");
+    expect_types_code(cx, lo, hi, "HAPL_TYPE_NONEXHAUSTIVE_MATCH", "nonexhaustive match");
+}
+
+fn test_missing_field(cx: Cx&) {
+    let lo, hi = types_run(cx, "pub abstraction P of struct { x: Int64, y: Int64, }\npub abstraction f of lambda() -> P { P which { x: 1 } }\n");
+    expect_types_code(cx, lo, hi, "HAPL_TYPE_MISSING_FIELD", "missing field");
+}
+
+fn test_unknown_field_update(cx: Cx&) {
+    let lo, hi = types_run(cx, "pub abstraction P of struct { x: Int64, }\npub abstraction f of lambda(p: P) -> P { p with { z: 1 } }\n");
+    expect_types_code(cx, lo, hi, "HAPL_TYPE_UNKNOWN_FIELD", "unknown field update");
+}
+
+fn test_raw_private(cx: Cx&) {
+    let lo, hi = types_run(cx, "from \"elsewhere\" use External\npub abstraction f of lambda(x: External) -> Int64 { x.raw }\n");
+    expect_types_code(cx, lo, hi, "HAPL_TYPE_RAW_PRIVATE", "raw private");
+}
+
+fn test_mixed_numeric(cx: Cx&) {
+    let lo, hi = types_run(cx, "pub abstraction f of lambda(a: Int64, b: Float64) -> Float64 { a + b }\n");
+    expect_types_code(cx, lo, hi, "HAPL_TYPE_MISMATCH", "mixed numeric mismatch");
+}
+
+fn test_generic_identity(cx: Cx&) {
+    let lo, hi = with_prelude(cx, "pub abstraction identity[T] of lambda(x: T) -> T { x }\npub abstraction f of lambda(u: UserId) -> UserId { identity(u) }\n");
+    expect(!has_error_in(cx, lo, hi), "generic identity clean");
+}
+
+fn test_conformance_missing(cx: Cx&) {
+    let lo, hi = types_run(cx, "pub abstraction Comparable[T] of interface {\n    compare: lambda(lhs: T, rhs: T) -> Ordering,\n}\npub abstraction NotOrdered of struct { value: Int64, }\npub abstraction min_of[T: Comparable[T]] of lambda(xs: [T]) -> Result[T, EmptyError]\n    requires xs.length > 0\n{\n    Ok(xs[0])\n}\npub abstraction f of lambda() -> Result[NotOrdered, EmptyError] {\n    min_of([NotOrdered which { value: 1 }])\n}\n");
+    expect_types_code(cx, lo, hi, "HAPL_TYPE_CONFORMANCE_MISSING", "conformance missing");
+}
+
 fn run_one(name: u8[:], which: i64) {
     var cx = Cx { sym_dict: dictionary<u8[:], i64> {} };
     cx_reset_arenas();
@@ -408,6 +548,20 @@ fn run_one(name: u8[:], which: i64) {
     if which == 20 { test_undefined_name(cx); }
     if which == 21 { test_duplicate_definition(cx); }
     if which == 22 { test_interp_resolve(cx); }
+    if which == 23 { test_corpus_types_clean(cx); }
+    if which == 24 { test_user_id_order(cx); }
+    if which == 25 { test_celsius_fahrenheit(cx); }
+    if which == 26 { test_seconds_times_seconds(cx); }
+    if which == 27 { test_bare_literal_opaque(cx); }
+    if which == 28 { test_make_without_invariant(cx); }
+    if which == 29 { test_make_with_invariant(cx); }
+    if which == 30 { test_nonexhaustive(cx); }
+    if which == 31 { test_missing_field(cx); }
+    if which == 32 { test_unknown_field_update(cx); }
+    if which == 33 { test_raw_private(cx); }
+    if which == 34 { test_mixed_numeric(cx); }
+    if which == 35 { test_generic_identity(cx); }
+    if which == 36 { test_conformance_missing(cx); }
     print("ran ", name);
 }
 
@@ -435,6 +589,20 @@ fn main() {
     run_one("undefined_name", 20);
     run_one("duplicate_definition", 21);
     run_one("interp_resolve", 22);
+    run_one("corpus_types_clean", 23);
+    run_one("user_id_order", 24);
+    run_one("celsius_fahrenheit", 25);
+    run_one("seconds_times_seconds", 26);
+    run_one("bare_literal_opaque", 27);
+    run_one("make_without_invariant", 28);
+    run_one("make_with_invariant", 29);
+    run_one("nonexhaustive", 30);
+    run_one("missing_field", 31);
+    run_one("unknown_field_update", 32);
+    run_one("raw_private", 33);
+    run_one("mixed_numeric", 34);
+    run_one("generic_identity", 35);
+    run_one("conformance_missing", 36);
     print("frontend_test: ", total - failures, "/", total, " checks passed");
     if failures > 0 { exit(1); }
 }

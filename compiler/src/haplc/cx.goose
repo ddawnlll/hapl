@@ -538,6 +538,105 @@ struct Item {
     c:     i64 = 0,
 }
 
+// ---- checker types (ty.rs Type) ----
+// CTy.kid0/kidn: linked list over cx.kids for Fn params / Tuple elems /
+// Nominal args. a/b payloads by kind (see ty.goose).
+struct CTy {
+    kind: i64 = 0,
+    a:    i64 = -1,
+    b:    i64 = 0,
+    kid0: i64 = -1,
+    kidn: i64 = 0,
+}
+
+struct NomField {
+    name: i64 = -1,
+    ty:   i64 = -1,
+}
+
+struct NomVariant {
+    name:    i64 = -1,
+    payload: i64 = 0,    // 0 unit, 1 tuple (a=kids head, b=count), 2 struct (a..b over nomfields)
+    a:       i64 = -1,
+    b:       i64 = 0,
+}
+
+struct NomMethod {
+    name: i64 = -1,
+    ty:   i64 = -1,
+}
+
+struct OpSig {
+    op_off:     i64  = 0,
+    op_len:     i64  = 0,
+    par0:       i64  = -1,
+    parn:       i64  = 0,
+    ret:        i64  = -1,
+    has_custom: bool = false,
+    file:       i64  = 0,
+    start:      i64  = 0,
+    end:        i64  = 0,
+}
+
+struct RtOp {
+    owner:  i64 = -1,
+    op_off: i64 = 0,
+    op_len: i64 = 0,
+    par0:   i64 = -1,
+    parn:   i64 = 0,
+    ret:    i64 = -1,
+}
+
+struct ConfEnt {
+    def_id: i64 = -1,
+    arg0:   i64 = -1,
+    argn:   i64 = 0,
+}
+
+// NominalKind: 0 opaque (a=repr ty, b..c opsigs range, d=has_contracts),
+// 1 struct (a..b nomfields), 2 enum / 4 builtin-enum (a..b nomvariants),
+// 3 interface (a..b nommethods), 5 imported. par0/parn: kids-head/count of
+// param Symbols. conf0/confn: range over confs.
+struct NomDef {
+    name:         i64  = -1,
+    par0:         i64  = -1,
+    parn:         i64  = 0,
+    kind:         i64  = 5,
+    file:         i64  = 0,
+    start:        i64  = 0,
+    end:          i64  = 0,
+    defined_here: bool = false,
+    module_file:  i64  = -1,
+    conf0:        i64  = 0,
+    confn:        i64  = 0,
+    a:            i64  = -1,
+    b:            i64  = 0,
+    c:            i64  = 0,
+    d:            i64  = 0,
+}
+
+struct BoundEnt {
+    param: i64 = -1,
+    iface: i64 = -1,
+    arg0:  i64 = -1,
+    argn:  i64 = 0,
+}
+
+struct ValueSig {
+    ty:  i64 = -1,
+    gp0: i64 = 0,
+    gpn: i64 = 0,
+}
+
+struct MImpl {
+    def_id: i64 = -1,
+    name:   i64 = -1,
+    sig:    i64 = -1,
+    file:   i64 = 0,
+    start:  i64 = 0,
+    end:    i64 = 0,
+}
+
 root struct Cx {
     // sources (paths copied into g_arena; texts are slices of g_src_arena)
     src_poff: i64[>..]   = [],
@@ -581,6 +680,23 @@ root struct Cx {
     imports:   ImportDecl[>..]  = [],
     decls:     Decl[>..]        = [],
     items:     Item[>..]        = [],
+    // checker stores
+    ctys:        CTy[>..]                  = [],
+    nomdefs:     NomDef[>..]               = [],
+    nomfields:   NomField[>..]             = [],
+    nomvariants: NomVariant[>..]           = [],
+    nommethods:  NomMethod[>..]            = [],
+    opsigs:      OpSig[>..]                = [],
+    rtops:       RtOp[>..]                 = [],
+    confs:       ConfEnt[>..]              = [],
+    bounds:      BoundEnt[>..]             = [],
+    values:      dictionary<i64, ValueSig> = dictionary<i64, ValueSig> {},
+    mimpls:      MImpl[>..]                = [],
+    expr_types:  dictionary<i64, i64>      = dictionary<i64, i64> {},
+    type_names:  dictionary<i64, StrRef>   = dictionary<i64, StrRef> {},
+    hl_next:     i64                       = 1073741824,
+    subst_syms:  i64[>..]                  = [],
+    subst_tys:   i64[>..]                  = [],
 }
 
 // Root structs are owned by variables: callers write `var cx = Cx {};`

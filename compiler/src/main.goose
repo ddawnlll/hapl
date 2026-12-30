@@ -89,6 +89,46 @@ fn cmd_fmt(cx: Cx&, path: u8[:], check: bool) -> i64 {
     return 0;
 }
 
+fn cmd_check(cx: Cx&, path: u8[:], json: bool) -> i64 {
+    let file = load_one(cx, path);
+    lex_and_parse_file(cx, file, 0);
+    let _rlo, _rhi = resolve_program(cx);
+    var frontend_error = false;
+    var i = 0;
+    while i < cx.diags.len {
+        if cx.diags[i].sev == SEV_ERROR { frontend_error = true; }
+        i += 1;
+    }
+    if !frontend_error {
+        var chk = Chk {};
+        special_symbols(cx, chk);
+        typecheck_program(cx, chk);
+    }
+    var has_error = false;
+    var j = 0;
+    while j < cx.diags.len {
+        if cx.diags[j].sev == SEV_ERROR { has_error = true; }
+        j += 1;
+    }
+    if json {
+        var out: u8[>..] = [];
+        render_json_range(cx, out, 0, cx.diags.len);
+        out.push('\n');
+        write_stdout(out);
+    } else {
+        var k = 0;
+        while k < cx.diags.len {
+            var out2: u8[>..] = [];
+            diag_human_into(cx, out2, k);
+            out2.push('\n');
+            write_stdout(out2);
+            k += 1;
+        }
+    }
+    if has_error { return 1; }
+    return 0;
+}
+
 fn main() {
     var cx = Cx { sym_dict: dictionary<u8[:], i64> {} };
     let cmd = arg_at(1);
@@ -106,6 +146,16 @@ fn main() {
         }
         exit(cmd_frontend_check(cx, arg_at(2), json));
     }
+    if cmd == "check" {
+        guard arg_count() > 2 else { write_stderr("usage: haplc check <file.hapl> [--json]\n"); exit(2); };
+        var json = false;
+        var i = 3;
+        while i < arg_count() {
+            if arg_at(i) == "--json" { json = true; }
+            i += 1;
+        }
+        exit(cmd_check(cx, arg_at(2), json));
+    }
     if cmd == "fmt" {
         var check = false;
         var path: u8[>..] = [];
@@ -119,6 +169,6 @@ fn main() {
         guard path.len > 0 else { write_stderr("usage: haplc fmt [--check] <file.hapl>\n"); exit(2); };
         exit(cmd_fmt(cx, path, check));
     }
-    write_stderr("usage: haplc frontend-check|fmt|version (goose dev shim)\n");
+    write_stderr("usage: haplc frontend-check|check|fmt|version (goose dev shim)\n");
     exit(2);
 }
