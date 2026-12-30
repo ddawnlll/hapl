@@ -212,7 +212,12 @@ pub abstraction main of lambda() -> Int32 {
 "#;
     let dir = temp_dir("fs");
     let target = dir.join("data.txt");
-    let src2 = src.replace("\"placeholder\"", &format!("\"{}\"", target.display()));
+    let escaped = target
+        .display()
+        .to_string()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    let src2 = src.replace("\"placeholder\"", &format!("\"{escaped}\""));
     let (ok, out, err) = compile_run(&src2, &[], &[]);
     assert!(ok, "stderr: {err}");
     assert_eq!(out, "true\nhello\n42\nnotfound\n");
