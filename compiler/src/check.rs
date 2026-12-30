@@ -2546,6 +2546,88 @@ impl<'a> Checker<'a> {
                     self.unify_ctx(&inner, &vt, args[1].expr.span, "written value type");
                     return Type::Void;
                 }
+                "compact_from_ptr" => {
+                    if args.len() != 1 {
+                        self.err(
+                            "HAPL_TYPE_ARG_COUNT",
+                            format!(
+                                "'compact_from_ptr' expects 1 argument, found {}",
+                                args.len()
+                            ),
+                            expr.span,
+                        );
+                        return Type::Error;
+                    }
+                    let t = self.check_expr(&args[0].expr, None);
+                    let inner = match self.prune(&t) {
+                        Type::Ptr { inner, .. } => *inner,
+                        other => {
+                            self.err(
+                                "HAPL_TYPE_BAD_POINTER_OPERAND",
+                                format!(
+                                    "'compact_from_ptr' requires a raw pointer argument, found {}",
+                                    self.type_name(&other)
+                                ),
+                                args[0].expr.span,
+                            );
+                            return Type::Error;
+                        }
+                    };
+                    let compact_id = self
+                        .defs
+                        .iter()
+                        .position(|d| self.interner.resolve(d.name) == Some("CompactPtr"));
+                    return match compact_id {
+                        Some(id) => Type::Nominal(id, vec![inner]),
+                        None => {
+                            self.err(
+                                "HAPL_TYPE_BAD_POINTER_OPERAND",
+                                "'compact_from_ptr' requires CompactPtr from std/core (import it)",
+                                args[0].expr.span,
+                            );
+                            Type::Error
+                        }
+                    };
+                }
+                "compact_to_ptr" | "compact_to_mut_ptr" => {
+                    if args.len() != 1 {
+                        self.err(
+                            "HAPL_TYPE_ARG_COUNT",
+                            format!("'{cname}' expects 1 argument, found {}", args.len()),
+                            expr.span,
+                        );
+                        return Type::Error;
+                    }
+                    if self.unsafe_depth == 0 {
+                        self.err(
+                            "HAPL_TYPE_UNSAFE_REQUIRED",
+                            format!("'{cname}' requires an 'unsafe' block"),
+                            callee.span,
+                        );
+                    }
+                    let t = self.check_expr(&args[0].expr, None);
+                    let pt = self.prune(&t);
+                    let inner = match &pt {
+                        Type::Nominal(id, aargs)
+                            if self.interner.resolve(self.defs[*id].name) == Some("CompactPtr")
+                                && !aargs.is_empty() =>
+                        {
+                            aargs[0].clone()
+                        }
+                        _ => {
+                            self.err(
+                                "HAPL_TYPE_BAD_POINTER_OPERAND",
+                                format!("'{cname}' requires a CompactPtr argument"),
+                                args[0].expr.span,
+                            );
+                            return Type::Error;
+                        }
+                    };
+                    return Type::Ptr {
+                        mutable: cname == "compact_to_mut_ptr",
+                        inner: Box::new(inner),
+                    };
+                }
                 "asm" => {
                     if self.unsafe_depth == 0 {
                         self.err(

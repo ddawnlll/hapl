@@ -59,3 +59,13 @@ pub abstraction MemoryOrder of enum {
     AcqRel,
     SeqCst,
 }
+
+pub abstraction CompactPtr[T] of UInt32 opaque
+
+pub abstraction c_set_compact_base of extern "hapl_set_compact_base" lambda(base: *const UInt8) -> Void
+
+# Set the arena base for compact references (kernel embedders call
+# this once at startup; from_ptr/to_ptr intrinsics trap if unset).
+pub abstraction set_compact_base of lambda(base: *const UInt8) -> Void {
+    c_set_compact_base(base)
+}

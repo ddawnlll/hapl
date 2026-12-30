@@ -1055,6 +1055,70 @@ __attribute__((weak)) uint64_t hapl_cpu_id(void) { return 0; }
 uint64_t hapl_cpu_id(void) { return 0; }
 #endif
 
+/* ---------- compact references + data stack (kernel foundation) ---------- */
+
+static const unsigned char *hapl_compact_base = NULL;
+
+void hapl_set_compact_base(const void *base) {
+    hapl_compact_base = (const unsigned char *)base;
+}
+
+uint32_t hapl_compact_from_ptr(const void *p) {
+    uintptr_t base = (uintptr_t)hapl_compact_base;
+    uintptr_t addr = (uintptr_t)p;
+    if (base == 0 || addr < base || addr - base > 0xFFFFFFFFu) {
+        hapl_fail("compact pointer out of range");
+    }
+    return (uint32_t)(addr - base);
+}
+
+void *hapl_compact_to_ptr(uint32_t offset) {
+    if (hapl_compact_base == NULL) {
+        hapl_fail("compact base not set");
+    }
+    return (void *)(hapl_compact_base + offset);
+}
+
+static unsigned char *hapl_ds_base = NULL;
+static size_t hapl_ds_cap = 0;
+static size_t hapl_ds_top = 0;
+
+void hapl_datastack_init(void *base, size_t capacity) {
+    hapl_ds_base = (unsigned char *)base;
+    hapl_ds_cap = capacity;
+    hapl_ds_top = 0;
+}
+
+void *hapl_datastack_alloc(size_t size, size_t align) {
+    size_t aligned;
+    if (hapl_ds_base == NULL) {
+        hapl_fail("data stack not initialized");
+    }
+    if (align == 0) {
+        align = 1;
+    }
+    aligned = (hapl_ds_top + (align - 1)) & ~(align - 1);
+    if (aligned > hapl_ds_cap || size > hapl_ds_cap - aligned) {
+        hapl_fail("data stack overflow");
+    }
+    memset(hapl_ds_base + aligned, 0, size);
+    hapl_ds_top = aligned + size;
+    return hapl_ds_base + aligned;
+}
+
+size_t hapl_datastack_mark(void) { return hapl_ds_top; }
+
+void hapl_datastack_rewind(size_t mark) {
+    if (mark > hapl_ds_top) {
+        hapl_fail("data stack rewind past top");
+    }
+    hapl_ds_top = mark;
+}
+
+void hapl_datastack_reset(void) { hapl_ds_top = 0; }
+
+size_t hapl_datastack_used(void) { return hapl_ds_top; }
+
 int64_t hapl_exit_app(int64_t code) {
 #ifndef HAPL_FREESTANDING
     exit((int)code);

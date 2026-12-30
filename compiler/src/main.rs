@@ -942,6 +942,62 @@ fn cmd_query(args: &[String]) -> ExitCode {
         println!("{{\"unsafe_blocks\":{}}}", hits.len());
         return ExitCode::SUCCESS;
     }
+    if args.first().map(|s| s.as_str()) == Some("stack") {
+        let file = args.iter().skip(1).find(|a| !a.starts_with('-'));
+        let Some(path) = file else {
+            eprintln!("error[HAPL_CLI_USAGE]: query stack requires a <file.hapl> argument");
+            return ExitCode::FAILURE;
+        };
+        let mut sources = haplc::span::SourceMap::new();
+        let std_root = haplc::loader::find_std_root(None);
+        let (loaded, load_diags) = haplc::loader::load_program(
+            std::path::Path::new(path),
+            &mut sources,
+            std_root.as_deref(),
+        );
+        if load_diags.iter().any(|d| d.has_error()) {
+            print_diags(&load_diags, &sources, false);
+            return ExitCode::FAILURE;
+        }
+        let mut interner = loaded.interner;
+        let program = loaded.program;
+        let resolve_diags = haplc::resolve::resolve(&program, &mut interner);
+        if resolve_diags.iter().any(|d| d.has_error()) {
+            print_diags(&resolve_diags, &sources, false);
+            return ExitCode::FAILURE;
+        }
+        let specials = haplc::check::special_symbols(&mut interner);
+        let checked = haplc::check::typecheck(&program, &interner, &specials);
+        if checked.diagnostics.iter().any(|d| d.has_error()) {
+            print_diags(&checked.diagnostics, &sources, false);
+            return ExitCode::FAILURE;
+        }
+        let report = haplc::stackuse::analyze_stack(
+            &program,
+            &interner,
+            &checked.expr_types,
+            &checked.defs,
+            &checked.values,
+        );
+        for (name, bytes) in &report.frames {
+            println!("{name}: frame={bytes}");
+        }
+        match (&report.worst, &report.cycle) {
+            (Some((total, path)), _) => {
+                println!("worst_case_stack: {total} bytes via {}", path.join(" -> "));
+            }
+            (None, Some(cyc)) => {
+                println!(
+                    "worst_case_stack: unbounded (recursive cycle: {})",
+                    cyc.join(" -> ")
+                );
+            }
+            (None, None) => {
+                println!("worst_case_stack: 0 bytes");
+            }
+        }
+        return ExitCode::SUCCESS;
+    }
     let json = args.iter().any(|a| a == "--json");
     let positional: Vec<String> = args
         .iter()

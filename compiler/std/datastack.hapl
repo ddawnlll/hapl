@@ -1,0 +1,40 @@
+# std/datastack — explicit bump data stack over a caller-supplied buffer.
+# Kernel pattern: reserve a static buffer, init once, then alloc/mark/
+# rewind in scoped phases. Overflow and invalid rewinding trap via
+# hapl_fail (install a trap handler with std/trap to intercept).
+
+pub abstraction c_ds_init of extern "hapl_datastack_init" lambda(base: *mut UInt8, capacity: UIntSize) -> Void
+
+pub abstraction c_ds_alloc of extern "hapl_datastack_alloc" lambda(size: UIntSize, align: UIntSize) -> *mut UInt8
+
+pub abstraction c_ds_mark of extern "hapl_datastack_mark" lambda() -> UIntSize
+
+pub abstraction c_ds_rewind of extern "hapl_datastack_rewind" lambda(mark: UIntSize) -> Void
+
+pub abstraction c_ds_reset of extern "hapl_datastack_reset" lambda() -> Void
+
+pub abstraction c_ds_used of extern "hapl_datastack_used" lambda() -> UIntSize
+
+pub abstraction init_data_stack of lambda(base: *mut UInt8, capacity: UIntSize) -> Void {
+    c_ds_init(base, capacity)
+}
+
+pub abstraction ds_alloc of lambda(size: UIntSize, align: UIntSize) -> *mut UInt8 {
+    c_ds_alloc(size, align)
+}
+
+pub abstraction ds_mark of lambda() -> UIntSize {
+    c_ds_mark()
+}
+
+pub abstraction ds_rewind of lambda(mark: UIntSize) -> Void {
+    c_ds_rewind(mark)
+}
+
+pub abstraction ds_reset of lambda() -> Void {
+    c_ds_reset()
+}
+
+pub abstraction ds_used of lambda() -> UIntSize {
+    c_ds_used()
+}

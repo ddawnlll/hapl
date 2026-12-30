@@ -5192,6 +5192,52 @@ impl<'a> Lowerer<'a> {
                         kind: MirExprKind::IntLit(format!("{v}")),
                     };
                 }
+                "compact_from_ptr" => {
+                    let v = self.lower_value_expr(&args[0].expr);
+                    return MirExpr {
+                        ty: self.expr_ty_c(e),
+                        kind: MirExprKind::OpaqueInit {
+                            c_name: self.expr_ty_c(e),
+                            value: Box::new(MirExpr {
+                                ty: "uint32_t".into(),
+                                kind: MirExprKind::CallFn {
+                                    name: "hapl_compact_from_ptr".into(),
+                                    args: vec![MirCallArg {
+                                        inout: false,
+                                        expr: v,
+                                    }],
+                                },
+                            }),
+                        },
+                    };
+                }
+                "compact_to_ptr" | "compact_to_mut_ptr" => {
+                    let v = self.lower_value_expr(&args[0].expr);
+                    let inner = MirExpr {
+                        ty: "uint32_t".into(),
+                        kind: MirExprKind::Member {
+                            base: Box::new(v),
+                            field: "v".into(),
+                        },
+                    };
+                    let call = MirExpr {
+                        ty: "void*".into(),
+                        kind: MirExprKind::CallFn {
+                            name: "hapl_compact_to_ptr".into(),
+                            args: vec![MirCallArg {
+                                inout: false,
+                                expr: inner,
+                            }],
+                        },
+                    };
+                    return MirExpr {
+                        ty: self.expr_ty_c(e),
+                        kind: MirExprKind::Cast {
+                            expr: Box::new(call),
+                            to: self.expr_ty_c(e),
+                        },
+                    };
+                }
                 "vec_new" => {
                     let vec_ty_c = ty_c.clone();
                     return MirExpr {
