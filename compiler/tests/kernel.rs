@@ -345,3 +345,177 @@ pub abstraction main of lambda() -> Int32 {
     assert!(run.status.success());
     assert_eq!(String::from_utf8_lossy(&run.stdout).to_string(), "AA\nBB\n");
 }
+
+#[test]
+fn pointer_deref_requires_unsafe_and_roundtrips() {
+    if !cc_available() {
+        return;
+    }
+    // Negative: deref read outside unsafe is rejected.
+    let (ok, out) = driver_check(
+        "pub abstraction main of lambda() -> Int32 {\n    bind mut cell: Int64 = 41\n    bind p: *mut Int64 = &mut cell\n    bind v: Int64 = *p\n    0\n}\n",
+    );
+    assert!(!ok, "deref outside unsafe must be rejected");
+    assert!(out.contains("HAPL_TYPE_UNSAFE_REQUIRED"), "out:\n{out}");
+
+    // Positive: address-of-mut + write_ptr + *p read inside unsafe.
+    let dir = temp_dir("ptr");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        "from \"std/io\" use println\npub abstraction main of lambda() -> Int32 {\n    bind mut cell: Int64 = 41\n    unsafe {\n        bind p: *mut Int64 = &mut cell\n        write_ptr(p, 42)\n        println(*p)\n    }\n    println(cell)\n    0\n}\n",
+    )
+    .unwrap();
+    let exe = dir.join("prog");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("build")
+        .arg(&src_path)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build");
+    assert!(
+        build.status.success(),
+        "build failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&exe).output().expect("run exe");
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout).to_string(), "42\n42\n");
+}
+
+#[test]
+fn volatile_mmio_read_write() {
+    if !cc_available() {
+        return;
+    }
+    let dir = temp_dir("mmio");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        "from \"std/io\" use println\npub abstraction main of lambda() -> Int32 {\n    bind mut cell: Int64 = 0\n    unsafe {\n        volatile_write(&mut cell, 41)\n        println(volatile_read(&mut cell) + 1)\n    }\n    0\n}\n",
+    )
+    .unwrap();
+    let exe = dir.join("prog");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("build")
+        .arg(&src_path)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build");
+    assert!(
+        build.status.success(),
+        "build failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&exe).output().expect("run exe");
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout).to_string(), "42\n");
+    // Generated C must contain volatile accesses (non-elided MMIO).
+    let mut c_text = String::new();
+    let build_dir = dir.join("hapl_build");
+    if let Ok(entries) = std::fs::read_dir(&build_dir) {
+        for e in entries.flatten() {
+            if e.path().extension().map(|x| x == "c").unwrap_or(false) {
+                c_text.push_str(&std::fs::read_to_string(e.path()).unwrap_or_default());
+            }
+        }
+    }
+    assert!(
+        c_text.contains("volatile"),
+        "generated C lacks volatile:\n{c_text}"
+    );
+}
+
+#[test]
+fn asm_requires_unsafe_literal_template_and_runs() {
+    if !cc_available() || cfg!(windows) {
+        return; // GNU inline asm syntax; MSVC cl path documented as unsupported
+    }
+    // Negative: asm outside unsafe.
+    let (ok, out) =
+        driver_check("pub abstraction main of lambda() -> Int32 {\n    asm(\"nop\")\n    0\n}\n");
+    assert!(!ok, "asm outside unsafe must be rejected");
+    assert!(out.contains("HAPL_TYPE_UNSAFE_REQUIRED"), "out:\n{out}");
+
+    // Negative: non-literal template.
+    let (ok, out) = driver_check(
+        "pub abstraction main of lambda() -> Int32 {\n    bind t: String = \"nop\"\n    unsafe {\n        asm(t)\n    }\n    0\n}\n",
+    );
+    assert!(!ok, "non-literal asm template must be rejected");
+    assert!(out.contains("HAPL_ASM_TEMPLATE_NOT_LITERAL"), "out:\n{out}");
+
+    // Positive: template-only and one-operand asm inside unsafe, runs.
+    let dir = temp_dir("asm");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        "from \"std/io\" use println\npub abstraction main of lambda() -> Int32 {\n    bind acc: Int64 = 40\n    unsafe {\n        asm(\"nop\")\n        asm(\"nop\", acc)\n    }\n    println(acc + 2)\n    0\n}\n",
+    )
+    .unwrap();
+    let exe = dir.join("prog");
+    let build = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("build")
+        .arg(&src_path)
+        .arg("--out")
+        .arg(&exe)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc build");
+    assert!(
+        build.status.success(),
+        "build failed:\n{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&exe).output().expect("run exe");
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout).to_string(), "42\n");
+}
+
+#[test]
+fn pointer_arithmetic_inside_unsafe_only() {
+    // Outside unsafe: rejected.
+    let (ok, out) = driver_check(
+        "pub abstraction main of lambda() -> Int32 {\n    bind mut cell: Int64 = 1\n    bind p: *mut Int64 = &mut cell\n    bind q: *mut Int64 = p + 1\n    0\n}\n",
+    );
+    assert!(!ok, "pointer arithmetic outside unsafe must be rejected");
+    assert!(out.contains("HAPL_TYPE_UNSAFE_REQUIRED"), "out:\n{out}");
+
+    // Inside unsafe: checks clean (no deref of the offset pointer).
+    let (ok, out) = driver_check(
+        "from \"std/io\" use println\npub abstraction main of lambda() -> Int32 {\n    bind mut cell: Int64 = 1\n    unsafe {\n        bind p: *mut Int64 = &mut cell\n        bind q: *mut Int64 = p + 1\n        bind d: Int64 = q - p\n        println(d)\n    }\n    0\n}\n",
+    );
+    assert!(
+        ok,
+        "pointer arithmetic inside unsafe must check clean:\n{out}"
+    );
+}
+
+#[test]
+fn query_unsafe_lists_blocks() {
+    let dir = temp_dir("qunsafe");
+    let src_path = dir.join("prog.hapl");
+    std::fs::write(
+        &src_path,
+        "pub abstraction f of lambda() -> Int32 {\n    unsafe {\n        1\n    }\n}\npub abstraction main of lambda() -> Int32 { f() }\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_haplc"))
+        .arg("query")
+        .arg("unsafe")
+        .arg(&src_path)
+        .current_dir(&dir)
+        .output()
+        .expect("haplc query unsafe");
+    assert!(
+        out.status.success(),
+        "query unsafe failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(text.contains("unsafe block in f"), "out:\n{text}");
+    assert!(text.contains("\"unsafe_blocks\":1"), "out:\n{text}");
+}
