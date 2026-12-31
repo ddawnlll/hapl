@@ -48,7 +48,9 @@ jobs:
           fi
           GOOSE_DIR=$(find "$HOME/goose" -maxdepth 2 -type d -name 'goose-v2026.6-*' | head -1)
           echo "$GOOSE_DIR" >> "$GITHUB_PATH"
+          cygpath -w "$GOOSE_DIR" >> "$GITHUB_PATH" 2>/dev/null || true
       - name: Goose version
+        shell: bash
         run: goose --version
       - name: Build haplc
         shell: bash
@@ -122,6 +124,7 @@ jobs:
           fi
           GOOSE_DIR=$(find "$HOME/goose" -maxdepth 2 -type d -name 'goose-v2026.6-*' | head -1)
           echo "$GOOSE_DIR" >> "$GITHUB_PATH"
+          cygpath -w "$GOOSE_DIR" >> "$GITHUB_PATH" 2>/dev/null || true
       - name: Package haplc archive (binary + stdlib + runtime)
         shell: bash
         run: |
