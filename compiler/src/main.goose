@@ -984,7 +984,19 @@ fn cmd_run_drv(cx: Cx&) -> i64 {
     let rc = drv_build_exe(cx, entry, out_exe, out_dir, cc, opt, false, false, false, smt_on, false);
     if rc != 0 { return 1; }
     var argv: const u8[:][>..] = [];
-    argv.push(ld_arena_copy(out_exe));
+    var exe_arg: u8[>..] = [];
+    // POSIX execvp PATH-searches bare names; a just-built exe in the
+    // cwd needs an explicit ./ prefix (Windows CreateProcess finds
+    // it via the cwd, which masked this on Windows dev).
+    var has_sep = false;
+    var si3 = 0;
+    while si3 < out_exe.len {
+        if out_exe[si3] == '/' || out_exe[si3] == '\\' { has_sep = true; break; }
+        si3 += 1;
+    }
+    if !has_sep { exe_arg.append("./"); }
+    exe_arg.append(out_exe);
+    argv.push(ld_arena_copy(exe_arg));
     var j = split + 1;
     while j < hi_full {
         argv.push(drv_arg_copy(j));
