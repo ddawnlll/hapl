@@ -90,8 +90,7 @@ fn cmd_fmt(cx: Cx&, path: u8[:], check: bool) -> i64 {
 }
 
 fn cmd_check(cx: Cx&, path: u8[:], json: bool) -> i64 {
-    let file = load_one(cx, path);
-    lex_and_parse_file(cx, file, 0);
+    let _loaded = load_program(cx, path);
     let _rlo, _rhi = resolve_program(cx);
     var frontend_error = false;
     var i = 0;
@@ -214,8 +213,7 @@ fn has_error_range(cx: Cx&, lo: i64, hi: i64) -> bool {
 }
 
 fn cmd_emit_c(cx: Cx&, path: u8[:], out_dir: u8[:], smt_on: bool) -> i64 {
-    let file = load_one(cx, path);
-    lex_and_parse_file(cx, file, 0);
+    let _loaded = load_program(cx, path);
     let _rlo, _rhi = resolve_program(cx);
     if has_error_range(cx, 0, cx.diags.len) {
         print_diags_human(cx, 0, cx.diags.len);
@@ -250,9 +248,9 @@ fn cmd_emit_c(cx: Cx&, path: u8[:], out_dir: u8[:], smt_on: bool) -> i64 {
         return 1;
     }
     var stems: dictionary<i64, i64> = dictionary<i64, i64> {};
+    module_stems_into(cx, stems);
     let stem_san = mir_sanitize(file_stem_text(path));
     var stem_text: const u8[:] = stem_san;
-    stems.insert(file, mstr_intern(cx, stem_text));
     let mlo, mhi = lower_program_mlir(cx, stems);
     if has_error_range(cx, mlo, mhi) {
         print_diags_human(cx, mlo, mhi);

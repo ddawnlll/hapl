@@ -5,6 +5,7 @@ import cx;
 import diag;
 import lexer;
 import parser;
+import loader;
 import resolve;
 import fmt;
 import ty;

@@ -478,7 +478,8 @@ recursive fn cg_stmt(cx: Cx&, stmt: i64, indent: i64, out: u8[>..]&) {
         b.append(")) { hapl_fail(");
         fmt_c_string(b, mstr_text(cx, st.name_ref));
         b.append("); }");
-        cg_line(out, indent, b);
+        out.append(b);
+        out.push('\n');
         return;
     }
     if st.kind == MK_DROP {
@@ -489,7 +490,8 @@ recursive fn cg_stmt(cx: Cx&, stmt: i64, indent: i64, out: u8[>..]&) {
             b.append("hapl_drop_string(&(");
             cg_expr(cx, st.a, b);
             b.append("));");
-            cg_line(out, indent, b);
+            out.append(b);
+            out.push('\n');
             return;
         }
         let td_idx = mir_td_of(cx, st.ty_ref);
@@ -506,7 +508,8 @@ recursive fn cg_stmt(cx: Cx&, stmt: i64, indent: i64, out: u8[>..]&) {
             b.append("hapl_drop_buffer((");
             cg_expr(cx, st.a, b);
             b.append(").ptr);");
-            cg_line(out, indent, b);
+            out.append(b);
+            out.push('\n');
             return;
         }
         if is_compound {
@@ -515,7 +518,8 @@ recursive fn cg_stmt(cx: Cx&, stmt: i64, indent: i64, out: u8[>..]&) {
             b.append("(&(");
             cg_expr(cx, st.a, b);
             b.append("));");
-            cg_line(out, indent, b);
+            out.append(b);
+            out.push('\n');
             return;
         }
         {
