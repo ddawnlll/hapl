@@ -1,0 +1,132 @@
+name: goose-compiler
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Goose v2026.6 (pinned, SHA256SUMS-verified)
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ matrix.os }}" in
+            ubuntu-latest) ASSET=goose-v2026.6-linux-x64.tar.gz ;;
+            macos-latest)  ASSET=goose-v2026.6-macos-arm64.tar.gz ;;
+            windows-latest) ASSET=goose-v2026.6-windows-x64.zip ;;
+          esac
+          base="https://github.com/aardappel/goose/releases/download/v2026.6"
+          curl -fsSL -o "$ASSET" "$base/$ASSET"
+          curl -fsSL -o SHA256SUMS "$base/SHA256SUMS"
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum -c --ignore-missing SHA256SUMS
+          else
+            shasum -a 256 -c SHA256SUMS
+          fi
+          mkdir -p "$HOME/goose"
+          if [[ "$ASSET" == *.zip ]]; then
+            unzip -q "$ASSET" -d "$HOME/goose"
+          else
+            tar -xzf "$ASSET" -C "$HOME/goose"
+          fi
+          echo "$HOME/goose/goose-v2026.6-${ASSET##*goose-v2026.6-}" >> "$GITHUB_PATH" || true
+          find "$HOME/goose" -maxdepth 3 -name goose -o -maxdepth 3 -name goose.exe | head -5
+          GOOSE_DIR=$(find "$HOME/goose" -maxdepth 2 -type d -name 'goose-v2026.6-*' | head -1)
+          echo "$GOOSE_DIR" >> "$GITHUB_PATH"
+      - name: Goose version
+        run: goose --version
+      - name: Build haplc
+        run: make -C compiler build
+      - name: Test (Goose suite + differentials + driver e2e)
+        env:
+          HAPL_GOOSE_BIN: ${{ github.workspace }}/compiler/target/goose/haplc
+        run: make -C compiler test PYTHON=python3
+      - name: Smoke --version
+        run: compiler/target/goose/haplc --version || compiler/target/goose/haplc.exe --version
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: goose-v2026.6-linux-x64.tar.gz
+            plat: linux-x64
+          - os: macos-latest
+            asset: goose-v2026.6-macos-arm64.tar.gz
+            plat: macos-arm64
+          - os: windows-latest
+            asset: goose-v2026.6-windows-x64.zip
+            plat: windows-x64
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Goose v2026.6 (pinned, SHA256SUMS-verified)
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/aardappel/goose/releases/download/v2026.6"
+          curl -fsSL -o "${{ matrix.asset }}" "$base/${{ matrix.asset }}"
+          curl -fsSL -o SHA256SUMS "$base/SHA256SUMS"
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum -c --ignore-missing SHA256SUMS
+          else
+            shasum -a 256 -c SHA256SUMS
+          fi
+          mkdir -p "$HOME/goose"
+          if [[ "${{ matrix.asset }}" == *.zip ]]; then
+            unzip -q "${{ matrix.asset }}" -d "$HOME/goose"
+          else
+            tar -xzf "${{ matrix.asset }}" -C "$HOME/goose"
+          fi
+          GOOSE_DIR=$(find "$HOME/goose" -maxdepth 2 -type d -name 'goose-v2026.6-*' | head -1)
+          echo "$GOOSE_DIR" >> "$GITHUB_PATH"
+      - name: Package haplc archive (binary + stdlib + runtime)
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          PKG="haplc-${TAG}-${{ matrix.plat }}"
+          mkdir -p "dist/$PKG"
+          if [[ "${{ matrix.plat }}" == windows-* ]]; then
+            goose build compiler/src/main.goose -O2 -o "dist/$PKG/haplc.exe"
+          else
+            goose build compiler/src/main.goose -O2 -o "dist/$PKG/haplc"
+          fi
+          cp -r compiler/std "dist/$PKG/std"
+          cp -r compiler/runtime "dist/$PKG/runtime"
+          if [[ "${{ matrix.plat }}" == windows-* ]]; then
+            (cd dist && unzip -q /dev/null 2>/dev/null || true; cd "$PKG" && zip -qr "../$PKG.zip" . )
+          else
+            tar -czf "dist/$PKG.tar.gz" -C dist "$PKG"
+          fi
+      - name: Smoke-run packaged binary
+        if: matrix.plat == 'linux-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG=$(ls -d dist/haplc-*-linux-x64)
+          tar -xzf "dist/$(basename "$PKG").tar.gz" -C /tmp
+          cd "/tmp/$(basename "$PKG")"
+          ./haplc --version
+          printf 'from "std/io" use println\npub abstraction main of lambda() -> Int32 {\n    println("release smoke ok")\n    0\n}\n' > smoke.hapl
+          ./haplc run smoke.hapl
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          fail_on_unmatched_files: true

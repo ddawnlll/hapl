@@ -12,7 +12,7 @@ prefixes — `scripts/sync.sh` pushes them to Codeberg):
 
 | Path | What | Stack |
 |---|---|---|
-| `compiler/` | the active `haplc` compiler + stdlib + runtime + tests | Rust → portable C17 |
+| `compiler/` | the active `haplc` compiler + stdlib + runtime + tests | Goose v2026.6 → portable C17 (ADR-0015) |
 | `compiler/legacy/ocaml/` | the original OCaml→Zig compiler (reference only, not built) | OCaml/Dune (legacy) |
 | `docs/` | VitePress documentation site | VitePress/Bun |
 | `website/` | landing site | React/TS/Vite |
@@ -28,32 +28,34 @@ explicit authorization.** Local milestone commits on `main` are the norm.
 
 ```bash
 cd compiler
-cargo build                 # debug haplc at target/debug/haplc
-cargo test                  # full suite (unit + integration + e2e codegen)
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-make build / make test      # thin cargo wrappers (compiler/Makefile)
+make build                  # goose build src/main.goose -o target/goose/haplc
+make test                   # Goose suite (168 checks) + diff_codegen + driver e2e
+make fmt                    # goose format over compiler sources
 ```
 
-End-to-end smoke (from repo root, after `cargo build`):
+End-to-end smoke (from repo root, after `make build`):
 
 ```bash
-export PATH="$PWD/compiler/target/debug:$PATH"
+export PATH="$PWD/compiler/target/goose:$PATH"
 haplc new /tmp/demo && cd /tmp/demo
 haplc run                 # Hello from HAPL!
 haplc test                # PASS smoke_test.hapl
-haplc build --release     # target/demo (release profile from hapl.toml)
 ```
 
-Requirements: Rust ≥ 1.74 (stable tested), a C11/C17 compiler (`cc`,
-`clang`, or MSVC `cl`) for `build` and codegen tests. Codegen tests
-skip themselves when no C compiler is available. No network, OCaml,
-Zig, or AI service is needed to build/test HAPL.
+Requirements: Goose v2026.6 (pinned, ADR-0015; upgrades require
+re-running the full suite + bounded-memory harness) and a C11/C17
+compiler (`cc`, `clang`, `gcc`, or MSVC `cl`) for `build` and codegen
+tests. Codegen differentials skip sanitizer cases when no ASan/UBSan
+is available. No network, Rust, OCaml, Zig, or AI service is needed
+to build/test HAPL. The Rust implementation survives in git history
+and the v0.1.x tags only.
 
 ## Compiler architecture (compiler/src/)
 
-Single Rust crate `haplc` (no workspace splitting without measured need;
-no external crates currently — std-only by design).
+Single Goose package `haplc` under `compiler/src/haplc/` plus the
+`main.goose` driver and one hand-written C spawn shim
+(`compiler/src/spawn_shim.c`, linked via `main.build`); stdlib-only
+by design (Goose stdlib + `compiler/runtime/` C runtime).
 
 ```
 loader  → pipeline (shared by CLI + LSP)
@@ -127,12 +129,12 @@ files into one namespace (see spec §6 limitations).
   C runtime (`compiler/runtime/`) small and document FFI structs there.
 - Error/alloc conventions: fallible ops return `Result[T, E]`; no abort
   in library code; allocation failure is a `Result`, never a trap.
-- Add an e2e run to `tests/stdlib.rs`.
+- Add an e2e run to `research/goose-rewrite/driver_e2e.py` (stdlib scenarios).
 
 ## Verification checklist (before declaring any task done)
 
 ```bash
-cd compiler && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cd compiler && make build && make test   # Goose suite + diff_codegen + driver e2e
 ```
 
 Plus the phase-specific suite. Record results in `PLAN.md`

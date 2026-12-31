@@ -2,19 +2,20 @@
 
 A semantics-first native programming language: values carry declared
 meaning (nominal semantic types, invariants, contracts) that the
-compiler checks, compiled by a Rust compiler to portable C17 and then
+compiler checks, compiled by the Goose compiler (v2026.6, ADR-0015) to portable C17 and then
 to native executables with stock C toolchains. HAPL is designed for
 both human developers and autonomous AI coding agents.
 
-> **Status:** `0.1.0` (released 2026-12-29) — a working Rust compiler (frontend → MLIR →
-> C17), HAPL standard library, toolchain (build/run/test/fmt/query/
-> fix/doc/LSP), and validated example programs. The previous
-> OCaml→Zig compiler (v0.2.0) is preserved under
+> **Status:** `0.2.0` — the Goose rewrite is complete: full-parity `haplc`
+> in Goose (frontend → MLIR → C17), HAPL standard library, toolchain
+> (build/run/test/fmt/query/fix/doc/LSP), and validated example programs.
+> `0.1.0` (2026-12-29) was the Rust implementation, preserved in git
+> history and the v0.1.x tags. The previous OCaml→Zig compiler is preserved under
 > [`compiler/legacy/ocaml/`](compiler/legacy/ocaml/) for reference and
 > is no longer built. APIs/syntax may still change; see
 > [`PLAN.md`](PLAN.md) for the honest limitation list.
 
-[![CI](https://github.com/ddawnlll/hapl/actions/workflows/rust.yml/badge.svg)](https://github.com/ddawnlll/hapl/actions/workflows/rust.yml)
+[![CI](https://github.com/ddawnlll/hapl/actions/workflows/goose.yml/badge.svg)](https://github.com/ddawnlll/hapl/actions/workflows/goose.yml)
 
 ## Example
 
@@ -57,7 +58,7 @@ haplc test    # run tests/smoke_test.hapl
 
 | Path | What |
 |---|---|
-| [`compiler/`](compiler/) | Active `haplc` (Rust) + HAPL stdlib + C runtime + tests → Codeberg `dawn_ll/haplc` |
+| [`compiler/`](compiler/) | Active `haplc` (Goose) + HAPL stdlib + C runtime + tests → Codeberg `dawn_ll/haplc` |
 | [`compiler/legacy/ocaml/`](compiler/legacy/ocaml/) | Original OCaml→Zig compiler, preserved (not built) |
 | [`spec/`](spec/) | Language specification (Syntax A) |
 | [`rfcs/`](rfcs/) | Architecture decision records |
@@ -76,15 +77,16 @@ subtree prefixes.
 
 ## Getting started
 
-Requirements: Rust ≥ 1.74 and a C compiler (`cc`, `clang`, `gcc`, or
-MSVC `cl` on Windows). No network/OCaml/Zig needed.
+Requirements: Goose v2026.6 (pinned; https://github.com/aardappel/goose/releases)
+and a C compiler (`cc`, `clang`, `gcc`, or MSVC `cl` on Windows). No
+network/Rust/OCaml/Zig needed.
 
 ```bash
 git clone https://github.com/ddawnlll/hapl.git
 cd hapl/compiler
-cargo build            # or: make build
-export PATH="$PWD/target/debug:$PATH"
-cargo test             # full suite incl. compile-and-run codegen tests
+make build             # goose build src/main.goose -o target/goose/haplc
+export PATH="$PWD/target/goose:$PATH"
+make test              # Goose suite + codegen/driver differentials
 
 haplc new demo && cd demo
 haplc run && haplc test && haplc fmt --check

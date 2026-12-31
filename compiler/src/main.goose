@@ -2544,7 +2544,7 @@ fn cmd_lsp_drv() -> i64 {
             var resp: u8[>..] = [];
             resp.append("{\"jsonrpc\":\"2.0\",\"id\":");
             lsp_id_into(st, id_node, resp);
-            resp.append(",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true},\"serverInfo\":{\"name\":\"haplc-lsp\",\"version\":\"0.1.0\"}}}");
+            resp.append(",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true},\"serverInfo\":{\"name\":\"haplc-lsp\",\"version\":\"0.2.0\"}}}");
             lsp_send(resp);
             continue;
         }
@@ -2789,7 +2789,7 @@ fn main() {
     if cmd == "doc" { exit(cmd_doc_drv(cx)); }
     if cmd == "lsp" { exit(cmd_lsp_drv()); }
     if cmd == "version" || cmd == "--version" || cmd == "-V" {
-        print("haplc 0.1.0");
+        print("haplc 0.2.0");
         return;
     }
     if cmd == "version" || cmd == "--version" {
