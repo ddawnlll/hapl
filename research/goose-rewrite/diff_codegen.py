@@ -42,6 +42,9 @@ CASES = [
 DROP_GLUE = 'from "std/io" use println\npub abstraction Box of struct { label: String, values: Vec[String], }\npub abstraction make_box of lambda(tag: String, n: Int64) -> Box {\n    bind mut b: Box = Box which { label: tag + "-x", values: vec_new() }\n    bind mut i: Int64 = 0\n    while i < n {\n        b.values.push(tag + i.to_string())\n        i += 1\n    }\n    b\n}\npub abstraction main of lambda() -> Int32 {\n    bind mut i: Int64 = 0\n    while i < 500 {\n        bind s: String = "iter-" + i.to_string()\n        bind mut v: Vec[String] = vec_new()\n        v.push(s)\n        v.push("second")\n        bind boxed: Box = make_box(s, 2)\n        if i == 499 {\n            println(boxed.values.length)\n            println(v.length)\n        }\n        i += 1\n    }\n    bind early: String = "early-local"\n    println(early)\n    0\n}\n'
 
 def build_shim(tmp):
+    env_bin = os.environ.get("HAPL_GOOSE_BIN")
+    if env_bin:
+        return pathlib.Path(env_bin)
     exe = tmp / "haplc-goose"
     r = subprocess.run(["goose", "build", "compiler/src/main.goose", "-o", str(exe)],
                        cwd=ROOT, capture_output=True, text=True, timeout=600)
