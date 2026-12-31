@@ -1,0 +1,509 @@
+{
+ "binary": "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\target\\goose\\haplc-goose",
+ "timeout_s": 30,
+ "rss_cap_mb": 512,
+ "goose_stack_reserve": "goose build default --stack-reserve 2G per data stack (virtual reservation; abort inside reserve, not machine OOM)",
+ "results": [
+  {
+   "case": "spec\\corpus\\a1-semantic-domain.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\spec\\corpus\\a1-semantic-domain.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 15,
+   "peak_rss_mb": 7.3,
+   "status": "PASS"
+  },
+  {
+   "case": "spec\\corpus\\a2-contracts-generics.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\spec\\corpus\\a2-contracts-generics.hapl"
+   ],
+   "exit": 1,
+   "wall_ms": 16,
+   "peak_rss_mb": 2.0,
+   "status": "PASS"
+  },
+  {
+   "case": "spec\\corpus\\a3-resource-memory.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\spec\\corpus\\a3-resource-memory.hapl"
+   ],
+   "exit": 1,
+   "wall_ms": 16,
+   "peak_rss_mb": 2.0,
+   "status": "PASS"
+  },
+  {
+   "case": "spec\\corpus\\a4-cli-app.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\spec\\corpus\\a4-cli-app.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 31,
+   "peak_rss_mb": 9.0,
+   "status": "PASS"
+  },
+  {
+   "case": "spec\\corpus\\b1-semantic-domain.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\spec\\corpus\\b1-semantic-domain.hapl"
+   ],
+   "exit": 1,
+   "wall_ms": 0,
+   "peak_rss_mb": 2.0,
+   "status": "PASS"
+  },
+  {
+   "case": "spec\\corpus\\b2-contracts-generics.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\spec\\corpus\\b2-contracts-generics.hapl"
+   ],
+   "exit": 1,
+   "wall_ms": 15,
+   "peak_rss_mb": 2.0,
+   "status": "PASS"
+  },
+  {
+   "case": "spec\\corpus\\b3-resource-memory.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\spec\\corpus\\b3-resource-memory.hapl"
+   ],
+   "exit": 1,
+   "wall_ms": 16,
+   "peak_rss_mb": 2.0,
+   "status": "PASS"
+  },
+  {
+   "case": "spec\\corpus\\b4-cli-app.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\spec\\corpus\\b4-cli-app.hapl"
+   ],
+   "exit": 1,
+   "wall_ms": 16,
+   "peak_rss_mb": 2.0,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\alloc.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\alloc.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 15,
+   "peak_rss_mb": 9.6,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\collections.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\collections.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 32,
+   "peak_rss_mb": 7.2,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\core.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\core.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 31,
+   "peak_rss_mb": 7.1,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\datastack.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\datastack.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 15,
+   "peak_rss_mb": 6.7,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\env.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\env.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 32,
+   "peak_rss_mb": 9.0,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\format.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\format.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 15,
+   "peak_rss_mb": 6.5,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\fs.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\fs.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 32,
+   "peak_rss_mb": 9.3,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\io.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\io.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 15,
+   "peak_rss_mb": 9.7,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\iter.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\iter.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 31,
+   "peak_rss_mb": 9.8,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\json.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\json.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 32,
+   "peak_rss_mb": 11.2,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\math.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\math.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 15,
+   "peak_rss_mb": 7.6,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\net.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\net.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 32,
+   "peak_rss_mb": 9.2,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\path.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\path.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 15,
+   "peak_rss_mb": 8.7,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\process.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\process.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 31,
+   "peak_rss_mb": 9.5,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\result.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\result.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 16,
+   "peak_rss_mb": 6.5,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\testing.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\testing.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 31,
+   "peak_rss_mb": 9.5,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\thread.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\thread.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 16,
+   "peak_rss_mb": 6.2,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\time.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\time.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 31,
+   "peak_rss_mb": 5.5,
+   "status": "PASS"
+  },
+  {
+   "case": "compiler\\std\\trap.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\compiler\\std\\trap.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 16,
+   "peak_rss_mb": 6.5,
+   "status": "PASS"
+  },
+  {
+   "case": "examples\\cli-grep.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\examples\\cli-grep.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 31,
+   "peak_rss_mb": 9.4,
+   "status": "PASS"
+  },
+  {
+   "case": "examples\\config-tool.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\examples\\config-tool.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 16,
+   "peak_rss_mb": 8.1,
+   "status": "PASS"
+  },
+  {
+   "case": "examples\\datastructures.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\examples\\datastructures.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 31,
+   "peak_rss_mb": 8.3,
+   "status": "PASS"
+  },
+  {
+   "case": "examples\\domain-model.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\examples\\domain-model.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 31,
+   "peak_rss_mb": 10.2,
+   "status": "PASS"
+  },
+  {
+   "case": "examples\\ffi-demo.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\examples\\ffi-demo.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 31,
+   "peak_rss_mb": 10.2,
+   "status": "PASS"
+  },
+  {
+   "case": "examples\\freestanding.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\examples\\freestanding.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 16,
+   "peak_rss_mb": 7.4,
+   "status": "PASS"
+  },
+  {
+   "case": "examples\\httpd.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\examples\\httpd.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 31,
+   "peak_rss_mb": 9.4,
+   "status": "PASS"
+  },
+  {
+   "case": "examples\\interpreter.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\examples\\interpreter.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 32,
+   "peak_rss_mb": 7.9,
+   "status": "PASS"
+  },
+  {
+   "case": "examples\\json-tool.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\examples\\json-tool.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 31,
+   "peak_rss_mb": 12.6,
+   "status": "PASS"
+  },
+  {
+   "case": "examples\\kernel-freestanding.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\examples\\kernel-freestanding.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 15,
+   "peak_rss_mb": 8.6,
+   "status": "PASS"
+  },
+  {
+   "case": "examples\\resources.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\examples\\resources.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 32,
+   "peak_rss_mb": 7.9,
+   "status": "PASS"
+  },
+  {
+   "case": "examples/datastructures.hapl",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\examples\\datastructures.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 15,
+   "peak_rss_mb": 7.9,
+   "status": "PASS"
+  },
+  {
+   "case": "examples/datastructures.hapl (emit-c)",
+   "args": [
+    "emit-c",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\examples\\datastructures.hapl",
+    "--out",
+    "C:\\Users\\lgtm\\Documents\\src\\hapl\\benchmarks\\results\\_ds_out"
+   ],
+   "exit": 0,
+   "wall_ms": 47,
+   "peak_rss_mb": 12.5,
+   "status": "PASS"
+  },
+  {
+   "case": "pathological/deep-nesting",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\AppData\\Local\\Temp\\tmpsttmddmj\\deep.hapl"
+   ],
+   "exit": 1,
+   "wall_ms": 16,
+   "peak_rss_mb": 8.8,
+   "status": "PASS"
+  },
+  {
+   "case": "pathological/wide-expr",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\AppData\\Local\\Temp\\tmpsttmddmj\\wide.hapl"
+   ],
+   "exit": 1,
+   "wall_ms": 94,
+   "peak_rss_mb": 71.6,
+   "status": "PASS"
+  },
+  {
+   "case": "pathological/binary-garbage",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\AppData\\Local\\Temp\\tmpsttmddmj\\garbage.hapl"
+   ],
+   "exit": 1,
+   "wall_ms": 46,
+   "peak_rss_mb": 5.6,
+   "status": "PASS"
+  },
+  {
+   "case": "pathological/unterminated-big-string",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\AppData\\Local\\Temp\\tmpsttmddmj\\unterm.hapl"
+   ],
+   "exit": 1,
+   "wall_ms": 16,
+   "peak_rss_mb": 6.9,
+   "status": "PASS"
+  },
+  {
+   "case": "pathological/many-decls",
+   "args": [
+    "check",
+    "C:\\Users\\lgtm\\AppData\\Local\\Temp\\tmpsttmddmj\\many.hapl"
+   ],
+   "exit": 0,
+   "wall_ms": 172,
+   "peak_rss_mb": 22.0,
+   "status": "PASS"
+  }
+ ],
+ "summary": {
+  "total": 45,
+  "failures": 0
+ }
+}
