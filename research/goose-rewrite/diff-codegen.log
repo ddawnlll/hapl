@@ -1,44 +1,21 @@
-cc available: True
+cc available: True (C:\Users\lgtm\scoop\apps\gcc\current\bin\gcc.EXE)
 [PASS] hello_world: exit=0 stdout='Hello, HAPL!\n' expected='Hello, HAPL!\n' stderr=''
 [PASS] arithmetic: exit=0 stdout='42\n0\n' expected='42\n0\n' stderr=''
-[PASS] overflow_traps: exit=-6 stderr_has='overflow' out='' err='hapl: runtime failure: integer overflow (add)\n'
+[PASS] overflow_traps: exit=3 stderr_has='overflow' out='' err='hapl: runtime failure: integer overflow (add)\n'
 [PASS] semantic_ops: exit=0 stdout='42\n11000\n' expected='42\n11000\n' stderr=''
 [PASS] enum_try: exit=0 stdout='7000\n' expected='7000\n' stderr=''
-[FAIL] loops_for: cc failed:
-/tmp/tmpfbdv0y3m/loops_for/out/prog_prog.c: In function 'hapl__main':
-/tmp/tmpfbdv0y3m/loops_for/out/prog_prog.c:17:14: error: 'v_idx_7' undeclared (first use in this function); did you mean 'v_i_3'?
-   17 |     while (((v_idx_7) < (((uint64_t)3ULL)))) {
-      |              ^~~~~~~
-      |              v_i_3
-/tmp/tmpfbdv0y3m/loops_for/out/prog_prog.c:17:14: note: each undeclared identifier is reported only once for each function it appears in
-
+[PASS] loops_for: exit=0 stdout='5050\n42\n' expected='5050\n42\n' stderr=''
 [PASS] contracts_runtime: exit=0 stdout='42\n' expected='42\n' stderr=''
 [PASS] generic_identity: exit=0 stdout='42\n' expected='42\n' stderr=''
 [PASS] interpolation: exit=0 stdout='n=42 HAPL!\n' expected='n=42 HAPL!\n' stderr=''
-[FAIL] recursive_enum: emit-c exit=1 stdout='' stderr='goose runtime error: native call stack overflow\n'
+[PASS] recursive_enum: exit=0 stdout='42\n' expected='42\n' stderr=''
 [PASS] struct_with: exit=0 stdout='42\n100\n' expected='42\n100\n' stderr=''
-[FAIL] sanitizers_clean: cc failed:
-/usr/bin/ld: cannot find libasan_preinit.o: No such file or directory
-/usr/bin/ld: cannot find -lasan: No such file or directory
-/usr/bin/ld: cannot find -lubsan: No such file or directory
-collect2: error: ld returned 1 exit status
-
+sanitize available: False
+[SKIP] sanitizers_clean (no ASan/UBSan on this host)
 [PASS] freestanding_runtime_compiles: 
-[FAIL] drop_glue: cc failed:
-/tmp/tmpfbdv0y3m/drop_glue/out/prog_prog.c: In function 'hapl_drop_hapl__Box':
-/tmp/tmpfbdv0y3m/drop_glue/out/prog_prog.c:15:35: error: stray '\' in program
-   15 |     hapl_drop_string(&(v->label));\n    hapl_drop_buffer((v->values).ptr);
-      |                                   ^
-/tmp/tmpfbdv0y3m/drop_glue/out/prog_prog.c:15:36: error: unknown type name 'n'
-   15 |     hapl_drop_string(&(v->label));\n    hapl_drop_buffer((v->values).ptr);
-      |                                    ^
-/tmp/tmpfbdv0y3m/drop_glue/out/prog_prog.c:15:58: error: expected declaration specifiers or '...' before '(' token
-   15 |     hapl_drop_string(&(v->label));\n    hapl_drop_buffer((v->values).ptr);
-      |                                                          ^
-
+[PASS] drop_glue (plain): exit=0 out='2\n2\nearly-local\n' err=''
+[SKIP] drop_glue sanitizers (no ASan/UBSan on this host)
 [PASS] emission_deterministic
-[FAIL] checked_helper_present: cc failed:
-/usr/bin/ld: /usr/lib64/gcc/x86_64-unknown-linux-gnu/14.2.1/../../../../lib64/Scrt1.o: in function `_start':
-/builddir/glibc-2.41/csu/../sysdeps/x86_64/start.S:103:(.text+0x17): undefined r
+[PASS] checked_helper_present: 
 [SKIP-LOADER] conformance_min_of_builtin_and_custom (needs std/core loader; G5)
-== diff_codegen: 5 FAILURES ==
+== diff_codegen: ALL PASS ==

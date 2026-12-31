@@ -173,7 +173,7 @@ fn file_stem_text(path: u8[:]) -> u8[:] {
     var base: u8[:] = path;
     var i = path.len - 1;
     while i >= 0 {
-        if path[i] == '/' {
+        if path[i] == '/' || path[i] == '\\' {
             base = path[i + 1..];
             break;
         }

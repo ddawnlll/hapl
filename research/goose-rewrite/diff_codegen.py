@@ -9,7 +9,7 @@ loader-blocked until G5).
 Run from repo root: python3 research/goose-rewrite/diff_codegen.py
 Log: research/goose-rewrite/diff-codegen.log
 """
-import os, pathlib, subprocess, sys, tempfile
+import os, pathlib, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 LOG = ROOT / "research/goose-rewrite/diff-codegen.log"
@@ -50,6 +50,21 @@ def build_shim(tmp):
         raise SystemExit("goose build failed")
     return exe
 
+CC = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+EXTRA_LIBS = ["-lws2_32"] if sys.platform.startswith("win") else []
+
+def sanitize_available():
+    # Probe like the Rust suite's sanitize_available(): compile+link a
+    # trivial ASan/UBSan program; harness cases SKIP (not FAIL) without it.
+    if not CC:
+        return False
+    with tempfile.TemporaryDirectory() as td:
+        src = pathlib.Path(td) / "probe.c"
+        src.write_text("int main(void) { return 0; }\n")
+        r = run([CC, "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                 "-o", str(pathlib.Path(td) / "probe"), str(src)])
+        return r.returncode == 0
+
 def emit_and_compile(shim, src, work, extra_cc=(), freestanding=False):
     work.mkdir(parents=True, exist_ok=True)
     srcf = work / "prog.hapl"
@@ -62,21 +77,21 @@ def emit_and_compile(shim, src, work, extra_cc=(), freestanding=False):
     exe = work / "prog"
     if freestanding:
         for c in cs:
-            cc = run(["cc", "-std=c17", "-O2", "-Wall", "-Wextra", "-Werror", "-Wpedantic",
+            cc = run([CC, "-std=c17", "-O2", "-Wall", "-Wextra", "-Werror", "-Wpedantic",
                       "-DHAPL_FREESTANDING", "-c", str(c), "-o", str(work / (c.stem + ".o"))])
             if cc.returncode != 0:
                 return None, f"cc -c {c.name} failed:\n{cc.stderr[:1200]}"
         return exe, ""  # compile-only success marker
-    cc = run(["cc", "-std=c17", "-O2", "-Wall", "-Wextra", "-Werror", "-Wpedantic",
-              *extra_cc, "-o", str(exe), *[str(c) for c in cs]])
+    cc = run([CC, "-std=c17", "-O2", "-Wall", "-Wextra", "-Werror", "-Wpedantic",
+              *extra_cc, "-o", str(exe), *[str(c) for c in cs], *EXTRA_LIBS])
     if cc.returncode != 0:
         return None, f"cc failed:\n{cc.stderr[:2000]}"
     return exe, ""
 
 def main() -> int:
     failures = 0
-    cc_ok = run(["cc", "--version"]).returncode == 0
-    log(f"cc available: {cc_ok}")
+    cc_ok = CC is not None and run([CC, "--version"]).returncode == 0
+    log(f"cc available: {cc_ok} ({CC})")
     if not cc_ok:
         log("SKIP all (no cc)")
         LOG.write_text("\n".join(lines) + "\n")
@@ -100,33 +115,51 @@ def main() -> int:
                 ok = r.returncode == expected_exit and r.stdout == expected_out
                 log(f"[{'PASS' if ok else 'FAIL'}] {name}: exit={r.returncode} stdout={r.stdout[:120]!r} expected={expected_out[:120]!r} stderr={r.stderr[:200]!r}")
                 if not ok: failures += 1
+        have_sanitize = sanitize_available()
+        log(f"sanitize available: {have_sanitize}")
         # sanitizers_clean (hello with ASan/UBSan)
-        exe, err = emit_and_compile(shim, HELLO, td / "sanitizers",
-                                     extra_cc=["-fsanitize=address,undefined", "-fno-sanitize-recover=all"])
-        if exe is None:
-            log(f"[FAIL] sanitizers_clean: {err}")
-            failures += 1
+        if not have_sanitize:
+            log("[SKIP] sanitizers_clean (no ASan/UBSan on this host)")
         else:
-            r = run([str(exe)])
-            ok = r.returncode == 0 and r.stdout == "Hello, HAPL!\n"
-            log(f"[{'PASS' if ok else 'FAIL'}] sanitizers_clean: exit={r.returncode} out={r.stdout[:80]!r} err={r.stderr[:200]!r}")
-            if not ok: failures += 1
+            exe, err = emit_and_compile(shim, HELLO, td / "sanitizers",
+                                         extra_cc=["-fsanitize=address,undefined", "-fno-sanitize-recover=all"])
+            if exe is None:
+                log(f"[FAIL] sanitizers_clean: {err}")
+                failures += 1
+            else:
+                r = run([str(exe)])
+                ok = r.returncode == 0 and r.stdout == "Hello, HAPL!\n"
+                log(f"[{'PASS' if ok else 'FAIL'}] sanitizers_clean: exit={r.returncode} out={r.stdout[:80]!r} err={r.stderr[:200]!r}")
+                if not ok: failures += 1
         # freestanding_runtime_compiles (compile_only)
         exe, err = emit_and_compile(shim, HELLO, td / "freestanding", freestanding=True)
         ok = exe is not None
         log(f"[{'PASS' if ok else 'FAIL'}] freestanding_runtime_compiles: {err[:300]}")
         if not ok: failures += 1
         # drop_glue under sanitizers (leak-safe by design: leaks off)
-        exe, err = emit_and_compile(shim, DROP_GLUE, td / "drop_glue",
-                                     extra_cc=["-fsanitize=address,undefined", "-fno-sanitize-recover=all"])
-        if exe is None:
-            log(f"[FAIL] drop_glue: {err}")
-            failures += 1
+        if not have_sanitize:
+            # still compile+run without sanitizers so the \n bug stays covered
+            exe, err = emit_and_compile(shim, DROP_GLUE, td / "drop_glue_plain")
+            if exe is None:
+                log(f"[FAIL] drop_glue (plain): {err}")
+                failures += 1
+            else:
+                r = run([str(exe)])
+                ok = r.returncode == 0 and r.stdout == "2\n2\nearly-local\n" and r.stderr == ""
+                log(f"[{'PASS' if ok else 'FAIL'}] drop_glue (plain): exit={r.returncode} out={r.stdout[:120]!r} err={r.stderr[:300]!r}")
+                if not ok: failures += 1
+            log("[SKIP] drop_glue sanitizers (no ASan/UBSan on this host)")
         else:
-            r = run([str(exe)], env={"ASAN_OPTIONS": "detect_leaks=0"})
-            ok = r.returncode == 0 and r.stdout == "2\n2\nearly-local\n" and r.stderr == ""
-            log(f"[{'PASS' if ok else 'FAIL'}] drop_glue: exit={r.returncode} out={r.stdout[:120]!r} err={r.stderr[:300]!r}")
-            if not ok: failures += 1
+            exe, err = emit_and_compile(shim, DROP_GLUE, td / "drop_glue",
+                                         extra_cc=["-fsanitize=address,undefined", "-fno-sanitize-recover=all"])
+            if exe is None:
+                log(f"[FAIL] drop_glue: {err}")
+                failures += 1
+            else:
+                r = run([str(exe)], env={"ASAN_OPTIONS": "detect_leaks=0"})
+                ok = r.returncode == 0 and r.stdout == "2\n2\nearly-local\n" and r.stderr == ""
+                log(f"[{'PASS' if ok else 'FAIL'}] drop_glue: exit={r.returncode} out={r.stdout[:120]!r} err={r.stderr[:300]!r}")
+                if not ok: failures += 1
         # determinism: emit hello twice, compare trees; checked helper present
         outs = []
         for tag in ("det1", "det2"):
@@ -141,10 +174,23 @@ def main() -> int:
         if not det_ok: failures += 1
         arith_src = "pub abstraction f of lambda(a: Int64, b: Int64) -> Int64 { a + b }\n"
         work = td / "checked"
-        exe, err = emit_and_compile(shim, arith_src, work)
+        # compile-only (cc -c): the program has no main, like the Rust test
+        work.mkdir(parents=True, exist_ok=True)
+        (work / "prog.hapl").write_text(arith_src)
+        r_emit = run([str(shim), "emit-c", str(work / "prog.hapl"), "--out", str(work / "out")], cwd=ROOT)
         has_helper = False
-        if exe is not None:
+        err = ""
+        if r_emit.returncode != 0:
+            err = f"emit-c exit={r_emit.returncode} {r_emit.stderr[:200]}"
+        else:
             has_helper = any("hapl_add_i64" in p.read_text(errors="ignore") for p in (work / "out").glob("*.c"))
+            for c in sorted((work / "out").glob("*.c")):
+                cc_r = run([CC, "-std=c17", "-O2", "-Wall", "-Wextra", "-Werror", "-Wpedantic",
+                            "-c", str(c), "-o", str(work / (c.stem + ".o"))])
+                if cc_r.returncode != 0:
+                    err = f"cc -c {c.name} failed: {cc_r.stderr[:300]}"
+                    has_helper = False
+                    break
         log(f"[{'PASS' if has_helper else 'FAIL'}] checked_helper_present: {err[:200]}")
         if not has_helper: failures += 1
         log("[SKIP-LOADER] conformance_min_of_builtin_and_custom (needs std/core loader; G5)")

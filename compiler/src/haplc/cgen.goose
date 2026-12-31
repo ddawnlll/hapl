@@ -1950,7 +1950,7 @@ fn emit_eq_helpers(cx: Cx&, protos: u8[>..]&, defs: u8[>..]&) {
 recursive fn drop_field_stmts(cx: Cx&, ty_ref: i64, place: u8[:], jobs: i64[>..]&, out: u8[>..]&, count: i64&) {
     let ty_text = mstr_text(cx, ty_ref);
     if ty_text == "hapl_String" {
-        if count > 0 { out.append("\\n    "); }
+        if count > 0 { out.append("\n    "); }
         format(out, "hapl_drop_string(&(", place, "));");
         count += 1;
         return;
@@ -1963,14 +1963,14 @@ recursive fn drop_field_stmts(cx: Cx&, ty_ref: i64, place: u8[:], jobs: i64[>..]
         if tk == MTD_VEC { is_vec = true; }
     }
     if is_vec {
-        if count > 0 { out.append("\\n    "); }
+        if count > 0 { out.append("\n    "); }
         format(out, "hapl_drop_buffer((", place, ").ptr);");
         count += 1;
         return;
     }
     if tk == MTD_STRUCT || tk == MTD_ENUM || tk == MTD_TUPLE || tk == MTD_OPAQUE {
         job_add_unique(jobs, ty_ref);
-        if count > 0 { out.append("\\n    "); }
+        if count > 0 { out.append("\n    "); }
         format(out, "hapl_drop_", mir_sanitize(ty_text), "(&(", place, "));");
         count += 1;
         return;

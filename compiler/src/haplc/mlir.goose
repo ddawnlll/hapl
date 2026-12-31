@@ -3162,6 +3162,11 @@ recursive fn lower_for_tail(cx: Cx&, lw: LW&, pattern: i64, iter: i64, body: i64
     cx.mstmts[s2].ty_ref = mstr_intern(cx, "uint64_t");
     cx.mstmts[s2].a = zero_e;
     mir_stmt_list_add(cx, lh, lt, s2);
+    // iter/idx lets belong to the enclosing list, before the while;
+    // only the elem temp (added below) goes inside the loop body
+    stmt_list_append(cx, head, tail, lh, lt);
+    lh = -1;
+    lt = -1;
     var len_expr = -1;
     if cx.ctys[iter_ty].kind == CT_ARRAY && cx.ctys[iter_ty].b >= 0 {
         len_expr = mir_intlit(cx, mstr_intern(cx, "uint64_t"), int_to_text(cx.ctys[iter_ty].b));

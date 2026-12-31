@@ -568,6 +568,17 @@ recursive fn layout_rec(cx: Cx&, ty: i64) -> i64, i64 {
     }
     if t.kind == CT_NOMINAL {
         if t.a < 0 || t.a >= cx.nomdefs.len { return 8, 8; }
+        // Recursive nominal reference (def already being laid out
+        // higher in this walk): treat as a pointer, matching the
+        // pointer-wrapped representation codegen emits for recursive
+        // payloads. Without this guard layout_rec expands recursive
+        // enums/structs forever (the oracle stack-overflow class).
+        var li = 0;
+        while li < cx.layout_stack.len {
+            if cx.layout_stack[li] == t.a { return 8, 8; }
+            li += 1;
+        }
+        cx.layout_stack.push(t.a);
         let def = cx.nomdefs[t.a];
         let saved = subst_frame_nominal(cx, t.a, t.kid0);
         var result_size = 8;
@@ -610,6 +621,7 @@ recursive fn layout_rec(cx: Cx&, ty: i64) -> i64, i64 {
             result_align = 8;
         }
         subst_pop_to(cx, saved);
+        cx.layout_stack.pop();
         return result_size, result_align;
     }
     if t.kind == CT_NOTHING { return 1, 1; }

@@ -937,6 +937,10 @@ root struct Cx {
     subst_syms:       i64[>..]                  = [],
     subst_tys:        i64[>..]                  = [],
     sites:            SiteRec[>..]              = [],
+    // def ids currently being laid out by layout_rec (cycle guard:
+    // recursive nominal references are pointer-sized, mirroring the
+    // pointer-wrapping codegen applies to recursive payloads)
+    layout_stack:     i64[>..]                  = [],
 }
 
 // Root structs are owned by variables: callers write `var cx = Cx {};`
