@@ -37,7 +37,15 @@ jobs:
             shasum -a 256 -c SHA256SUMS
           fi
           mkdir -p "$HOME/goose"
-          tar -xf "$ASSET" -C "$HOME/goose"
+          if [[ "$ASSET" == *.zip ]]; then
+            if [ -f "$SYSTEMROOT/System32/tar.exe" ]; then
+              "$SYSTEMROOT/System32/tar.exe" -xf "$ASSET" -C "$HOME/goose"
+            else
+              powershell -NoProfile -Command "Expand-Archive -Force '$ASSET' -DestinationPath '$HOME/goose'"
+            fi
+          else
+            tar -xf "$ASSET" -C "$HOME/goose"
+          fi
           GOOSE_DIR=$(find "$HOME/goose" -maxdepth 2 -type d -name 'goose-v2026.6-*' | head -1)
           echo "$GOOSE_DIR" >> "$GITHUB_PATH"
       - name: Goose version
@@ -103,7 +111,15 @@ jobs:
             shasum -a 256 -c SHA256SUMS
           fi
           mkdir -p "$HOME/goose"
-          tar -xf "${{ matrix.asset }}" -C "$HOME/goose"
+          if [[ "${{ matrix.asset }}" == *.zip ]]; then
+            if [ -f "$SYSTEMROOT/System32/tar.exe" ]; then
+              "$SYSTEMROOT/System32/tar.exe" -xf "${{ matrix.asset }}" -C "$HOME/goose"
+            else
+              powershell -NoProfile -Command "Expand-Archive -Force '${{ matrix.asset }}' -DestinationPath '$HOME/goose'"
+            fi
+          else
+            tar -xf "${{ matrix.asset }}" -C "$HOME/goose"
+          fi
           GOOSE_DIR=$(find "$HOME/goose" -maxdepth 2 -type d -name 'goose-v2026.6-*' | head -1)
           echo "$GOOSE_DIR" >> "$GITHUB_PATH"
       - name: Package haplc archive (binary + stdlib + runtime)
