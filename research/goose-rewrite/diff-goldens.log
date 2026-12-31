@@ -1,0 +1,42 @@
+[PASS] examples\cli-grep.hapl
+[PASS] examples\config-tool.hapl
+[SKIP] examples\datastructures.hapl: no golden emit-c-out or missing source
+[PASS] examples\domain-model.hapl
+[PASS] examples\ffi-demo.hapl
+[PASS] examples\freestanding.hapl
+[PASS] examples\httpd.hapl
+[PASS] examples\interpreter.hapl
+[PASS] examples\json-tool.hapl
+[PASS] examples\kernel-freestanding.hapl
+[PASS] examples\resources.hapl
+[PASS] compiler\std\alloc.hapl
+[PASS] compiler\std\collections.hapl
+[PASS] compiler\std\core.hapl
+[PASS] compiler\std\datastack.hapl
+[PASS] compiler\std\env.hapl
+[PASS] compiler\std\format.hapl
+[PASS] compiler\std\fs.hapl
+[PASS] compiler\std\io.hapl
+[PASS] compiler\std\iter.hapl
+[PASS] compiler\std\json.hapl
+[PASS] compiler\std\math.hapl
+[PASS] compiler\std\net.hapl
+[PASS] compiler\std\path.hapl
+[PASS] compiler\std\process.hapl
+[PASS] compiler\std\result.hapl
+[PASS] compiler\std\testing.hapl
+[PASS] compiler\std\thread.hapl
+[PASS] compiler\std\time.hapl
+[PASS] compiler\std\trap.hapl
+[PASS] spec\corpus\a1-semantic-domain.hapl
+[SKIP] spec\corpus\a2-contracts-generics.hapl: no golden emit-c-out or missing source
+[SKIP] spec\corpus\a3-resource-memory.hapl: no golden emit-c-out or missing source
+[PASS] spec\corpus\a4-cli-app.hapl
+[SKIP] spec\corpus\b1-semantic-domain.hapl: no golden emit-c-out or missing source
+[SKIP] spec\corpus\b2-contracts-generics.hapl: no golden emit-c-out or missing source
+[SKIP] spec\corpus\b3-resource-memory.hapl: no golden emit-c-out or missing source
+[SKIP] spec\corpus\b4-cli-app.hapl: no golden emit-c-out or missing source
+[PASS] examples\multi\src\main.hapl
+[PASS] examples\multi\src\model.hapl
+[PASS] examples\multi\src\pricing.hapl
+== diff_goldens: 34/34 identical, 0 failures ==

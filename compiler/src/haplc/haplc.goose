@@ -18,3 +18,5 @@ import stackuse;
 import lint;
 import mlir;
 import cgen;
+import spawn;
+import lsp;

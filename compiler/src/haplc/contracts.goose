@@ -3,13 +3,16 @@
 // Tier 1: constant propagation + interval analysis; every clause
 // site is proven/disproven/unknown — unknown is NEVER proven
 // (warning + runtime check under check-unknown policy).
-// Tier-3 SMT *translation* is ported; solver *execution* awaits the
-// G5 spawn shim (returns None => UNKNOWN preserved, honest).
+// Tier-3 SMT translation + execution (via the G5 spawn shim;
+// solver absence/failure preserves UNKNOWN, never proven).
 // Sites append to cx.sites for the backend (G4).
 // Pipeline order: contracts run on the AST before HLIR (as in Rust).
 
 import std;
+import os;
 import cx;
+import loader;
+import spawn;
 import diag;
 import ty;
 import lexer;
@@ -1652,9 +1655,29 @@ fn analyze_contracts(cx: Cx&, smt_enabled: bool) -> i64, i64 {
 // ---- Tier-3 SMT translation (execution deferred to G5 spawn shim) ----
 
 fn smt_run_solver(script: u8[:]) -> u8[:], bool {
-    // TODO(G5): spawn $Z3 via the process shim. Until then every SMT
-    // attempt preserves UNKNOWN (never upgrades to proven).
-    return "", false;
+    // Run $Z3 (default `z3`) -smt2 -in with the script on stdin via a
+    // temp file + the spawn shim. Any spawn failure returns false so
+    // callers preserve UNKNOWN (never upgraded to proven), matching
+    // contracts.rs run_smt_solver.
+    var solver: u8[>..] = [];
+    if !env("Z3", solver) || solver.len == 0 {
+        solver.clear();
+        solver.append("z3");
+    }
+    var script_path: u8[>..] = [];
+    format(script_path, ".hapl_smt_", time_ns(), ".smt2");
+    if !write_file(script_path, script) { return "", false; }
+    var argv: const u8[:][>..] = [];
+    argv.push(ld_arena_copy(solver));
+    argv.push("-smt2");
+    argv.push("-in");
+    var sout: u8[>..] = [];
+    var serr: u8[>..] = [];
+    let rc = spawn_capture(argv, "", script_path, sout, serr);
+    delete_file(script_path);
+    if rc < 0 { return "", false; }
+    if rc != 0 && sout.len == 0 { return "", false; }
+    return ld_arena_copy(sout), true;
 }
 
 fn smt_key(site: i64, callee_ids: dictionary<i64, bool>&, sym: i64) -> i64 {

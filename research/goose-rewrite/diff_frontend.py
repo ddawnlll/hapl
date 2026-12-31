@@ -32,7 +32,13 @@ LOADER_EXPECTED = {
     "spec/corpus/a2-contracts-generics.hapl": [("oracle", "HAPL_RESOLVE_MODULE_PRIVATE")],
     "spec/corpus/a3-resource-memory.hapl": [("oracle", "HAPL_RESOLVE_IMPORT_NOT_FOUND")],
     "examples/resources.hapl": [("goose", "HAPL_RESOLVE_UNDEFINED_VARIANT")],
+    # frontend-check is the single-file dev shim (no loader); the real
+    # `check` command resolves counter_add via std/datastack and is clean.
+    "examples/kernel-freestanding.hapl": [("goose", "HAPL_RESOLVE_UNDEFINED_NAME")],
 }
+
+def norm(b):
+    return b.replace(b"\r\n", b"\n")
 
 def run(args, timeout=120):
     r = subprocess.run(args, capture_output=True, timeout=timeout)
@@ -75,26 +81,31 @@ def main() -> int:
                 copy = pathlib.Path(cd) / f.name
                 shutil.copyfile(f, copy)
                 oc, oso, ose = run([str(ORACLE), "fmt", str(copy)])
+                # Goose fmt is in-place too (real driver): format a temp
+                # copy and compare file bytes, CRLF-normalized (this
+                # Windows tree is CRLF; oracle goldens are LF).
+                copy2 = pathlib.Path(cd) / ("g_" + f.name)
+                shutil.copyfile(f, copy2)
+                gc, gso, gse = run([str(goose), "fmt", str(copy2)])
                 if oc != 0:
-                    gc, gso, gse = run([str(goose), "fmt", str(f)])
                     if gc != 0:
                         log(f"[fmt] PASS-ERROR {rel}: both reject (oracle={oc} goose={gc})")
                     else:
                         log(f"[fmt] FAIL {rel}: oracle rejects ({oc}) but goose accepts")
                         failures += 1
                 else:
-                    oracle_bytes = copy.read_bytes()
-                    gc, gso, gse = run([str(goose), "fmt", str(f)])
+                    oracle_bytes = norm(copy.read_bytes())
+                    goose_bytes = norm(copy2.read_bytes()) if copy2.exists() else b""
                     if gc != 0:
                         log(f"[fmt] FAIL {rel}: goose fmt exit={gc} stderr={gse[:200]!r}")
                         failures += 1
-                    elif gso != oracle_bytes:
-                        log(f"[fmt] FAIL {rel}: bytes differ (oracle {len(oracle_bytes)}B vs goose {len(gso)}B)")
-                        for i in range(min(len(oracle_bytes), len(gso))):
-                            if oracle_bytes[i] != gso[i]:
+                    elif goose_bytes != oracle_bytes:
+                        log(f"[fmt] FAIL {rel}: bytes differ (oracle {len(oracle_bytes)}B vs goose {len(goose_bytes)}B)")
+                        for i in range(min(len(oracle_bytes), len(goose_bytes))):
+                            if oracle_bytes[i] != goose_bytes[i]:
                                 lo = max(0, i - 60)
                                 log(f"  first diff at byte {i}: oracle={oracle_bytes[lo:i+60]!r}")
-                                log(f"                     goose ={gso[lo:i+60]!r}")
+                                log(f"                     goose ={goose_bytes[lo:i+60]!r}")
                                 break
                         failures += 1
                     else:

@@ -526,8 +526,20 @@ fn align_up(v: i64, a: i64) -> i64 {
 recursive fn layout_rec(cx: Cx&, ty: i64) -> i64, i64 {
     let t = cx.ctys[ty];
     if t.kind == CT_PARAM {
-        let got = subst_lookup(cx, t.a);
-        if got >= 0 { return layout_rec(cx, got); }
+        // Follow substitution links iteratively: a param can map to
+        // itself (e.g. laying out Result[T, E] frames T->T), which
+        // must terminate as the default pointer size instead of
+        // recursing forever.
+        var cur_ty = ty;
+        var steps = 0;
+        while steps < 64 {
+            let ct = cx.ctys[cur_ty];
+            if ct.kind != CT_PARAM { return layout_rec(cx, cur_ty); }
+            let got = subst_lookup(cx, ct.a);
+            if got < 0 || got == cur_ty { return 8, 8; }
+            cur_ty = got;
+            steps += 1;
+        }
         return 8, 8;
     }
     if t.kind == CT_BOOL { return 1, 1; }
@@ -680,7 +692,7 @@ recursive fn field_offset_rec(cx: Cx&, ty: i64, field: u8[:]) -> i64 {
     let t = cx.ctys[ty];
     if t.kind == CT_PARAM {
         let got = subst_lookup(cx, t.a);
-        if got >= 0 { return field_offset_rec(cx, got, field); }
+        if got >= 0 && got != ty { return field_offset_rec(cx, got, field); }
         return -1;
     }
     if t.kind == CT_NOMINAL {

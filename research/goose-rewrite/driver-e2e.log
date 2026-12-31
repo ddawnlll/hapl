@@ -1,0 +1,24 @@
+[PASS] new_scaffold
+[PASS] run_hello
+[PASS] run_with_args
+[PASS] test_smoke
+[PASS] test_json
+[PASS] build_exe
+[PASS] built_exe_runs
+[PASS] fmt_check_clean
+[PASS] query_symbols
+[PASS] check_json_note
+[PASS] lint_clean
+[PASS] doc_gen
+[PASS] explain
+[PASS] clean
+[PASS] fix_dry_run
+[PASS] fix_applies
+[PASS] stdlib_fs_collections_env
+[PASS] freestanding_compiles
+[PASS] datastructures_no_crash
+[PASS] multi_module_same_name
+[PASS] deep_nesting_no_crash
+[PASS] garbage_no_crash
+[PASS] lsp_smoke
+== driver_e2e: ALL PASS ==

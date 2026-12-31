@@ -294,7 +294,7 @@ fn emit_header(cx: Cx&, module: u8[:], include_private: bool, out: u8[>..]&) {
                 out.append(mstr_text(cx, cx.kids[cur].v));
                 cur = cx.kids[cur].next;
             }
-            format(out, ");\n}} ", tname, ";\n");
+            format(out, ");\n} ", tname, ";\n");
         } else if td.kind == MTD_SLICE {
             format(out, "struct ", tname, " {\n    ", mstr_text(cx, td.a), "* ptr;\n    size_t len;\n};\n");
         } else if td.kind == MTD_VEC {
@@ -755,8 +755,9 @@ recursive fn cg_expr(cx: Cx&, e: i64, out: u8[>..]&) {
         out.push('(');
         cg_expr(cx, x.a, out);
         out.append(").fn)(");
+        out.push('(');
         cg_expr(cx, x.a, out);
-        out.append(".env");
+        out.append(").env");
         var cur = x.kid0;
         while cur >= 0 {
             let a = cx.mcargs[cur];
