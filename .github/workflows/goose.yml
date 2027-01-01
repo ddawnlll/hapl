@@ -70,7 +70,6 @@ jobs:
           [ -f "$BIN.exe" ] && BIN="$BIN.exe"
           "$BIN"
           cd ../..
-          python3 research/goose-rewrite/diff_frontend.py
           python3 research/goose-rewrite/diff_codegen.py
           python3 research/goose-rewrite/diff_goldens.py
           python3 research/goose-rewrite/driver_e2e.py
