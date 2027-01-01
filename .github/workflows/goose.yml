@@ -19,6 +19,8 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Install Goose (pinned, SHA256SUMS-verified)
         shell: bash
         run: |
@@ -91,6 +93,57 @@ jobs:
           BIN=compiler/target/goose/haplc
           [ -f "$BIN.exe" ] && BIN="$BIN.exe"
           "$BIN" --version
+
+  # This is the only Rust use in CI: build a frozen pre-G7 oracle in a
+  # temporary worktree, then run the exact frontend/codegen differential.
+  oracle-differential:
+    if: github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Goose v2026.6 (pinned, SHA256SUMS-verified)
+        shell: bash
+        run: |
+          set -euo pipefail
+          ASSET=goose-v2026.6-linux-x64.tar.gz
+          base="https://github.com/aardappel/goose/releases/download/$GOOSE_VERSION"
+          curl -fsSL -o "$ASSET" "$base/$ASSET"
+          curl -fsSL -o SHA256SUMS "$base/SHA256SUMS"
+          sha256sum -c --ignore-missing SHA256SUMS
+          mkdir -p "$HOME/goose"
+          tar -xf "$ASSET" -C "$HOME/goose"
+          GOOSE_DIR=$(find "$HOME/goose" -maxdepth 2 -type d -name 'goose-v2026.6-*' | head -1)
+          echo "$GOOSE_DIR" >> "$GITHUB_PATH"
+      - name: Build Goose compiler
+        run: goose build compiler/src/main.goose -O2 -o compiler/target/goose/haplc
+      - name: Build frozen pre-G7 Rust oracle outside the Goose tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/hapl-rust-oracle" d074c51
+          cargo build --release --manifest-path "$RUNNER_TEMP/hapl-rust-oracle/compiler/Cargo.toml"
+      - name: Run required frontend + codegen differential command
+        env:
+          HAPL_ORACLE: ${{ runner.temp }}/hapl-rust-oracle/compiler/target/release/haplc
+          HAPL_GOOSE_BIN: ${{ github.workspace }}/compiler/target/goose/haplc
+        run: python research/goose-rewrite/diff_codegen.py && python research/goose-rewrite/diff_frontend.py
+      - name: Upload required differential logs
+        uses: actions/upload-artifact@v4
+        with:
+          name: required-differential-logs-${{ github.run_id }}
+          path: |
+            research/goose-rewrite/diff-codegen.log
+            research/goose-rewrite/diff-frontend.log
+          if-no-files-found: error
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

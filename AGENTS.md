@@ -47,7 +47,10 @@ re-running the full suite + bounded-memory harness) and a C11/C17
 compiler (`cc`, `clang`, `gcc`, or MSVC `cl`) for `build` and codegen
 tests. Codegen differentials skip sanitizer cases when no ASan/UBSan
 is available. No network, Rust, OCaml, Zig, or AI service is needed
-to build/test HAPL. The Rust implementation survives in git history
+to build/test HAPL locally. The main-branch oracle-differential CI job
+uses the frozen Rust compiler at commit `d074c51` in a temporary external
+worktree solely for oracle comparison; it is not part of the Goose build
+or shipped compiler. The Rust implementation survives in git history
 and the v0.1.x tags only.
 
 ## Compiler architecture (compiler/src/)
