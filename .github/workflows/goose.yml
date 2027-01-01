@@ -166,3 +166,41 @@ jobs:
         with:
           files: dist/*
           fail_on_unmatched_files: true
+
+  smoke-published-release-asset:
+    if: github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Download published Linux release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v0.2.0 --repo "$GITHUB_REPOSITORY" --pattern 'haplc-v0.2.0-linux-x64.tar.gz' --dir "$RUNNER_TEMP/release"
+      - name: Smoke-run the published asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOG="$GITHUB_WORKSPACE/release-asset-smoke.log"
+          ASSET="$RUNNER_TEMP/release/haplc-v0.2.0-linux-x64.tar.gz"
+          echo "release=https://github.com/$GITHUB_REPOSITORY/releases/tag/v0.2.0" | tee "$LOG"
+          echo "asset=haplc-v0.2.0-linux-x64.tar.gz" | tee -a "$LOG"
+          mkdir -p "$RUNNER_TEMP/release/unpacked"
+          tar -xzf "$ASSET" -C "$RUNNER_TEMP/release/unpacked"
+          PKG="$RUNNER_TEMP/release/unpacked/haplc-v0.2.0-linux-x64"
+          (cd "$PKG" && ./haplc --version) | tee -a "$LOG"
+          cat > "$PKG/smoke.hapl" <<'EOF'
+          from "std/io" use println
+          pub abstraction main of lambda() -> Int32 {
+              println("published release smoke ok")
+              0
+          }
+          EOF
+          (cd "$PKG" && ./haplc run smoke.hapl) | tee -a "$LOG"
+      - name: Upload published asset smoke log
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-asset-smoke-${{ github.run_id }}
+          path: release-asset-smoke.log
+          if-no-files-found: error
