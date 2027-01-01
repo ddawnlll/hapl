@@ -1,10 +1,10 @@
 [fmt] PASS spec/corpus/a1-semantic-domain.hapl (1948B)
 [check] PASS spec/corpus/a1-semantic-domain.hapl (0 frontend diags)
 [fmt] PASS spec/corpus/a2-contracts-generics.hapl (1111B)
-[check] DIVERGENCE-LOADER spec/corpus/a2-contracts-generics.hapl: asserted loader-absence diff [('oracle', 'HAPL_RESOLVE_MODULE_PRIVATE')]
+[check] EXPECTED-SHIM-ONLY spec/corpus/a2-contracts-generics.hapl: single-file frontend-check difference [('oracle', 'HAPL_RESOLVE_MODULE_PRIVATE')]; full-loader parity verified in diff-loader.log
     HAPL_RESOLVE_MODULE_PRIVATE: 'EmptyError' is not imported in this module (add `from ... use EmptyError`)
 [fmt] PASS spec/corpus/a3-resource-memory.hapl (1340B)
-[check] DIVERGENCE-LOADER spec/corpus/a3-resource-memory.hapl: asserted loader-absence diff [('oracle', 'HAPL_RESOLVE_IMPORT_NOT_FOUND')]
+[check] EXPECTED-SHIM-ONLY spec/corpus/a3-resource-memory.hapl: single-file frontend-check difference [('oracle', 'HAPL_RESOLVE_IMPORT_NOT_FOUND')]; full-loader parity verified in diff-loader.log
     HAPL_RESOLVE_IMPORT_NOT_FOUND: module has no declaration 'IoError' to import
 [fmt] PASS spec/corpus/a4-cli-app.hapl (707B)
 [check] PASS spec/corpus/a4-cli-app.hapl (0 frontend diags)
@@ -75,6 +75,7 @@
 [fmt] PASS examples/kernel-freestanding.hapl (1147B)
 [check] PASS examples/kernel-freestanding.hapl (0 frontend diags)
 [fmt] PASS examples/resources.hapl (1955B)
-[check] DIVERGENCE-LOADER examples/resources.hapl: asserted loader-absence diff [('goose', 'HAPL_RESOLVE_UNDEFINED_VARIANT')]
+[check] EXPECTED-SHIM-ONLY examples/resources.hapl: single-file frontend-check difference [('goose', 'HAPL_RESOLVE_UNDEFINED_VARIANT')]; full-loader parity verified in diff-loader.log
     HAPL_RESOLVE_UNDEFINED_VARIANT: undefined variant 'NotFound'
+[post-G5 loader closure] see diff-loader.log: all 4 full-driver check outcomes match the frozen oracle baselines.
 == diff_frontend: ALL PASS ==

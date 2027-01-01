@@ -1,0 +1,5 @@
+[PASS] spec/corpus/a2-contracts-generics.hapl: real-loader check matches HAPL_RESOLVE_MODULE_PRIVATE mentioning 'EmptyError' (oracle baseline)
+[PASS] spec/corpus/a3-resource-memory.hapl: real-loader check matches HAPL_RESOLVE_IMPORT_NOT_FOUND mentioning 'IoError' (oracle baseline)
+[PASS] examples/resources.hapl: real-loader check matches no frontend diagnostics (oracle baseline)
+[PASS] examples/kernel-freestanding.hapl: real-loader check matches no frontend diagnostics (oracle baseline)
+== diff_loader: ALL PASS ==
