@@ -11,7 +11,7 @@ is CRLF, which shifts byte spans equally in both compilers.
 Log: research/goose-rewrite/diff-goldens.log
 Env: HAPL_GOOSE_BIN overrides the shim path (default: build temp).
 """
-import os, pathlib, subprocess, sys, tempfile
+import os, pathlib, re, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 GOLDENS = ROOT / "research" / "goose-rewrite" / "oracle" / "goldens"
@@ -61,12 +61,15 @@ def main() -> int:
             r = subprocess.run([str(shim), "emit-c", str(src), "--out", str(out_dir)],
                                cwd=ROOT, capture_output=True, text=True, timeout=300)
             golden_files = sorted(p.name for p in golden_out.iterdir() if p.is_file())
+            source_text = src.read_text(encoding="utf-8")
+            std_imports = sorted(set(re.findall(r'^\s*from\s+"(std/[^"]+)"', source_text, re.MULTILINE)))
+            imports_label = ",".join(std_imports) if std_imports else "none"
             if r.returncode != 0:
                 # oracle emit-c may also have failed (empty golden dir
                 # handled above); record but inspect golden contents
                 if golden_files:
                     failures.append(f"{rel}: emit-c exit={r.returncode} stderr={r.stderr[:200]!r}")
-                    log(f"[FAIL] {rel}: emit-c exit={r.returncode}")
+                    log(f"[FAIL] {rel}: imports=[{imports_label}] emit-c exit={r.returncode}")
                 else:
                     log(f"[FAIL] {rel}: emit-c exit={r.returncode} (golden empty)")
                     failures.append(f"{rel}: emit-c exit={r.returncode}")
@@ -80,10 +83,10 @@ def main() -> int:
             extra = sorted(ours - set(golden_files))
             if diffs or extra:
                 failures.append(f"{rel}: diffs={diffs} extra={extra}")
-                log(f"[FAIL] {rel}: diffs={diffs} extra={extra}")
+                log(f"[FAIL] {rel}: imports=[{imports_label}] diffs={diffs} extra={extra}")
             else:
                 identical += 1
-                log(f"[PASS] {rel}")
+                log(f"[PASS] {rel}: std-imports=[{imports_label}] identical-output-files={len(golden_files)}")
         log(f"== diff_goldens: {identical}/{total} identical, {len(failures)} failures ==")
         LOG.write_text("\n".join(lines) + "\n")
         return 1 if failures else 0

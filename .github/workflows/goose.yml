@@ -73,6 +73,15 @@ jobs:
           python3 research/goose-rewrite/diff_codegen.py
           python3 research/goose-rewrite/diff_goldens.py
           python3 research/goose-rewrite/driver_e2e.py
+      - name: Upload differential logs
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: differential-logs-${{ github.run_id }}
+          path: |
+            research/goose-rewrite/diff-codegen.log
+            research/goose-rewrite/diff-goldens.log
+          if-no-files-found: error
       - name: Smoke --version
         shell: bash
         run: |
