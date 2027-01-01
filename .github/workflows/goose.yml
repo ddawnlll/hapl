@@ -68,7 +68,7 @@ jobs:
           goose build frontend_test.goose -o ../target/goose/frontend_test
           BIN=../target/goose/frontend_test
           [ -f "$BIN.exe" ] && BIN="$BIN.exe"
-          "$BIN"
+          "$BIN" | tee "$GITHUB_WORKSPACE/research/goose-rewrite/goose-suite-ci.log"
           cd ../..
           python3 research/goose-rewrite/diff_codegen.py
           python3 research/goose-rewrite/diff_goldens.py
@@ -79,6 +79,7 @@ jobs:
         with:
           name: differential-logs-${{ github.run_id }}
           path: |
+            research/goose-rewrite/goose-suite-ci.log
             research/goose-rewrite/diff-codegen.log
             research/goose-rewrite/diff-goldens.log
           if-no-files-found: error
