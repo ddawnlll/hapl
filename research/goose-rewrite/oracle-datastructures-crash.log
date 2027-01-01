@@ -1,0 +1,8 @@
+Frozen Rust oracle reproduction for examples/datastructures.hapl
+
+Oracle source: pre-G7 commit d074c51 (Rust haplc v0.1.0), built with cargo build --release in a temporary worktree outside the published Goose checkout.
+Command: haplc emit-c examples/datastructures.hapl --out /tmp/hapl-datastructures-oracle/out
+Observed exit status: 127 (process abort on this Windows host)
+Observed stderr: thread '<unknown>' (...) has overflowed its stack
+
+The oracle did not create an emit-c output tree, so byte-for-byte comparison is impossible for this case. Goose emits a non-empty C tree; `diff_goldens.py` verifies that behavior and reports it as a documented oracle-crash divergence rather than silently skipping it. The matching Goose behavior is additionally exercised by the bounded-memory harness and `driver_e2e.py`.
