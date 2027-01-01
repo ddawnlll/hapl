@@ -59,7 +59,7 @@
 [fmt] PASS examples/config-tool.hapl (2426B)
 [check] PASS examples/config-tool.hapl (0 frontend diags)
 [fmt] PASS examples/datastructures.hapl (4148B)
-[check] KNOWN-DIVERGENCE examples/datastructures.hapl: oracle exit=3221225725 (crash) goose exit=0
+[check] KNOWN-DIVERGENCE examples/datastructures.hapl: oracle exit=-6 (crash) goose exit=0
 [fmt] PASS examples/domain-model.hapl (3990B)
 [check] PASS examples/domain-model.hapl (0 frontend diags)
 [fmt] PASS examples/ffi-demo.hapl (556B)
