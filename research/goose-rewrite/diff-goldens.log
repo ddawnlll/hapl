@@ -1,42 +1,42 @@
-[PASS] examples/cli-grep.hapl: std-imports=[std/env,std/fs,std/io] identical-output-files=13
-[PASS] examples/config-tool.hapl: std-imports=[std/env,std/fs,std/io] identical-output-files=13
-[SKIP] examples/datastructures.hapl: no golden emit-c-out or missing source
-[PASS] examples/domain-model.hapl: std-imports=[std/core,std/io] identical-output-files=9
-[PASS] examples/ffi-demo.hapl: std-imports=[std/io] identical-output-files=7
-[PASS] examples/freestanding.hapl: std-imports=[none] identical-output-files=5
-[PASS] examples/httpd.hapl: std-imports=[std/core,std/env,std/io,std/math,std/net] identical-output-files=15
-[PASS] examples/interpreter.hapl: std-imports=[std/env,std/io] identical-output-files=9
-[PASS] examples/json-tool.hapl: std-imports=[std/env,std/fs,std/io,std/json] identical-output-files=15
-[PASS] examples/kernel-freestanding.hapl: std-imports=[std/core,std/datastack] identical-output-files=9
-[PASS] examples/resources.hapl: std-imports=[std/alloc,std/core,std/env,std/fs,std/io,std/thread] identical-output-files=17
-[PASS] compiler/std/alloc.hapl: std-imports=[std/io] identical-output-files=7
-[PASS] compiler/std/collections.hapl: std-imports=[std/core] identical-output-files=7
-[PASS] compiler/std/core.hapl: std-imports=[none] identical-output-files=5
-[PASS] compiler/std/datastack.hapl: std-imports=[none] identical-output-files=5
-[PASS] compiler/std/env.hapl: std-imports=[none] identical-output-files=5
-[PASS] compiler/std/format.hapl: std-imports=[std/io] identical-output-files=7
-[PASS] compiler/std/fs.hapl: std-imports=[std/core,std/io] identical-output-files=9
-[PASS] compiler/std/io.hapl: std-imports=[none] identical-output-files=5
-[PASS] compiler/std/iter.hapl: std-imports=[none] identical-output-files=5
-[PASS] compiler/std/json.hapl: std-imports=[std/io] identical-output-files=7
-[PASS] compiler/std/math.hapl: std-imports=[none] identical-output-files=5
-[PASS] compiler/std/net.hapl: std-imports=[std/core,std/io] identical-output-files=9
-[PASS] compiler/std/path.hapl: std-imports=[std/io] identical-output-files=7
-[PASS] compiler/std/process.hapl: std-imports=[std/core,std/io] identical-output-files=9
-[PASS] compiler/std/result.hapl: std-imports=[none] identical-output-files=5
-[PASS] compiler/std/testing.hapl: std-imports=[std/io] identical-output-files=7
-[PASS] compiler/std/thread.hapl: std-imports=[none] identical-output-files=5
-[PASS] compiler/std/time.hapl: std-imports=[none] identical-output-files=5
-[PASS] compiler/std/trap.hapl: std-imports=[none] identical-output-files=5
-[PASS] spec/corpus/a1-semantic-domain.hapl: std-imports=[none] identical-output-files=5
-[SKIP] spec/corpus/a2-contracts-generics.hapl: no golden emit-c-out or missing source
-[SKIP] spec/corpus/a3-resource-memory.hapl: no golden emit-c-out or missing source
-[PASS] spec/corpus/a4-cli-app.hapl: std-imports=[std/core,std/env,std/io] identical-output-files=11
-[SKIP] spec/corpus/b1-semantic-domain.hapl: no golden emit-c-out or missing source
-[SKIP] spec/corpus/b2-contracts-generics.hapl: no golden emit-c-out or missing source
-[SKIP] spec/corpus/b3-resource-memory.hapl: no golden emit-c-out or missing source
-[SKIP] spec/corpus/b4-cli-app.hapl: no golden emit-c-out or missing source
-[PASS] examples/multi/src/main.hapl: std-imports=[std/io] identical-output-files=11
-[PASS] examples/multi/src/model.hapl: std-imports=[none] identical-output-files=5
-[PASS] examples/multi/src/pricing.hapl: std-imports=[none] identical-output-files=7
+[PASS] examples\cli-grep.hapl: std-imports=[std/env,std/fs,std/io] identical-output-files=13
+[PASS] examples\config-tool.hapl: std-imports=[std/env,std/fs,std/io] identical-output-files=13
+[SKIP] examples\datastructures.hapl: no golden emit-c-out or missing source
+[PASS] examples\domain-model.hapl: std-imports=[std/core,std/io] identical-output-files=9
+[PASS] examples\ffi-demo.hapl: std-imports=[std/io] identical-output-files=7
+[PASS] examples\freestanding.hapl: std-imports=[none] identical-output-files=5
+[PASS] examples\httpd.hapl: std-imports=[std/core,std/env,std/io,std/math,std/net] identical-output-files=15
+[PASS] examples\interpreter.hapl: std-imports=[std/env,std/io] identical-output-files=9
+[PASS] examples\json-tool.hapl: std-imports=[std/env,std/fs,std/io,std/json] identical-output-files=15
+[PASS] examples\kernel-freestanding.hapl: std-imports=[std/core,std/datastack] identical-output-files=9
+[PASS] examples\resources.hapl: std-imports=[std/alloc,std/core,std/env,std/fs,std/io,std/thread] identical-output-files=17
+[PASS] compiler\std\alloc.hapl: std-imports=[std/io] identical-output-files=7
+[PASS] compiler\std\collections.hapl: std-imports=[std/core] identical-output-files=7
+[PASS] compiler\std\core.hapl: std-imports=[none] identical-output-files=5
+[PASS] compiler\std\datastack.hapl: std-imports=[none] identical-output-files=5
+[PASS] compiler\std\env.hapl: std-imports=[none] identical-output-files=5
+[PASS] compiler\std\format.hapl: std-imports=[std/io] identical-output-files=7
+[PASS] compiler\std\fs.hapl: std-imports=[std/core,std/io] identical-output-files=9
+[PASS] compiler\std\io.hapl: std-imports=[none] identical-output-files=5
+[PASS] compiler\std\iter.hapl: std-imports=[none] identical-output-files=5
+[PASS] compiler\std\json.hapl: std-imports=[std/io] identical-output-files=7
+[PASS] compiler\std\math.hapl: std-imports=[none] identical-output-files=5
+[PASS] compiler\std\net.hapl: std-imports=[std/core,std/io] identical-output-files=9
+[PASS] compiler\std\path.hapl: std-imports=[std/io] identical-output-files=7
+[PASS] compiler\std\process.hapl: std-imports=[std/core,std/io] identical-output-files=9
+[PASS] compiler\std\result.hapl: std-imports=[none] identical-output-files=5
+[PASS] compiler\std\testing.hapl: std-imports=[std/io] identical-output-files=7
+[PASS] compiler\std\thread.hapl: std-imports=[none] identical-output-files=5
+[PASS] compiler\std\time.hapl: std-imports=[none] identical-output-files=5
+[PASS] compiler\std\trap.hapl: std-imports=[none] identical-output-files=5
+[PASS] spec\corpus\a1-semantic-domain.hapl: std-imports=[none] identical-output-files=5
+[SKIP] spec\corpus\a2-contracts-generics.hapl: no golden emit-c-out or missing source
+[SKIP] spec\corpus\a3-resource-memory.hapl: no golden emit-c-out or missing source
+[PASS] spec\corpus\a4-cli-app.hapl: std-imports=[std/core,std/env,std/io] identical-output-files=11
+[SKIP] spec\corpus\b1-semantic-domain.hapl: no golden emit-c-out or missing source
+[SKIP] spec\corpus\b2-contracts-generics.hapl: no golden emit-c-out or missing source
+[SKIP] spec\corpus\b3-resource-memory.hapl: no golden emit-c-out or missing source
+[SKIP] spec\corpus\b4-cli-app.hapl: no golden emit-c-out or missing source
+[PASS] examples\multi\src\main.hapl: std-imports=[std/io] identical-output-files=11
+[PASS] examples\multi\src\model.hapl: std-imports=[none] identical-output-files=5
+[PASS] examples\multi\src\pricing.hapl: std-imports=[none] identical-output-files=7
 == diff_goldens: 34/34 identical, 0 failures ==

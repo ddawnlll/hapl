@@ -1,7 +1,7 @@
-cc available: True (/usr/bin/cc)
+cc available: True (C:\Users\lgtm\scoop\apps\gcc\current\bin\gcc.EXE)
 [PASS] hello_world: exit=0 stdout='Hello, HAPL!\n' expected='Hello, HAPL!\n' stderr=''
 [PASS] arithmetic: exit=0 stdout='42\n0\n' expected='42\n0\n' stderr=''
-[PASS] overflow_traps: exit=-6 stderr_has='overflow' out='' err='hapl: runtime failure: integer overflow (add)\n'
+[PASS] overflow_traps: exit=3 stderr_has='overflow' out='' err='hapl: runtime failure: integer overflow (add)\n'
 [PASS] semantic_ops: exit=0 stdout='42\n11000\n' expected='42\n11000\n' stderr=''
 [PASS] enum_try: exit=0 stdout='7000\n' expected='7000\n' stderr=''
 [PASS] loops_for: exit=0 stdout='5050\n42\n' expected='5050\n42\n' stderr=''
@@ -11,10 +11,11 @@ cc available: True (/usr/bin/cc)
 [PASS] recursive_enum: exit=0 stdout='42\n' expected='42\n' stderr=''
 [PASS] struct_with: exit=0 stdout='42\n100\n' expected='42\n100\n' stderr=''
 [PASS] conformance_min_of_builtin_and_custom: exit=0 stdout='2\n2\n' expected='2\n2\n' stderr=''
-sanitize available: True
-[PASS] sanitizers_clean: exit=0 out='Hello, HAPL!\n' err=''
+sanitize available: False
+[SKIP] sanitizers_clean (no ASan/UBSan on this host)
 [PASS] freestanding_runtime_compiles: 
-[PASS] drop_glue: exit=0 out='2\n2\nearly-local\n' err=''
+[PASS] drop_glue (plain): exit=0 out='2\n2\nearly-local\n' err=''
+[SKIP] drop_glue sanitizers (no ASan/UBSan on this host)
 [PASS] emission_deterministic
 [PASS] checked_helper_present: 
 == diff_codegen: ALL PASS ==
