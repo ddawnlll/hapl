@@ -17,5 +17,5 @@ sanitize available: False
 [SKIP] drop_glue sanitizers (no ASan/UBSan on this host)
 [PASS] emission_deterministic
 [PASS] checked_helper_present: 
-[SKIP-LOADER] conformance_min_of_builtin_and_custom (needs std/core loader; G5)
+[PASS] conformance_min_of_builtin_and_custom: exit=0 stdout='2\n2\n' expected='2\n2\n' stderr=''
 == diff_codegen: ALL PASS ==
