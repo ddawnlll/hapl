@@ -71,6 +71,7 @@ jobs:
           "$BIN"
           cd ../..
           python3 research/goose-rewrite/diff_codegen.py
+          python3 research/goose-rewrite/diff_goldens.py
           python3 research/goose-rewrite/driver_e2e.py
       - name: Smoke --version
         shell: bash

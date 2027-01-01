@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Codegen end-to-end differential: Goose shim emit-c -> cc -> run.
 
-Ports compiler/tests/codegen.rs expectations to the pre-loader shim
-(sources only use println/intrinsics + self-contained decls, so no
-loader is needed except conformance_min_of which is recorded as
-loader-blocked until G5).
+Ports compiler/tests/codegen.rs expectations through the Goose compiler,
+including stdlib-importing generic conformance code now that the G5
+multi-module loader is available.
 
 Run from repo root: python3 research/goose-rewrite/diff_codegen.py
 Log: research/goose-rewrite/diff-codegen.log
@@ -37,6 +36,7 @@ CASES = [
     ("interpolation", 'from "std/io" use println\npub abstraction main of lambda() -> Int32 {\n    bind who: String = "HAPL"\n    println("n={40 + 2} {who}!")\n    0\n}\n', "n=42 HAPL!\n", 0, ""),
     ("recursive_enum", 'from "std/io" use println\npub abstraction IntList of enum {\n    Nil,\n    Cons(Int64, IntList),\n}\npub abstraction sum_list of lambda(xs: IntList) -> Int64 {\n    match xs {\n        IntList.Nil => 0,\n        IntList.Cons(h, t) => h + sum_list(t),\n    }\n}\npub abstraction main of lambda() -> Int32 {\n    println(sum_list(IntList.Cons(20, IntList.Cons(22, IntList.Nil))))\n    0\n}\n', "42\n", 0, ""),
     ("struct_with", 'from "std/io" use println\npub abstraction Account of struct { balance: Int64, }\npub abstraction main of lambda() -> Int32 {\n    bind acct: Account = Account which { balance: 100 }\n    bind acct2: Account = acct with { balance: 42 }\n    println(acct2.balance)\n    println(acct.balance)\n    0\n}\n', "42\n100\n", 0, ""),
+    ("conformance_min_of_builtin_and_custom", 'from "std/io" use println\nfrom "std/core" use OrderedInt, Comparable, EmptyError\npub abstraction min_of[T: Comparable[T]] of lambda(xs: [T]) -> Result[T, EmptyError]\n    requires xs.length > 0\n{\n    bind mut best: T = xs[0]\n    bind mut i: UIntSize = 1\n    while i < xs.length {\n        if xs[i].compare(best) == Ordering.Less {\n            best = xs[i]\n        }\n        i += 1\n    }\n    Ok(best)\n}\npub abstraction main of lambda() -> Int32 {\n    match min_of([40, 2, 99]) {\n        Ok(v) => println(v),\n        Err(_) => println(0 - 1),\n    }\n    bind wrapped: [OrderedInt] = [OrderedInt which { value: 40 }, OrderedInt which { value: 2 }, OrderedInt which { value: 99 }]\n    match min_of(wrapped) {\n        Ok(v) => println(v.value),\n        Err(_) => println(0 - 2),\n    }\n    0\n}\n', "2\n2\n", 0, ""),
 ]
 
 DROP_GLUE = 'from "std/io" use println\npub abstraction Box of struct { label: String, values: Vec[String], }\npub abstraction make_box of lambda(tag: String, n: Int64) -> Box {\n    bind mut b: Box = Box which { label: tag + "-x", values: vec_new() }\n    bind mut i: Int64 = 0\n    while i < n {\n        b.values.push(tag + i.to_string())\n        i += 1\n    }\n    b\n}\npub abstraction main of lambda() -> Int32 {\n    bind mut i: Int64 = 0\n    while i < 500 {\n        bind s: String = "iter-" + i.to_string()\n        bind mut v: Vec[String] = vec_new()\n        v.push(s)\n        v.push("second")\n        bind boxed: Box = make_box(s, 2)\n        if i == 499 {\n            println(boxed.values.length)\n            println(v.length)\n        }\n        i += 1\n    }\n    bind early: String = "early-local"\n    println(early)\n    0\n}\n'
@@ -196,7 +196,6 @@ def main() -> int:
                     break
         log(f"[{'PASS' if has_helper else 'FAIL'}] checked_helper_present: {err[:200]}")
         if not has_helper: failures += 1
-        log("[SKIP-LOADER] conformance_min_of_builtin_and_custom (needs std/core loader; G5)")
     log(f"== diff_codegen: {'ALL PASS' if failures == 0 else f'{failures} FAILURES'} ==")
     LOG.write_text("\n".join(lines) + "\n")
     return 1 if failures else 0
