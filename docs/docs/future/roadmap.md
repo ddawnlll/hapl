@@ -4,7 +4,7 @@ The living roadmap is `PLAN.md` in the repository root: the task
 ledger, decision log, verification log, and known-limitations list.
 Headline state (see spec statuses for the normative view):
 
-- Implemented: Rust compiler front-to-back (lex/parse/resolve →
+- Implemented: Goose compiler front-to-back (lex/parse/resolve →
   types/contracts → memory → MLIR → C17), semantic types with rigid
   nominal identity, contract tiers 0–2 (+ opt-in Tier-3 SMT), stdlib,
   formatter/LSP/fix/doc toolchain, validation programs and benchmarks

@@ -13,7 +13,7 @@ pub abstraction main of lambda() -> Int32 {
 }
 ```
 
-Build and run it with the Rust compiler:
+Build and run it with the Goose-based `haplc` compiler:
 
 ```
 haplc run hello.hapl

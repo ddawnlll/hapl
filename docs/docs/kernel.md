@@ -1,6 +1,6 @@
 # Kernel Development
 
-HAPL targets freestanding/kernel code directly: the same Rust
+HAPL targets freestanding/kernel code directly: the same Goose
 compiler that builds hosted programs emits C17 that links with no
 libc and no hosted runtime. This page is the practical tour; the
 normative text is spec §5 (memory model) and §8 (backend).

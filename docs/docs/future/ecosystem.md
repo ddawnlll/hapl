@@ -2,8 +2,8 @@
 
 What exists today, without embellishment:
 
-- Compiler: Rust `haplc` → portable C17 → native executables via
-  cc/clang/gcc (MSVC `cl` path present, native execution unverified);
+- Compiler: Goose v2026.6 `haplc` → portable C17 → native executables
+  via cc/clang/gcc/MSVC `cl` (Linux/macOS/Windows release binaries built by CI);
   optional `--freestanding` arena builds and `--sanitize`.
 - Standard library: 17 modules under `compiler/std` (`core`, `io`,
   `fs`, `env`, `math`, `collections`, `time`, `result`, `iter`,
