@@ -15,11 +15,10 @@ Known divergences (asserted exactly, not blanket-skipped):
 - examples/datastructures.hapl: oracle `check` aborts (stack overflow,
   see spike-findings.md); Goose shim must not abort. Closes as
   verified-fixed in the memory-bounds task (G6), not here.
-- Loader absence (shim has no loader yet; closes in G5):
-  spec/corpus/a2: oracle-only HAPL_RESOLVE_MODULE_PRIVATE x1.
-  spec/corpus/a3: oracle-only HAPL_RESOLVE_IMPORT_NOT_FOUND x1.
-  examples/resources.hapl: goose-only HAPL_RESOLVE_UNDEFINED_VARIANT
-  'NotFound' x1 (variant lives in std/fs.hapl, merged by the loader).
+- The `frontend-check` development shim is intentionally single-file and
+  can retain loader-only differences. G5 closure is tested separately by
+  `diff_loader.py`, which runs the real multi-module `check` command on
+  these same inputs and asserts the frozen oracle's diagnostic outcomes.
 """
 import json, os, pathlib, shutil, subprocess, sys, tempfile
 from collections import Counter
@@ -28,7 +27,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 ORACLE = pathlib.Path(os.environ.get("HAPL_ORACLE", pathlib.Path.home() / "hapl-oracle/rust-31fdee4/haplc"))
 LOG = ROOT / "research/goose-rewrite/diff-frontend.log"
 
-LOADER_EXPECTED = {
+FRONTEND_SHIM_EXPECTED = {
     "spec/corpus/a2-contracts-generics.hapl": [("oracle", "HAPL_RESOLVE_MODULE_PRIVATE")],
     "spec/corpus/a3-resource-memory.hapl": [("oracle", "HAPL_RESOLVE_IMPORT_NOT_FOUND")],
     "examples/resources.hapl": [("goose", "HAPL_RESOLVE_UNDEFINED_VARIANT")],
@@ -135,15 +134,16 @@ def main() -> int:
             if odiags == gdiags:
                 log(f"[check] PASS {rel} ({len(gdiags)} frontend diags)")
                 continue
-            # mismatch: only acceptable as the asserted loader divergences
+            # The single-file dev shim deliberately does not load imports;
+            # full-driver loader parity is independently checked by diff_loader.py.
             ocnt = Counter(canon(d) for d in odiags)
             gcnt = Counter(canon(d) for d in gdiags)
             only_o = [json.loads(k) for k in (ocnt - gcnt).elements()]
             only_g = [json.loads(k) for k in (gcnt - ocnt).elements()]
             got = sorted([("oracle", d["code"]) for d in only_o] + [("goose", d["code"]) for d in only_g])
-            want = sorted(LOADER_EXPECTED.get(rel, []))
-            if rel in LOADER_EXPECTED and got == want:
-                log(f"[check] DIVERGENCE-LOADER {rel}: asserted loader-absence diff {got}")
+            want = sorted(FRONTEND_SHIM_EXPECTED.get(rel, []))
+            if rel in FRONTEND_SHIM_EXPECTED and got == want:
+                log(f"[check] EXPECTED-SHIM-ONLY {rel}: single-file frontend-check difference {got}; full-loader parity is covered by diff_loader.py")
                 for d in only_o + only_g:
                     log(f"    {d['code']}: {d['message']}")
             else:

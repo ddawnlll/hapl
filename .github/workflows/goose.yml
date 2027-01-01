@@ -58,7 +58,7 @@ jobs:
           set -euo pipefail
           mkdir -p compiler/target/goose
           goose build compiler/src/main.goose -O2 -o compiler/target/goose/haplc
-      - name: Test (Goose suite + differentials + driver e2e)
+      - name: Test (Goose suite + loader/codegen/golden differentials + driver e2e)
         shell: bash
         env:
           HAPL_GOOSE_BIN: ${{ github.workspace }}/compiler/target/goose/haplc
@@ -70,6 +70,7 @@ jobs:
           [ -f "$BIN.exe" ] && BIN="$BIN.exe"
           "$BIN" | tee "$GITHUB_WORKSPACE/research/goose-rewrite/goose-suite-ci.log"
           cd ../..
+          python3 research/goose-rewrite/diff_loader.py
           python3 research/goose-rewrite/diff_codegen.py
           python3 research/goose-rewrite/diff_goldens.py
           python3 research/goose-rewrite/driver_e2e.py
@@ -80,6 +81,7 @@ jobs:
           name: differential-logs-${{ github.run_id }}
           path: |
             research/goose-rewrite/goose-suite-ci.log
+            research/goose-rewrite/diff-loader.log
             research/goose-rewrite/diff-codegen.log
             research/goose-rewrite/diff-goldens.log
           if-no-files-found: error
